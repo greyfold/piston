@@ -1195,7 +1195,7 @@ form[data-postuler] { display: inline; margin: 0; }
 .titre-entete-page .titre-entete { overflow-wrap: anywhere; }
 .titre-entete-page h2.titre-entete { display: block; margin: 0 0 .25rem; font-size: 1.3rem; }
 .sous-titre-entete { margin: 0; font-size: 1.05rem; font-weight: 600; color: var(--texte-2); }
-.actions-entete { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; flex: none; }
+.actions-entete { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; flex: none; max-width: 100%; }
 .meta-entete { margin: .35rem 0 0; font-size: .85rem; color: var(--texte-3); }
 .entete-page .delais { margin-top: .5rem; }
 .entete-page form.decision { max-width: 52rem; }

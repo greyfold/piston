@@ -30,5 +30,10 @@ Aucun autre fichier ne dépend du système (`tests/test_plateformes.py` le véri
   `web/templates/_macros.html`. Avant de toucher un gabarit, le CSS ou le JS de l'interface, lire et
   suivre à la lettre `.claude/rules/design-system.md` : réutiliser un composant existant, jamais de
   couleur en dur, de `style="…"`, de bibliothèque d'interface ni d'icône hors `icone()`.
-- Après une modification : `uv run pytest`, puis `plateformes/macos/construire.sh --ouvrir` pour voir
-  le changement dans l'application Mac. Windows : `plateformes/windows/README.md`.
+- Tests et recette : suivre `.claude/rules/tests.md` et maintenir `tests/cartographie.yaml` à jour.
+  Après une modification : `uv run python scripts/tester.py` (sélection intelligente via le diff Git
+  et la cartographie : tests unitaires + tests d'interface Playwright si l'UI est touchée ; `--plan`
+  pour revoir la sélection). Avant une publication : `uv run python scripts/tester.py release`
+  (toutes les fonctionnalités, comportement et rendu visuel clair/sombre/mobile, cas limites), puis
+  `plateformes/macos/construire.sh --ouvrir` pour voir le changement dans l'application Mac.
+  Windows : `plateformes/windows/README.md` et `plateformes/windows/RECETTE.md`.
