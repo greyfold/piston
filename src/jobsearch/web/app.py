@@ -1408,6 +1408,7 @@ GROUPES_REGLAGES = (
     ("Toi", (
         ("/profil", "Ma recherche", "identite", "Identité, poste recherché, pré-tri, critères, formation, langues et objectifs."),
         ("/reglages/parcours", "Ton parcours", "base", "Expériences, formations et compétences ; export et import d'un fichier."),
+        ("/reglages/cv", "Personnalisation du CV", "dossier", "Le modèle de mise en page de tes CV, lisible par les logiciels de tri."),
     )),
     ("Services connectés", (
         ("/sources", "Sources", "globe", "Les sites et pages carrière interrogés à chaque passage."),
@@ -1446,6 +1447,39 @@ def conditions_accepter():
 def reglages_page(request: Request):
     """La page Réglages : les sections, chacune ouvrant sa page."""
     return page(request, "reglages.html")
+
+
+@app.get("/reglages/cv", response_class=HTMLResponse)
+def reglages_cv_page(request: Request):
+    """Personnalisation du CV : le modèle de mise en page (cinq, tous lisibles par les logiciels de tri),
+    avec l'aperçu d'un CV d'exemple."""
+    from .. import modeles
+    return page(request, "reglages_cv.html", modeles_cv=list(modeles.MODELES_CV.items()),
+                modele_choisi=profil_mod.modele_cv(), modele_defaut=modeles.DEFAUT_CV, regles_ats=modeles.REGLES_ATS)
+
+
+@app.post("/reglages/cv")
+def reglages_cv_post(modele: str = Form("")):
+    try:
+        profil_mod.poser_modele_cv(modele)
+    except profil_mod.ProfilInvalide:
+        return RedirectResponse("/reglages/cv?msg=%s&ok=0" % quote("Modèle de CV inconnu."), status_code=303)
+    return RedirectResponse("/reglages/cv?msg=%s&ok=1" % quote("Modèle enregistré : il s'applique aux prochains CV."),
+                            status_code=303)
+
+
+@app.get("/reglages/cv/apercu/{ident}", response_class=HTMLResponse)
+def reglages_cv_apercu(ident: str):
+    """Un CV d'exemple (le nom et les coordonnées de la personne, le reste en exemple) rendu dans le modèle
+    `ident`, comme l'est le PDF d'un dossier. Rien n'est écrit dans les données."""
+    import tempfile
+    from .. import apercu, modeles
+    if ident not in modeles.MODELES_CV:
+        return HTMLResponse("Modèle introuvable.", status_code=404)
+    with tempfile.TemporaryDirectory() as tmp:
+        cible = Path(tmp) / "CV-exemple.docx"
+        dossier.rendre_docx(modeles.exemple_cv(profil_mod.identite()), cible, "cv", modele=ident)
+        return HTMLResponse(apercu.docx_en_html(cible, "fr", modele=ident))
 
 
 @app.get("/reglages/parcours", response_class=HTMLResponse)

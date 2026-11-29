@@ -729,6 +729,27 @@ def poser_fournisseur(fid):
     ecrire(p)
 
 
+MODELE_CV = "cv.modele"          # le modèle de mise en page des CV (page « Personnalisation du CV »)
+
+
+def modele_cv(p=None):
+    """L'identifiant du modèle de CV choisi ; le modèle par défaut si rien n'est choisi."""
+    from . import modeles
+    return modeles.modele_cv(lire(charger() if p is None else p, MODELE_CV))
+
+
+def poser_modele_cv(ident):
+    from . import modeles
+    if ident not in modeles.MODELES_CV:
+        raise ProfilInvalide("modèle de CV inconnu")
+    p = copy.deepcopy(charger())
+    if ident == modeles.DEFAUT_CV:
+        _retirer(p, MODELE_CV)                     # la valeur par défaut
+    else:
+        _poser(p, MODELE_CV, ident)
+    ecrire(p)
+
+
 def poser_comptes_courrier(texte):
     """Les comptes Apple Mail où chercher les réponses des employeurs (page Connecteurs), un par ligne.
     Les mêmes que config/ : retirés du profil, le fichier de config reste maître."""

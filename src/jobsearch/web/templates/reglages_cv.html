@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "_macros.html" import entete_reglage, icone %}
+{% block contenu %}
+{# Personnalisation du CV : le modèle de mise en page des CV produits pour chaque annonce. Cartes radio, puis
+   l'aperçu d'un CV d'exemple dans le modèle coché (il suit le choix avant même l'enregistrement). #}
+{% call entete_reglage(reglage) %}Le modèle de tes prochains CV : tous passent les logiciels de tri des recruteurs, seule la mise en page change.{% endcall %}
+
+<form method="post" action="/reglages/cv" id="form-modele-cv">
+  <fieldset class="cartes-choix">
+    <legend class="cache">Modèle de CV</legend>
+    {% for ident, m in modeles_cv %}
+    <label class="carte-choix">
+      <input type="radio" name="modele" value="{{ ident }}" data-apercu="/reglages/cv/apercu/{{ ident }}" data-nom="{{ m.nom }}"{% if ident == modele_choisi %} checked{% endif %}>
+      <span><span class="titre-choix">{{ m.nom }}{% if ident == modele_choisi %} <span class="puce B">en service</span>{% elif ident == modele_defaut %} <span class="puce">par défaut</span>{% endif %}</span>
+        <span class="description-choix">{{ m.description }}</span></span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  <div class="boutons pied"><button type="submit" class="go">Enregistrer</button></div>
+</form>
+
+<h2 class="section-base" id="titre-apercu-cv">Aperçu sur un CV d'exemple</h2>
+<div class="apercu">
+  <iframe id="apercu-cv" src="/reglages/cv/apercu/{{ modele_choisi }}" title="Aperçu du modèle de CV" aria-labelledby="titre-apercu-cv" loading="lazy"></iframe>
+</div>
+
+<details>
+  <summary>Pourquoi ces modèles passent les logiciels de tri{{ icone("chevron", "icone chevron") }}</summary>
+  <ul class="verifs">
+    {% for r in regles_ats %}<li class="ok"><span class="marque-verif">{{ icone("coche") }}</span><span>{{ r }}</span></li>{% endfor %}
+  </ul>
+</details>
+<p class="petit muet">Le modèle s'applique aux CV produits ensuite ; un dossier déjà produit garde le sien.</p>
+
+<script>
+(function () {
+  var form = document.getElementById("form-modele-cv"), cadre = document.getElementById("apercu-cv");
+  form.addEventListener("change", function (e) {
+    if (e.target.name === "modele" && e.target.dataset.apercu) {
+      cadre.src = e.target.dataset.apercu;
+      cadre.title = "Aperçu du modèle de CV " + e.target.dataset.nom;
+    }
+  });
+})();
+</script>
+{% endblock %}
