@@ -121,6 +121,20 @@ def test_cv_toujours_trop_long_signale(reg, isole, monkeypatch):
     assert not cq["ok"] and cq["detail"] == "3 pages"
 
 
+def test_aucune_ecriture_ouverte_pendant_les_appels_au_moteur(reg, isole, monkeypatch):
+    # Deux dossiers en parallèle : le premier gardait la base verrouillée pendant son second
+    # raccourci (journal écrit sans commit), le second échouait sur « database is locked ».
+    e = annonce(reg, statut="retenue", texte="We are looking for an AI Product Manager. " * 5, langue="en")
+    reg.commit()
+    monkeypatch.setattr("jobsearch.apercu.en_pdf", lambda docx, langue="fr": docx)
+    monkeypatch.setattr(dossier, "nombre_pages", lambda pdf: 3)
+    ouvertes = []
+    appel = dossier._appel
+    monkeypatch.setattr(dossier, "_appel", lambda *a: ouvertes.append(reg.cx.in_transaction) or appel(*a))
+    dossier.produire(reg, e, c=FluxFaux([ANALYSE, CV, LETTRE, ENVOI, CV, CV]))
+    assert len(ouvertes) == 4 + dossier.RACCOURCIS_MAX and not any(ouvertes)
+
+
 def test_harvard_dans_chaque_ecriture_du_cv():
     v = dossier._valeurs()
     for consigne in (dossier.pieces_a_ecrire()["cv"], dossier.RACCOURCIR % dict(v, pages=3, mots=1000, cible=800, debord=""),
