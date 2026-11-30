@@ -12,3 +12,13 @@ plateformes/*/app/gen/
 .cache/
 .ruff_cache/
 .impeccable/hook.cache.json
+
+# Clés et secrets : jamais dans le dépôt (les garder dans ~/.config/piston)
+*.key
+*.key.pub
+*.pass
+*.pem
+*.pfx
+*.p12
+.env
+.env.*
