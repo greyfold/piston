@@ -1,7 +1,8 @@
 """Modèles livrés avec l'application, pris par la production du dossier.
 
 - Cinq modèles de CV (`MODELES_CV`), tous lisibles par les logiciels de tri (ATS) : une seule colonne,
-  aucun tableau, cadre, image, icône ni en-tête de page ; intitulés de sections usuels ; polices
+  aucun tableau, cadre, icône ni en-tête de page, et pour seule image la photo facultative de la
+  personne (`profil.photo_cv`, à côté du nom) ; intitulés de sections usuels ; polices
   courantes ; le texte reste du texte. Ils ne diffèrent que par la typographie, les couleurs sobres,
   les filets et les espacements. La personne choisit le sien (page « Personnalisation du CV »,
   clé `cv.modele` du profil) ; « classique » est celui par défaut (`CV.docx`), les autres sont
@@ -100,7 +101,7 @@ REGLES_ATS = (
     "Une seule colonne, lue de haut en bas : aucun tableau, cadre, zone de texte ni deuxième colonne.",
     "Nom et coordonnées dans le corps du document, jamais dans l'en-tête ou le pied de page.",
     "Intitulés de sections usuels (Profil, Expérience, Compétences, Formation…), que les logiciels reconnaissent.",
-    "Polices courantes, texte de 9,5 à 11 points ; ni image, ni photo, ni icône, ni barre de niveau.",
+    "Polices courantes, texte de 9,5 à 11 points ; ni icône ni barre de niveau. La photo, si tu en mets une, est la seule image : les logiciels l'ignorent.",
     "Puces simples et dates au même format partout (MM.AAAA) ; Word et PDF au texte sélectionnable.",
 )
 

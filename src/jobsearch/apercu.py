@@ -45,6 +45,8 @@ PAGE = """<!doctype html>
   li {{ margin: 0 0 .8mm; }}
   table {{ border-collapse: collapse; }} td {{ vertical-align: top; padding: 0 3mm 1mm 0; }}
   img {{ max-width: 35mm; height: auto; }}
+  h1.titre img {{ float: right; width: 30mm; max-width: none; margin: 0 0 3mm 6mm; }}   /* la photo, si elle y est */
+  h1.titre ~ h1:not(h1.titre + h1) {{ clear: both; }}
 {modele}
   @media (max-width: 600px) {{ body {{ padding: 0; }} .feuille {{ padding: 8mm 6mm; min-height: auto; box-shadow: none; }} }}
   @media print {{ html {{ background: #fff; }} body {{ padding: 0; }}
@@ -72,6 +74,7 @@ def feuille_modele(ident):
         r.append("  h1 { font-variant: small-caps; letter-spacing: .03em; }")
     if m["centre"]:
         r.append("  h1.titre, h1.titre + h1, h1.titre + h1 + p { text-align: center; }")
+        r.append("  h1.titre img { float: none; display: block; margin: 0 auto 3mm; } h1.titre img + br { display: none; }")
     if m["taille"] < 10:                                         # compact : espacements resserrés
         r.append("  h1 { margin: 4mm 0 1.5mm; } h2 { margin: 2.5mm 0 1mm; } p { margin: 0 0 1.2mm; } li { margin: 0 0 .4mm; }")
     return "\n".join(r)

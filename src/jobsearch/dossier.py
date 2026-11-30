@@ -681,11 +681,48 @@ def _titre_du_poste(p):
         r.font.all_caps = r.font.small_caps = False
 
 
-def rendre_docx(markdown, cible, piece, modele=None):
-    """Word à partir du modèle (styles conservés, contenu remplacé)."""
+LARGEUR_PHOTO_CM = 3.0
+
+
+def _photo(p, fichier, centre):
+    """La photo en tête du CV, dans le paragraphe du nom : flottante à droite, le nom, le poste et les
+    coordonnées à sa gauche ; au-dessus du nom pour un en-tête centré. Le texte reste du texte, dans l'ordre."""
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+    from docx.shared import Cm
+    run = p.add_run()
+    run.add_picture(str(fichier), width=Cm(LARGEUR_PHOTO_CM))
+    if centre:
+        run.add_break()
+        return
+    inline = run._r.xpath(".//wp:inline")[0]
+    extent, docpr, cadre, graphique = (inline.xpath("./" + nom)[0] for nom in
+                                       ("wp:extent", "wp:docPr", "wp:cNvGraphicFramePr", "a:graphic"))
+    ancre = parse_xml(
+        '<wp:anchor %s distT="0" distB="0" distL="228600" distR="0" simplePos="0" relativeHeight="251659264" '
+        'behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0">'
+        '<wp:simplePos x="0" y="0"/>'
+        '<wp:positionH relativeFrom="margin"><wp:align>right</wp:align></wp:positionH>'
+        '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>'
+        '</wp:anchor>' % nsdecls("wp"))
+    ancre.append(extent)
+    ancre.append(parse_xml('<wp:effectExtent %s l="0" t="0" r="0" b="0"/>' % nsdecls("wp")))
+    ancre.append(parse_xml('<wp:wrapSquare %s wrapText="left"/>' % nsdecls("wp")))
+    for el in (docpr, cadre, graphique):
+        ancre.append(el)
+    inline.getparent().replace(inline, ancre)
+
+
+def rendre_docx(markdown, cible, piece, modele=None, photo=None):
+    """Word à partir du modèle (styles conservés, contenu remplacé). Pour un CV, `photo` est le fichier de la
+    photo à mettre en tête ; None : celle du profil, si la personne en veut une ; False : aucune."""
     from docx import Document
-    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
     from . import modeles
+    if piece != "cv" or photo is False:
+        photo = None
+    elif photo is None:
+        photo = profil.photo_cv()
     chemin_modele = modele_word(piece, modele)
     doc = Document(str(chemin_modele))
     m = modeles.MODELES_CV[modeles.modele_cv((doc.core_properties.category or "").partition(":")[2])]
@@ -699,6 +736,7 @@ def rendre_docx(markdown, cible, piece, modele=None):
     styles = {st.name: st for st in doc.styles}
     style = lambda nom, repli="Normal": styles.get(nom) or styles.get(repli)
     sections = 0                  # « ## » vus : l'en-tête du CV (nom, poste, coordonnées) précède le deuxième
+    flottante = False             # une photo à droite de l'en-tête
     for ligne in texte.splitlines():
         l = ligne.rstrip()
         if not l.strip():
@@ -707,9 +745,14 @@ def rendre_docx(markdown, cible, piece, modele=None):
         if l.startswith("# "):
             p = doc.add_paragraph(style=style("Title"))
             l = l[2:]
+            if photo:
+                _photo(p, photo, m["centre"])
+                flottante, photo = not m["centre"], None
         elif l.startswith("## "):
             sections += 1
             poste = sections == 1
+            if sections == 2 and flottante:              # les sections commencent sous la photo
+                p.add_run().add_break(WD_BREAK.LINE_CLEAR_ALL)
             p = doc.add_paragraph(style=style("Heading 1"))
             l = l[3:]
         elif l.startswith("### "):

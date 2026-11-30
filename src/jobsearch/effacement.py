@@ -1,6 +1,6 @@
 """Effacer toutes les données de la personne, pour repartir de zéro (Réglages › Effacer mes données).
 
-Ce qui part : la base (annonces, candidatures, parcours, tâches), le profil, les dossiers de candidature,
+Ce qui part : la base (annonces, candidatures, parcours, tâches), le profil et la photo du CV, les dossiers de candidature,
 les entretiens, les sauvegardes, les journaux, les passages, le cache des pages lues, les clés du coffre
 du système et ce que les tâches avaient déposé dans le dossier partagé avec la VM.
 
@@ -21,7 +21,7 @@ from . import config, hote
 # partage-vm/, jeton, *.lock) est l'application elle-même.
 PERSONNELLES = (
     "jobsearch.db", "jobsearch.db-wal", "jobsearch.db-shm", "jobsearch.db-journal",
-    "profil.yaml", "coordonnees.yaml",
+    "profil.yaml", "coordonnees.yaml", "photo-cv.jpg", "photo-cv.png",
     "dossiers", "entretiens", "sauvegardes", "runs", "logs", "cache",
 )
 

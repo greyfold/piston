@@ -1498,8 +1498,11 @@ def reglages_cv_page(request: Request):
     """Personnalisation du CV : le modèle de mise en page (cinq, tous lisibles par les logiciels de tri),
     avec l'aperçu d'un CV d'exemple."""
     from .. import modeles
+    photo = profil_mod.fichier_photo_cv()
     return page(request, "reglages_cv.html", modeles_cv=list(modeles.MODELES_CV.items()),
-                modele_choisi=profil_mod.modele_cv(), modele_defaut=modeles.DEFAUT_CV, regles_ats=modeles.REGLES_ATS)
+                modele_choisi=profil_mod.modele_cv(), modele_defaut=modeles.DEFAUT_CV, regles_ats=modeles.REGLES_ATS,
+                photo=photo, photo_version=photo.stat().st_mtime_ns if photo else 0,
+                photo_affichee=profil_mod.photo_cv_affichee())
 
 
 @app.post("/reglages/cv")
@@ -1510,6 +1513,47 @@ def reglages_cv_post(modele: str = Form("")):
         return RedirectResponse("/reglages/cv?msg=%s&ok=0" % quote("Modèle de CV inconnu."), status_code=303)
     return RedirectResponse("/reglages/cv?msg=%s&ok=1" % quote("Modèle enregistré : il s'applique aux prochains CV."),
                             status_code=303)
+
+
+def _retour_cv(msg, ok=True):
+    return RedirectResponse("/reglages/cv?msg=%s&ok=%d" % (quote(msg), 1 if ok else 0), status_code=303)
+
+
+@app.post("/reglages/cv/photo")
+async def reglages_cv_photo(request: Request):
+    """Dépose la photo du CV (JPEG ou PNG) et la met sur les prochains CV."""
+    form = await request.form()
+    fichier = form.get("fichier")
+    if fichier is None or not getattr(fichier, "filename", ""):
+        return _retour_cv("Choisis une photo (JPEG ou PNG).", False)
+    contenu = await fichier.read(profil_mod.PHOTO_MAX + 1)
+    try:
+        await run_in_threadpool(profil_mod.poser_photo_cv, contenu)
+    except profil_mod.ProfilInvalide as e:
+        return _retour_cv("Photo refusée : %s." % e, False)
+    return _retour_cv("Photo enregistrée : elle figure sur les prochains CV.")
+
+
+@app.get("/reglages/cv/photo")
+def reglages_cv_photo_fichier():
+    """La photo déposée, pour sa vignette ; rien ne la sert ailleurs."""
+    from fastapi.responses import FileResponse
+    photo = profil_mod.fichier_photo_cv()
+    if not photo:
+        return Response(status_code=404)
+    return FileResponse(photo, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/reglages/cv/photo/affichee")
+def reglages_cv_photo_affichee(actif: str = Form("0")):
+    profil_mod.poser_photo_cv_affichee(actif == "1" and profil_mod.fichier_photo_cv() is not None)
+    return RedirectResponse("/reglages/cv", status_code=303)
+
+
+@app.post("/reglages/cv/photo/retirer")
+def reglages_cv_photo_retirer():
+    profil_mod.retirer_photo_cv()
+    return _retour_cv("Photo retirée : les prochains CV n'en ont plus.")
 
 
 @app.get("/reglages/cv/apercu/{ident}", response_class=HTMLResponse)
