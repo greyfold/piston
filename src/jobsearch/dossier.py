@@ -658,16 +658,37 @@ def controler(f, dossier, pieces, couverture, fixe, pages=None):
     return r
 
 
-def modele_word(piece):
-    """Le modèle Word de la pièce, livré avec l'application."""
+def modele_word(piece, modele=None):
+    """Le modèle Word de la pièce, livré avec l'application ; pour le CV, celui que la personne a choisi
+    (page « Personnalisation du CV »), sauf `modele` donné."""
     from . import modeles
-    return modeles.chemin(piece)
+    if piece == "cv" and modele is None:
+        modele = profil.modele_cv()
+    return modeles.chemin(piece, modele)
 
 
-def rendre_docx(markdown, cible, piece):
+def _titre_du_poste(p):
+    """Le titre du poste sous le nom : un « Heading 1 » (CQ-04, aperçu), mais sans le filet, les capitales ni
+    les petites capitales des titres de section du modèle."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    bord, bas = OxmlElement("w:pBdr"), OxmlElement("w:bottom")
+    bas.set(qn("w:val"), "nil")
+    bord.append(bas)
+    ppr = p._p.get_or_add_pPr()
+    ppr.insert_element_before(bord, "w:shd", "w:tabs", "w:spacing", "w:ind", "w:jc", "w:rPr", "w:sectPr")
+    for r in p.runs:
+        r.font.all_caps = r.font.small_caps = False
+
+
+def rendre_docx(markdown, cible, piece, modele=None):
     """Word à partir du modèle (styles conservés, contenu remplacé)."""
     from docx import Document
-    doc = Document(str(modele_word(piece)))
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from . import modeles
+    chemin_modele = modele_word(piece, modele)
+    doc = Document(str(chemin_modele))
+    m = modeles.MODELES_CV[modeles.modele_cv((doc.core_properties.category or "").partition(":")[2])]
     corps = doc.element.body
     for el in list(corps):
         if not el.tag.endswith("sectPr"):
@@ -677,14 +698,18 @@ def rendre_docx(markdown, cible, piece):
     # avant de chercher. On passe donc l'objet style lui-même.
     styles = {st.name: st for st in doc.styles}
     style = lambda nom, repli="Normal": styles.get(nom) or styles.get(repli)
+    sections = 0                  # « ## » vus : l'en-tête du CV (nom, poste, coordonnées) précède le deuxième
     for ligne in texte.splitlines():
         l = ligne.rstrip()
         if not l.strip():
             continue
+        poste = False
         if l.startswith("# "):
             p = doc.add_paragraph(style=style("Title"))
             l = l[2:]
         elif l.startswith("## "):
+            sections += 1
+            poste = sections == 1
             p = doc.add_paragraph(style=style("Heading 1"))
             l = l[3:]
         elif l.startswith("### "):
@@ -698,6 +723,11 @@ def rendre_docx(markdown, cible, piece):
         for i, morceau in enumerate(re.split(r"\*\*", l)):
             if morceau:
                 p.add_run(morceau).bold = bool(i % 2)
+        if piece == "cv" and sections <= 1:
+            if poste:
+                _titre_du_poste(p)
+            if m["centre"]:
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     doc.save(str(cible))
 
 

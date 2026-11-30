@@ -12,6 +12,10 @@ l'application est en essai et peut changer d'une version à l'autre.
   virtuelle WSL2 dédiée et durcie (ni disques de Windows, ni programmes Windows, compte sans sudo, Chrome isolé
   du réseau de Windows), la dictée sur l'ordinateur (whisper.cpp), Outlook classique pour les réponses des
   employeurs et le gestionnaire d'identification pour le jeton Apify. Voir `plateformes/windows/README.md`.
+- **Personnalisation du CV** (Réglages › Toi) : cinq modèles de mise en page (Classique, Moderne, Exécutif,
+  Compact, Épuré), tous lisibles par les logiciels de tri (une colonne, ni tableau ni image, intitulés usuels,
+  polices courantes), avec l'aperçu d'un CV d'exemple. Le Word et le PDF des CV suivants prennent le modèle
+  choisi ; la lettre ne change pas.
 
 ### Modifié
 
