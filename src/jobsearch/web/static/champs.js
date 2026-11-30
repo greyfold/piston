@@ -553,6 +553,19 @@
     lancer();
   });
 
+  // Bandeaux de la page (base.html) : fermés par leur croix, ils restent fermés le temps de la session, d'une page à
+  // l'autre ; un message qui change de texte revient (sauf l'avancement de la machine virtuelle, `data-cle`).
+  document.querySelectorAll("[data-bandeaux-page] > .bandeau").forEach(function (b) {
+    var croix = b.querySelector("[data-fermer-bandeau]");
+    if (!croix) return;
+    var cle = "bandeau-ferme:" + (b.dataset.cle || b.textContent.replace(/\s+/g, " ").trim());
+    try { if (sessionStorage.getItem(cle)) { b.hidden = true; return; } } catch (e) {}
+    croix.addEventListener("click", function () {
+      b.hidden = true;
+      try { sessionStorage.setItem(cle, "1"); } catch (e) {}
+    });
+  });
+
   /* ------------------------------------------------- Dépôt d'un fichier */
 
   // Zone de dépôt (.depot) : le nom du fichier choisi remplace l'invite, qui revient si on n'en garde aucun.

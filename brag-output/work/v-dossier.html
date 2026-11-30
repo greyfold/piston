@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Piston</title>
+<link rel="preload" href="static/polices/nunito-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="static/polices/quicksand-latin.woff2" as="font" type="font/woff2" crossorigin>
+
+<link rel="stylesheet" href="static/style.css?v=1795708303">
+
+
+<style>*,*::before,*::after{transition:none!important;animation:none!important;caret-color:transparent}.salaire{display:none!important}html{scroll-behavior:auto!important}</style></head>
+<body class="">
+
+
+
+
+
+
+<aside class="menu-lateral">
+  <div class="tete-menu">
+    <a class="marque" href="/"><span class="logo-marque" aria-hidden="true"></span>piston</a>
+    <div class="actions-menu">
+      <button type="button" class="bouton-notifications" data-ouvrir-notifications aria-haspopup="dialog" aria-controls="notifications">
+        <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg><span class="libelle">Notifications</span>
+        
+      </button>
+      
+      <a href="/reglages" class="lien-reglages-etroit" aria-label="Réglages"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></svg></a>
+    </div>
+  </div>
+  <nav class="menu-principal" aria-label="Navigation principale">
+    <ul>
+      
+      
+      <li><a href="/" class="actif" aria-current="page"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Aujourd&#39;hui</span></a></li>
+      
+      
+      <li><a href="/offres" class=""><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>Offres</span></a></li>
+      
+      
+      <li><a href="/candidatures" class=""><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/></svg><span>Candidatures</span></a></li>
+      
+    </ul>
+    <ul class="pied-menu">
+      <li><a href="/reglages" class=""><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></svg><span>Réglages</span></a></li>
+    </ul>
+  </nav>
+</aside>
+
+
+<dialog class="volet droite" id="notifications" aria-labelledby="notifications-titre" data-dernier="0">
+  <div class="tete-volet">
+    <div>
+      <h2 id="notifications-titre">Notifications</h2>
+      <p class="muet petit">Chaque passage lit tes sources, trie les annonces et prépare ta journée.</p>
+    </div>
+    <button type="button" class="fermer-volet" data-fermer-volet><span class="cache">Fermer les notifications</span><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+  </div>
+  <div class="corps-volet">
+    
+    <div class="etat-vide compact">
+  <div class="pastille-vide" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg></div>
+  <h3 class="titre-vide" id="notifications-vide">Aucune notification</h3>
+  <p>L&#39;application lance un passage chaque matin ; tu verras ici comment il s&#39;est passé et ce qu&#39;il a trouvé.</p>
+  <div class="actions-vide">
+      <a class="bouton" href="/sources">Voir mes sources</a>
+    </div>
+</div>
+    
+  </div>
+</dialog>
+
+
+<main>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="liste-detail selection">
+<section class="volet-liste" aria-labelledby="titre-liste">
+  <header class="tete-liste">
+    <div class="ligne-tete-liste"><h1 id="titre-liste">À faire aujourd'hui</h1><button type="button" class="petit bouton-ajout" data-ouvrir-modale="ajout-annonce" aria-haspopup="dialog" aria-controls="ajout-annonce"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Ajouter une annonce</span></button></div>
+    
+    
+    <p class="rythme-liste">Postulations <b>1</b> <span class="muet">/ 2 cette semaine</span>
+      <span class="cache">il en manque 1</span>
+      <span class="jauge" aria-hidden="true"><i style="width:50%"></i></span></p>
+    
+    <p class="rythme-liste">Postulations <b>1</b> <span class="muet">/ 8 ce mois</span>
+      <span class="cache">il en manque 7</span>
+      <span class="jauge" aria-hidden="true"><i style="width:12%"></i></span></p>
+    
+    
+    <div class="bandeau attention"><span class="point"></span><span>Encore 1 postulation d'ici dimanche pour tenir ton objectif.</span></div>
+  </header>
+  
+
+
+
+
+
+  
+  <h2 class="section-base titre-liste" id="trancher">À trancher <span class="compte-liste ">3</span></h2>
+  <div class="ligne-liste ligne-sans-detail">
+    <span class="texte-ligne"><span class="titre-ligne">3 annonces attendent ta décision</span>
+      <span class="sous-titre-ligne">Une à la fois, avec les raisons de l'IA.</span></span>
+    <div class="action-ligne"><a class="bouton go petit" href="/trier">Trancher maintenant</a></div>
+  </div>
+
+
+
+  
+  <h2 class="section-base titre-liste" id="retenues">Dossiers prêts à envoyer <span class="compte-liste ">3</span></h2>
+  <ul class="liste-volet">
+  
+    
+    
+    
+    <li class="ligne-liste actif">
+  <a href="/?sel=ea7dd2c51c3e" aria-current="true"><span class="repere "><span class="note-glob haute" title="Adéquation globale : profil, annonce et critères">91<small>/100</small></span></span>
+    <span class="texte-ligne"><span class="titre-ligne">Responsable design produit</span><span class="sous-titre-ligne">Atelier Brèvelune · Fribourg</span></span><span class="puce B">dossier prêt</span><svg class="icone chevron-ligne" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a>
+</li>
+  
+    
+    
+    
+    <li class="ligne-liste">
+  <a href="/?sel=a7e982ccfe32"><span class="repere "><span class="note-glob haute" title="Adéquation globale : profil, annonce et critères">83<small>/100</small></span></span>
+    <span class="texte-ligne"><span class="titre-ligne">UX Lead, services numériques</span><span class="sous-titre-ligne">Maison Lémanique · Vevey</span></span><span class="puce B">dossier prêt</span><svg class="icone chevron-ligne" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a>
+</li>
+  
+    
+    
+    
+    <li class="ligne-liste">
+  <a href="/?sel=bba0e98c569a"><span class="repere "><span class="note-glob moyenne" title="Adéquation globale : profil, annonce et critères">78<small>/100</small></span></span>
+    <span class="texte-ligne"><span class="titre-ligne">Product Manager, IA</span><span class="sous-titre-ligne">Coop. Vallon Santé · Neuchâtel</span></span><span class="puce B">dossier prêt</span><svg class="icone chevron-ligne" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a>
+</li>
+  
+  </ul>
+
+
+
+
+
+
+
+</section>
+
+
+
+<section class="volet-detail" id="detail" aria-label="Détail">
+
+  
+  
+  
+
+
+
+
+
+
+
+<header class="entete-page">
+  <a class="retour" href="/?ensuite=1#retenues"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>Dossiers prêts à envoyer</span></a>
+  <div class="ligne-entete-page">
+    <div class="titre-entete-page">
+      <h2 class="titre-entete">Responsable design produit</h2>
+      <p class="sous-titre-entete">Atelier Brèvelune</p>
+    </div>
+    <div class="actions-entete">
+
+<form method="post" action="/action" data-postuler="https://example.ch/annonce/3">
+  <input type="hidden" name="empreinte" value="ea7dd2c51c3e"><input type="hidden" name="type" value="postuler">
+  <input type="hidden" name="retour" value="/?sel=ea7dd2c51c3e&amp;onglet=dossier#fichiers">
+  <button class="go avec-icone"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg><span>Postuler sur le site</span></button>
+</form>
+<button type="button" class=" bouton-ajout" data-ouvrir-modale="suivi" aria-haspopup="dialog" aria-controls="suivi"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Ajouter un suivi</span></button>
+<details class="menu-actions">
+  <summary aria-label="Plus d&#39;actions" title="Plus d&#39;actions"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></summary>
+  <div class="panneau-menu">
+  <form method="post" action="/action">
+    <input type="hidden" name="empreinte" value="ea7dd2c51c3e"><input type="hidden" name="retour" value="/?sel=ea7dd2c51c3e">
+    <button class="element-menu" name="type" value="attendre"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span>Remettre à trancher</span></button>
+  </form>
+  <button type="button" class="element-menu danger" data-ouvrir-modale="annuler-go-ea7dd2c51c3e" aria-haspopup="dialog" aria-controls="annuler-go-ea7dd2c51c3e"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg><span>Annuler la candidature…</span></button>
+</div>
+</details>
+<dialog class="modale" id="annuler-go-ea7dd2c51c3e" aria-labelledby="annuler-go-ea7dd2c51c3e-titre" aria-describedby="annuler-go-ea7dd2c51c3e-texte">
+  <div class="modale-tete"><h2 id="annuler-go-ea7dd2c51c3e-titre">Annuler la candidature</h2>
+    <p class="petit muet" id="annuler-go-ea7dd2c51c3e-texte">L'annonce passe en non avec ta raison. Le dossier est conservé.</p></div>
+  <form method="post" action="/action">
+    <input type="hidden" name="empreinte" value="ea7dd2c51c3e"><input type="hidden" name="retour" value="/?sel=ea7dd2c51c3e">
+    <div class="tags">
+      <label><input type="checkbox" name="raisons" value="trajet">trajet</label><label><input type="checkbox" name="raisons" value="taux ou contrat">taux ou contrat</label><label><input type="checkbox" name="raisons" value="niveau">niveau</label><label><input type="checkbox" name="raisons" value="pas d&#39;IA">pas d&#39;IA</label><label><input type="checkbox" name="raisons" value="pas de mandat de cadrage">pas de mandat de cadrage</label><label><input type="checkbox" name="raisons" value="employeur peu attirant">employeur peu attirant</label><label><input type="checkbox" name="raisons" value="exigence que je n&#39;ai pas">exigence que je n&#39;ai pas</label><label><input type="checkbox" name="raisons" value="annonce déjà vue ou douteuse">annonce déjà vue ou douteuse</label><label><input type="checkbox" name="raisons" value="pas le moment">pas le moment</label>
+    </div>
+    <div class="champ"><label for="annuler-go-ea7dd2c51c3e-note">Pourquoi (facultatif)</label><input type="text" id="annuler-go-ea7dd2c51c3e-note" name="note"></div>
+    <div class="actions-modale">
+      <button type="button" class="lien-neutre" data-fermer-modale>Garder la candidature</button>
+      <button class="non" name="type" value="annuler_go">Annuler la candidature</button>
+    </div>
+  </form>
+</dialog></div>
+  </div>
+  
+  <p class="meta-entete">Fribourg
+ · page carrière</p>
+  
+<div class="delais">
+  <span class="delai sans">Pas de délai indiqué</span>
+  <span class="publiee" title="Date de publication">Publiée le 27 nov. (hier)</span>
+</div>
+  
+
+</header>
+
+
+
+<nav class="onglets-annonce" aria-label="Vues de l'annonce">
+  
+  <a href="/?sel=ea7dd2c51c3e" class="actif" aria-current="page">Dossier</a>
+  
+  <a href="/?sel=ea7dd2c51c3e&amp;onglet=adequation" class="">Adéquation</a>
+  
+  <a href="/?sel=ea7dd2c51c3e&amp;onglet=sources" class="">Sources</a>
+  
+  <a href="/?sel=ea7dd2c51c3e&amp;onglet=journal" class="">Journal</a>
+  
+</nav>
+
+<div class="corps-onglet pile">
+
+  
+  
+
+<div class="bandeau ok bandeau-dossier">
+  <span class="point"></span>
+  <span>Prêt : relis-le, puis postule sur le site.
+   · couverture des mots-clés 92 %</span>
+  <form method="post" action="/dossier/ea7dd2c51c3e/refaire" class="action-bandeau"><input type="hidden" name="retour" value="/?sel=ea7dd2c51c3e&amp;onglet=dossier"><button class="discret">Refaire</button></form>
+</div>
+
+
+<h2>Documents</h2>
+<p class="petit intro-documents">
+  Lettre datée du <b>28 nov. 2026</b>
+  <span class="muet">· date du jour, mise à jour jusqu'à l'envoi puis figée par « Marquer envoyée »</span>
+</p>
+<div class="docs">
+  <nav class="onglets-docs" aria-label="Documents">
+    
+    <a href="/?sel=ea7dd2c51c3e&amp;onglet=dossier&doc=Camille-Exemple-CV-Atelier-Brevelune-Responsable-design-produit.docx#apercu" class="">
+      CV
+      <span class="format">DOCX</span></a>
+    
+    <a href="/?sel=ea7dd2c51c3e&amp;onglet=dossier&doc=Camille-Exemple-CV-Atelier-Brevelune-Responsable-design-produit.pdf#apercu" class="actif">
+      CV
+      <span class="format">PDF</span></a>
+    
+    <a href="/?sel=ea7dd2c51c3e&amp;onglet=dossier&doc=Camille-Exemple-Cover-Letter-Atelier-Brevelune-Responsable-design-produit.docx#apercu" class="">
+      Lettre
+      <span class="format">DOCX</span></a>
+    
+    <a href="/?sel=ea7dd2c51c3e&amp;onglet=dossier&doc=Camille-Exemple-Cover-Letter-Atelier-Brevelune-Responsable-design-produit.pdf#apercu" class="">
+      Lettre
+      <span class="format">PDF</span></a>
+    
+  </nav>
+  
+  
+  
+  <div class="apercu apercu-pages" id="apercu" data-apercu-pages>
+    
+    <img src="apercu-dossier-0.png" width="596" height="843"
+         alt="Camille-Exemple-CV-Atelier-Brevelune-Responsable-design-produit.pdf, page 1 sur 1">
+    
+  </div>
+  
+  
+  <div class="boutons">
+    <a class="bouton avec-icone" href="/dossier/ea7dd2c51c3e/fichier/Camille-Exemple-CV-Atelier-Brevelune-Responsable-design-produit.pdf"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg><span>Télécharger Camille-Exemple-CV-Atelier-Brevelune-Responsable-design-produit.pdf</span></a>
+    <a class="bouton discret avec-icone" href="/dossier/ea7dd2c51c3e/apercu/Camille-Exemple-CV-Atelier-Brevelune-Responsable-design-produit.pdf" target="_blank" rel="noopener"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg><span>Plein écran</span></a>
+  </div>
+  
+  
+</div>
+
+
+
+<h2 id="mots-cles">Mots-clés de l'annonce</h2>
+<div class="carte">
+  <div class="jauge" role="img" aria-label="Couverture 92 %">
+    <div class="jauge-barre ok" style="width: 92%"></div>
+  </div>
+  <p class="taux-mots-cles"><b>92 %</b> des mots-clés de l'annonce figurent dans le CV
+    (11 sur 12 ; seuil de la méthode : 80 %).</p>
+
+  
+  <form method="post" action="/dossier/ea7dd2c51c3e/mots-cles"><input type="hidden" name="retour" value="/?sel=ea7dd2c51c3e&amp;onglet=dossier">
+    <p class="petit consigne-mots-cles"><b>Manquants</b> : coche ceux qui sont vrais pour toi. Les autres sont des écarts, à traiter dans la lettre.</p>
+    <div class="tags mots">
+      <label lang="fr"><input type="checkbox" name="termes" value="Figma">Figma <small>×1</small></label>
+    </div>
+    <div class="boutons">
+      <input class="note" type="text" name="precision" placeholder="Précision facultative (ex. : « machine learning » vu en formation, pas en poste)" aria-label="Précision">
+      <button class="go">Intégrer au CV</button>
+    </div>
+    <p class="petit muet aide-mots-cles">Le CV est réécrit pour placer ces termes là où ils sont justes, sans rien inventer d'autre ; la version précédente est gardée.</p>
+  </form>
+  
+
+  <details class="petit detail-mots-cles"><summary>Présents (11)<svg class="icone chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+    <div class="tags mots"><span class="present" lang="fr">design produit <small>×2</small></span><span class="present" lang="fr">IA <small>×2</small></span><span class="present" lang="fr">feuille de route <small>×2</small></span><span class="present" lang="fr">recherche utilisateur <small>×2</small></span><span class="present" lang="fr">équipe <small>×2</small></span><span class="present" lang="fr">cadrage <small>×2</small></span><span class="present" lang="fr">lancement <small>×2</small></span><span class="present" lang="fr">ingénierie <small>×2</small></span><span class="present" lang="fr">méthode <small>×2</small></span><span class="present" lang="fr">assistant <small>×2</small></span><span class="present" lang="fr">anglais <small>×2</small></span></div>
+  </details>
+  
+</div>
+
+
+
+<h2>Contrôles</h2>
+<div class="tableau"><table><tbody>
+<tr><td><span class="puce B">ok</span></td><td class="petit">CQ-01 · Rien d&#39;inventé</td><td class="petit muet">Chaque fait renvoie au parcours</td></tr><tr><td><span class="puce B">ok</span></td><td class="petit">CQ-04 · Une page de lettre</td><td class="petit muet">312 mots</td></tr><tr><td><span class="puce B">ok</span></td><td class="petit">CQ-09 · Mots-clés</td><td class="petit muet">92 % de l&#39;annonce</td></tr><tr><td><span class="puce B">ok</span></td><td class="petit">CQ-13 · Longueur du CV</td><td class="petit muet">Deux pages</td></tr>
+</tbody></table></div>
+
+
+
+<h2>CV.md</h2>
+<div class="texte-annonce" lang="fr"><h1>Camille Exemple</h1>
+<p>Lead Product Designer · Produit et IA</p>
+<h2>Expérience</h2>
+<p><strong>Lead Product Designer</strong>, Exemple SA, Lausanne · 2021 – aujourd'hui
+- Cadrage et lancement d'un assistant de rédaction (400 personnes au quotidien)
+- Direction d'une équipe de quatre designers</p>
+<p><strong>Senior UX Designer</strong>, Autre Exemple Sàrl, Genève · 2017 – 2021
+- Refonte d'une plateforme B2B, recherche utilisateur continue</p>
+<h2>Formation</h2>
+<p>Master en design d'interaction</p>
+<h2>Langues</h2>
+<p>Français (langue maternelle), anglais (C1), allemand (B1)</p></div>
+
+<h2>Lettre.md</h2>
+<div class="texte-annonce" lang="fr"><p>Note de travail : angle produit et IA.</p>
+<hr />
+<p>Camille Exemple
+Rue d'Exemple 1
+1000 Lausanne</p>
+<p>Atelier Brèvelune
+Ressources humaines</p>
+<p>Lausanne, le 28 novembre 2026</p>
+<p><strong>Candidature : Responsable design produit</strong></p>
+<p>Madame, Monsieur,</p>
+<p>Votre annonce cherche une personne qui sache conduire un produit de l'idée au lancement, en donnant toute sa place à l'IA. C'est précisément ce que je fais depuis huit ans.</p>
+<p>Dans mon poste actuel, j'ai cadré puis livré un assistant de rédaction utilisé chaque jour par quatre cents personnes, en menant la recherche utilisateur, le design et la feuille de route avec les équipes d'ingénierie.</p>
+<p>Ce qui m'attire chez vous, c'est le mandat de cadrage : construire l'équipe design et poser la méthode, plutôt que reprendre un produit déjà figé.</p>
+<p>Je serais heureuse d'en parler avec vous lors d'un entretien.</p>
+<p>Avec mes meilleures salutations,</p>
+<p>Camille Exemple</p></div>
+
+
+
+</div>
+
+
+<dialog class="modale large" id="suivi" aria-labelledby="suivi-titre">
+  <div class="modale-tete"><h2 id="suivi-titre">Ajouter un suivi</h2>
+    <p class="petit muet">Atelier Brèvelune · Responsable design produit</p></div>
+  
+  <section class="section-suivi" aria-labelledby="suivi-envoi">
+    <h3 class="section-base" id="suivi-envoi">Envoi</h3>
+    <form method="post" action="/action" class="boutons">
+      <input type="hidden" name="empreinte" value="ea7dd2c51c3e"><input type="hidden" name="retour" value="/?sel=ea7dd2c51c3e">
+      <input type="hidden" name="type" value="candidature">
+      <input type="date" name="date" value="2026-11-28" aria-label="Date d'envoi">
+      <input type="text" name="canal" placeholder="Canal (portail, e-mail…)" aria-label="Canal">
+      <button class="go">Marquer envoyée</button>
+    </form>
+  </section>
+  
+  
+  <section class="section-suivi" aria-labelledby="suivi-reponse">
+    <h3 class="section-base" id="suivi-reponse">Réponse de l'employeur</h3>
+    <form method="post" action="/action" class="boutons">
+      <input type="hidden" name="empreinte" value="ea7dd2c51c3e"><input type="hidden" name="retour" value="/?sel=ea7dd2c51c3e">
+      <input type="date" name="date" value="2026-11-28" aria-label="Date">
+      <input type="text" name="motif" placeholder="Motif (refus)" aria-label="Motif">
+      <button name="type" value="entretien">Entretien</button>
+      <button name="type" value="offre">Offre</button>
+      <button class="non" name="type" value="refus">Refus</button>
+    </form>
+    <div class="boutons">
+      <form method="post" action="/action" style="display:inline">
+  <input type="hidden" name="empreinte" value="ea7dd2c51c3e">
+  <input type="hidden" name="type" value="relance_faite">
+  <input type="hidden" name="retour" value="/?sel=ea7dd2c51c3e">
+  
+  <button class="">Relance faite</button>
+</form>
+      <form method="post" action="/action" style="display:inline">
+  <input type="hidden" name="empreinte" value="ea7dd2c51c3e">
+  <input type="hidden" name="type" value="accuse">
+  <input type="hidden" name="retour" value="/?sel=ea7dd2c51c3e">
+  
+  <button class="">Accusé reçu</button>
+</form>
+      <form method="post" action="/action" style="display:inline">
+  <input type="hidden" name="empreinte" value="ea7dd2c51c3e">
+  <input type="hidden" name="type" value="reponse">
+  <input type="hidden" name="retour" value="/?sel=ea7dd2c51c3e">
+  
+  <button class="">Réponse reçue</button>
+</form>
+    </div>
+  </section>
+  
+  
+  
+  <section class="section-suivi" aria-labelledby="suivi-note">
+    <h3 class="section-base" id="suivi-note">Note au journal</h3>
+    <form method="post" action="/action" class="boutons">
+      <input type="hidden" name="empreinte" value="ea7dd2c51c3e"><input type="hidden" name="retour" value="/?sel=ea7dd2c51c3e">
+      <input type="hidden" name="type" value="note">
+      <input class="note" type="text" name="note" placeholder="Ce qui s'est passé" aria-label="Note" required>
+      <button>Noter</button>
+    </form>
+  </section>
+  <div class="actions-modale">
+    <button type="button" class="lien-neutre" data-fermer-modale>Fermer</button>
+  </div>
+</dialog>
+
+</section>
+</div>
+
+<dialog class="modale large" id="ajout-annonce" aria-labelledby="ajout-annonce-titre" aria-describedby="ajout-annonce-texte">
+  <div class="modale-tete"><h2 id="ajout-annonce-titre">Ajouter une annonce</h2><p class="petit muet" id="ajout-annonce-texte">Elle rejoint le registre sans doublon, reçoit sa note et attend ta décision dans « À trancher ».</p></div>
+  <form method="post" action="/offres/ajouter" data-occupe="Lecture de l&#39;annonce…" data-vide-desactive>
+    
+  
+
+<input type="hidden" name="evaluer" value="1">
+<div class="grille-champs">
+  <div class="champ large">
+    <label for="ajout-annonce-url">Lien de l'annonce</label>
+    <input type="text" id="ajout-annonce-url" name="url" inputmode="url" spellcheck="false" placeholder="https://…" value=""
+           data-format="url" aria-describedby="ajout-annonce-url-erreur" data-afficher-si="(linkedin|indeed)\." data-cible="ajout-annonce-bloc-texte">
+    <p class="erreur-champ" id="ajout-annonce-url-erreur" role="alert" hidden>Lien incomplet : https://… suivi d'un domaine comme exemple.ch.</p>
+    <span class="aide"><button type="button" class="lien-neutre petit" data-afficher="ajout-annonce-bloc-texte">Pas de lien ? Colle le texte de l'annonce</button></span>
+  </div>
+  <div class="champ large" id="ajout-annonce-bloc-texte" hidden>
+    <label for="ajout-annonce-texte">Texte de l'annonce</label>
+    <textarea id="ajout-annonce-texte" name="texte" rows="8"></textarea>
+    <span class="aide">LinkedIn et Indeed ne se lisent pas ici : colle le texte avec le lien. Le texte collé prime sur la page.</span>
+  </div>
+  
+</div>
+
+    <div class="actions-modale">
+      <button type="button" class="lien-neutre" data-fermer-modale>Annuler</button>
+      <button class="go">Ajouter</button>
+    </div>
+  </form>
+</dialog>
+
+
+</main>
+
+
+<dialog class="modale" id="modale-ia" aria-labelledby="modale-ia-titre">
+  <div class="modale-tete">
+    <h2 id="modale-ia-titre">Se connecter avec <span data-nom-fournisseur>Claude</span></h2>
+  </div>
+
+  <div data-pour="preparation">
+    <div class="etat-tache"><span class="spinner" aria-hidden="true"></span>
+      <div><p class="fort">Préparation de la connexion…</p></div></div>
+  </div>
+
+  <div data-pour="attente_code">
+    <ol class="etapes-modale">
+      <li><p>Ouvre la page de connexion de <span data-nom-fournisseur>Claude</span> et connecte-toi à ton compte.</p>
+        <a class="bouton go" target="_blank" rel="noopener" data-lien-connexion href="#">Ouvrir la page de connexion</a></li>
+      <li><form data-form-code>
+          <label for="code-ia">Colle ici le code affiché à la fin</label>
+          <div class="ligne-code">
+            <input type="text" id="code-ia" name="code" autocomplete="one-time-code" spellcheck="false" autocapitalize="off" required>
+            <button class="go" type="submit">Valider</button>
+          </div>
+        </form></li>
+    </ol>
+  </div>
+
+  <div data-pour="attente_appareil">
+    <ol class="etapes-modale">
+      <li><p>Ouvre la page de <span data-nom-fournisseur>Claude</span> et connecte-toi à ton compte.</p>
+        <a class="bouton go" target="_blank" rel="noopener" data-lien-connexion href="#">Ouvrir la page de connexion</a></li>
+      <li><p>Tape ce code quand la page le demande : <code class="fort" data-code-appareil></code></p></li>
+    </ol>
+    <div class="etat-tache" role="status"><span class="spinner" aria-hidden="true"></span>
+      <div><p>La connexion se termine toute seule une fois le code confirmé.</p></div></div>
+  </div>
+
+  <div data-pour="verification">
+    <div class="etat-tache"><span class="spinner" aria-hidden="true"></span>
+      <div><p class="fort">Vérification du code…</p></div></div>
+  </div>
+
+  <div data-pour="connecte">
+    <div class="etat-tache ok">
+      <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+      <div><p class="fort">Connecté à <span data-nom-fournisseur>Claude</span></p><p>Cette fenêtre se ferme.</p></div></div>
+  </div>
+
+  <div data-pour="echec">
+    <div class="etat-tache erreur"><div><p class="fort">La connexion n'a pas abouti</p><p data-message-echec></p></div></div>
+    <div class="actions-modale"><button type="button" class="go" data-reessayer>Réessayer</button></div>
+  </div>
+
+  <p class="aide-accueil">Tu te connectes directement chez le fournisseur : l'application ne voit jamais tes identifiants.</p>
+  <div class="pied-modale"><button type="button" class="lien-neutre" data-annuler>Annuler</button></div>
+</dialog>
+
+
+</body>
+</html>

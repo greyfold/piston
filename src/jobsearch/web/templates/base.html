@@ -24,10 +24,16 @@
 {% endif %}
 {% endblock %}
 <main>
-{% if profil_manquants and not accueil and not concentre and not premiers_pas_affiches and not nav.startswith(('/profil', '/connexion')) %}<div class="bandeau attention"><span class="point"></span><span>Profil incomplet ({{ profil_manquants | map('last') | join(', ') }}) : <a href="/profil">le compléter</a>.</span></div>{% endif %}
+{# Messages d'information et d'alerte de la page (Nexus Banner) : flottants par-dessus l'interface, en haut à
+   droite, sans rien pousser ; chacun se ferme par sa croix, et reste fermé le temps de la session (champs.js). Une
+   page ajoute les siens par le bloc `bandeaux`. #}
+<div class="bandeaux-page" data-bandeaux-page>
+{% if profil_manquants and not accueil and not concentre and not premiers_pas_affiches and not nav.startswith(('/profil', '/connexion')) %}<div class="bandeau attention"><span class="point"></span><span>Profil incomplet ({{ profil_manquants | map('last') | join(', ') }}) : <a href="/profil">le compléter</a>.</span><button type="button" class="fermer-flash" data-fermer-bandeau aria-label="Fermer">{{ icone("fermer") }}</button></div>{% endif %}
 {# La machine virtuelle démarre encore (« Continuer sans attendre ») : où elle en est, tenu à jour ci-dessous. #}
-{% if demarrage_vm %}<div class="bandeau info" data-avancement-vm data-fin="bandeau" data-faites="{{ demarrage_vm.etapes | selectattr('etat', 'equalto', 'faite') | list | length }}"><span class="point"></span><span data-texte>La machine virtuelle démarre (<span data-pourcentage>{{ demarrage_vm.pourcentage }}</span> %) : l'IA et le navigateur seront prêts dans environ <span data-reste>{{ demarrage_vm.reste_min }}</span> min. Le reste de l'application marche déjà. <a href="/demarrage">Voir l'avancement</a></span></div>{% endif %}
-{% if a_configurer and not accueil and nav in ('/', '/sante') %}{% for c in a_configurer %}<div class="bandeau attention"><span class="point"></span><span>{{ c.nom }} n'est pas branché : {{ c.message }}. Les autres sources tournent normalement, et {{ c.nom }} reprendra de lui-même une fois le réglage fait. <a href="{{ c.lien }}">Que faire</a></span></div>{% endfor %}{% endif %}
+{% if demarrage_vm %}<div class="bandeau info" data-cle="vm" data-avancement-vm data-fin="bandeau" data-faites="{{ demarrage_vm.etapes | selectattr('etat', 'equalto', 'faite') | list | length }}"><span class="point"></span><span data-texte>La machine virtuelle démarre (<span data-pourcentage>{{ demarrage_vm.pourcentage }}</span> %) : l'IA et le navigateur seront prêts dans environ <span data-reste>{{ demarrage_vm.reste_min }}</span> min. Le reste de l'application marche déjà. <a href="/demarrage">Voir l'avancement</a></span><button type="button" class="fermer-flash" data-fermer-bandeau aria-label="Fermer">{{ icone("fermer") }}</button></div>{% endif %}
+{% if a_configurer and not accueil and nav in ('/', '/sante') %}{% for c in a_configurer %}<div class="bandeau attention"><span class="point"></span><span>{{ c.nom }} n'est pas branché : {{ c.message }}. Les autres sources tournent normalement, et {{ c.nom }} reprendra de lui-même une fois le réglage fait. <a href="{{ c.lien }}">Que faire</a></span><button type="button" class="fermer-flash" data-fermer-bandeau aria-label="Fermer">{{ icone("fermer") }}</button></div>{% endfor %}{% endif %}
+{% block bandeaux %}{% endblock %}
+</div>
 {# Réglages : la page ouverte sur une seule colonne, de la largeur d'un formulaire, avec un retour vers la
    page Réglages (sauf sur celle-ci), ou vers `retour_cadre` pour une sous-page (le détail d'une source). #}
 {% set cadre_reglages = dans_reglages and not accueil %}

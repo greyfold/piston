@@ -1,0 +1,35 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "clipped-overflow-container",
+        "value": "*",
+        "files": [
+          "/Users/jeremymatter/ai-job-search-app/brag-output-2026-11-30-124307/work/comp.html"
+        ],
+        "createdAt": "2026-11-30T11:53:59.815Z",
+        "reason": "Claude: video composition; the Mac window and camera clip the app screen on purpose, no tooltips or menus"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "/Users/jeremymatter/ai-job-search-app/brag-output-2026-11-30-124307/work/comp.html"
+        ],
+        "createdAt": "2026-11-30T11:55:57.149Z",
+        "reason": "Claude: pairs dark-scheme token #f1ede3 with light #fbf8f2; the video is captured in light scheme only, CTA is #fbf8f2 on #2f4a3a"
+      },
+      {
+        "rule": "tight-leading",
+        "value": "*",
+        "files": [
+          "/Users/jeremymatter/ai-job-search-app/brag-output-2026-11-30-124307/work/comp.html"
+        ],
+        "createdAt": "2026-11-30T11:57:11.385Z",
+        "reason": "Claude: 64-104px display headlines in a video frame, 1.1 leading is intended; no body text"
+      }
+    ]
+  }
+}
