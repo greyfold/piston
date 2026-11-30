@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icone, etat_vide, bouton_action, bouton_ajout, modale_annonce, claude, etat_tache, titre_liste, ligne_liste, repere_date, puce_statut %}
+{% block bandeaux %}{% if ia_deconnectee %}<div class="bandeau attention" id="ia-deconnectee"><span class="point"></span><span>Ton IA n'est plus connectée : sans elle, les annonces ne sont pas notées et aucun dossier n'est préparé. <a href="/ia" data-connexion-ia="{{ ia_active().id }}" data-nom="{{ ia_active().nom }}">Se connecter à {{ ia_active().nom }}</a>.</span><button type="button" class="fermer-flash" data-fermer-bandeau aria-label="Fermer">{{ icone("fermer") }}</button></div>{% endif %}{% endblock %}
 {% block contenu %}
 {# Par défaut, une section vide ne s'affiche pas. Le courrier des employeurs ne compte qu'une fois une candidature
    envoyée. Rien du tout à faire : un état vide remplace la page (la checklist « Bien démarrer » reste au-dessus). #}
@@ -9,7 +10,6 @@
 {% set rien = not (a_trancher or retenues or entretiens or courrier_utile or jobroom_utile or relances.dues
                    or relances.a_classer) %}
 {# L'IA n'est plus connectée : un bandeau (Nexus Banner) qui ouvre la modale de connexion, jamais la checklist de retour. #}
-{% if ia_deconnectee %}<div class="bandeau attention" id="ia-deconnectee"><span class="point"></span><span>Ton IA n'est plus connectée : sans elle, les annonces ne sont pas notées et aucun dossier n'est préparé. <a href="/ia" data-connexion-ia="{{ ia_active().id }}" data-nom="{{ ia_active().nom }}">Se connecter à {{ ia_active().nom }}</a>.</span></div>{% endif %}
 
 {% set bloc_premiers_pas %}{% if premiers_pas %}{% set faits = premiers_pas | selectattr(5) | list | length %}
 {# Checklist Nexus du premier tableau de bord : ce qui reste du profil, pourquoi et en combien de temps ; masquable. #}

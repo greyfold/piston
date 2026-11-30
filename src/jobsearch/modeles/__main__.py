@@ -1,4 +1,4 @@
-"""`uv run python -m jobsearch.modeles` : refait CV.docx et Lettre.docx."""
+"""`uv run python -m jobsearch.modeles` : refait les modèles de CV et Lettre.docx."""
 
 from . import refaire
 

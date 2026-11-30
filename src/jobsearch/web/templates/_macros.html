@@ -231,6 +231,21 @@
 {% endif %}
 {%- endmacro %}
 
+{# Bandeau « même employeur » (Nexus Banner, `.bandeau.info`, icône « info » au lieu du point) : les autres
+   annonces que la personne a acceptées (oui donné, envoyées ou non) chez l'employeur de l'annonce `f`, chacune
+   liée à sa page. `autres` vient de `doublons.acceptees_meme_employeur`. Sur la page d'une annonce et sur ses
+   cartes (tri, « Tes oui »). #}
+{% macro meme_employeur(f, autres) -%}
+{% if autres %}
+{% set n = autres | length %}
+<div class="bandeau info meme-employeur" role="note">{{ icone("info") }}
+  <span>Même employeur : tu as {{ "aussi" if f.statut in ("retenue", "candidature", "entretien", "offre", "refus") else "déjà" }} dit oui à
+    {{ n }} {{ "autre annonce" if n == 1 else "autres annonces" }} de {{ f.entreprise }} :
+    {% for g in autres %}<a href="/annonce/{{ g.empreinte }}">{{ g.titre }}</a> ({{ g.statut | statut }}){{ ", " if not loop.last else "." }}{% endfor %}</span>
+</div>
+{% endif %}
+{%- endmacro %}
+
 {% macro adequation(e, dos=None) -%}
 {% if e %}
 {{ notes(e) }}
@@ -285,11 +300,14 @@
   "certifications": '<path d="m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526"/><circle cx="12" cy="8" r="6"/>',
   "langues": '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
   "courrier": '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+  "contraste": '<circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/>',
   "cadenas": '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  "corbeille": '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
   "precedent": '<path d="m15 18-6-6 6-6"/>',
   "ia": '<path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21"/><path d="M12 7.5 13.4 10.6 16.5 12 13.4 13.4 12 16.5 10.6 13.4 7.5 12 10.6 10.6Z"/>',
   "suivant": '<path d="m9 18 6-6-6-6"/>',
   "exporter": '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+  "image": '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
   "importer": '<path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>',
   "modele": '<rect x="5.25" y="5.25" width="13.5" height="13.5" rx="3"/><path d="M9.75 2.25v3M14.25 2.25v3M9.75 18.75v3M14.25 18.75v3M2.25 9.75h3M2.25 14.25h3M18.75 9.75h3M18.75 14.25h3"/><circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/>',
   "micro": '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/>',
@@ -545,11 +563,11 @@
 {%- endmacro %}
 
 {# Compositeur (Nexus AIComposer) : un seul contour autour de la saisie et de son pied ; Entrée va à la
-   ligne, ⌘ Entrée envoie ; la dictée se fait sur l'ordinateur (compositeur.js) ; l'avertissement
+   ligne, ⌘ (Ctrl) Entrée envoie ; la dictée se fait sur l'ordinateur (compositeur.js) ; l'avertissement
    « L'IA peut se tromper » dessous. L'attente (Nexus AIStatus) montre le temps écoulé après 10 s. #}
 {% macro compositeur(placeholder, attente, attente_detail="", envoyer="Répondre", desactive=false, rows=4, id="reponse",
                     avert="L'IA peut se tromper. Vérifie les informations importantes.") -%}
-<div class="compositeur" data-compositeur>
+<div class="compositeur" data-compositeur data-indice-dictee="{{ ordi.dictee }}" data-reglages="{{ ordi.reglages }}">
   <label for="{{ id }}" class="cache">Ta réponse</label>
   <textarea id="{{ id }}" name="reponse" rows="{{ rows }}" required {% if desactive %}disabled{% endif %}
             placeholder="{{ placeholder }}" aria-describedby="{{ id }}-raccourci {{ id }}-avert"></textarea>
@@ -559,7 +577,7 @@
     </div>
     {# La dictée à droite de l'envoi : les deux façons de répondre côte à côte, l'état de la dictée à gauche. #}
     <div class="droite">
-      <span class="raccourci" id="{{ id }}-raccourci"><kbd>⌘</kbd><kbd>↵</kbd> pour envoyer</span>
+      <span class="raccourci" id="{{ id }}-raccourci"><kbd>{{ ordi.cmd }}</kbd><kbd>↵</kbd> pour envoyer</span>
       <button class="go envoyer" {% if desactive %}disabled{% endif %}>{{ envoyer }} {{ icone("envoyer") }}</button>
       {# Icône seule (Nexus AIComposer) : nommée « Dicter », aria-pressed dit si elle écoute. #}
       <button type="button" class="bouton-dictee" data-dictee hidden aria-pressed="false" aria-label="Dicter" title="Dicter"
@@ -645,4 +663,21 @@
   {% if aide %}<span class="aide" id="{{ id }}-aide">{{ aide }}</span>{% endif %}
   {% if apres %}<span class="aide">{{ apres }}</span>{% endif %}
 </div>
+{%- endmacro %}
+
+{# Aperçu d'apparence : la vignette d'un écran de l'application (menu, titre, carte, bouton) dessinée avec les
+   jetons du thème demandé (`theme-clair` ou `theme-sombre`), quel que soit le thème de la page. « auto » pose
+   les deux, le sombre coupé en biais par-dessus. Décor seul : la légende de la carte dit ce qu'elle montre. #}
+{% macro apercu_apparence(valeur) -%}
+<span class="apercu-apparence" aria-hidden="true">
+  {% for t in (["clair", "sombre"] if valeur == "auto" else [valeur]) %}
+  <span class="apercu-ecran theme-{{ t }}">
+    <span class="apercu-menu"><span class="apercu-point"></span><span class="apercu-ligne"></span><span class="apercu-ligne"></span></span>
+    <span class="apercu-page">
+      <span class="apercu-titre"></span>
+      <span class="apercu-carte"><span class="apercu-ligne"></span><span class="apercu-ligne courte"></span><span class="apercu-bouton"></span></span>
+    </span>
+  </span>
+  {% endfor %}
+</span>
 {%- endmacro %}

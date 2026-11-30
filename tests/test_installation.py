@@ -405,7 +405,7 @@ def test_vm_en_demarrage_ecran_bandeau_et_protections(neuve, monkeypatch, reg):
     page = web.get("/demarrage").text
     assert "Démarrage de la machine virtuelle" in page and "Continuer sans attendre" in page and 'data-fin="accueil"' in page
     page = web.get("/sources").text                          # ailleurs : le bandeau
-    assert 'class="bandeau info" data-avancement-vm' in page and "environ <span data-reste>12</span> min" in page
+    assert 'class="bandeau info" data-cle="vm" data-avancement-vm' in page and "environ <span data-reste>12</span> min" in page
     a["en_cours"] = False
     assert web.get("/demarrage", follow_redirects=False).headers["location"] == "/"
     assert "data-avancement-vm data-fin" not in web.get("/sources").text
@@ -445,7 +445,8 @@ def test_connexion_ratee_journalisee_sans_adresse(monkeypatch, tmp_path):
             break
         time.sleep(.01)
     e = connexion_ia.etat()
-    assert e["etat"] == "echec" and "disque de ton Mac est presque plein" in e["message"]
+    from jobsearch import hote
+    assert e["etat"] == "echec" and "disque de %s est presque plein" % hote.libelle("ton") in e["message"]
     journal = (tmp_path / "logs" / "connexion.log").read_text(encoding="utf-8")
     assert "Input/output error" in journal and "[adresse]" in journal and "state=secret" not in journal
     connexion_ia.annuler()

@@ -1,0 +1,727 @@
+# Cartographie des fonctionnalités de Piston
+#
+# Source de vérité utilisée par `scripts/tester.py` (tests intelligents selon le diff Git et recette
+# complète avant publication) et contrôlée par `tests/test_cartographie.py` :
+# - tout fichier de `src/jobsearch/` et `config/` doit appartenir à au moins une fonctionnalité ;
+# - toute route HTTP de `jobsearch.web.app` doit être rattachée à au moins une fonctionnalité ;
+# - tout fichier `tests/test_*.py` doit être référencé ici.
+#
+# Règle : lors de l'ajout d'un module, d'un gabarit, d'une route ou d'une fonctionnalité,
+# mettre à jour ce fichier (les tests rappellent tout oubli).
+
+version: 1
+
+# Tests rapides transverses lancés en filet de sécurité lorsque des fichiers hors cartographie
+# sont modifiés (ex. pyproject.toml, conftest.py) ou en complément d'une recette.
+socle_transverse:
+  - tests/test_cartographie.py
+  - tests/test_design_system.py
+  - tests/test_plateformes.py
+  - tests/test_echeances.py
+  - tests/test_auth.py
+
+fonctionnalites:
+  registre_et_base:
+    nom: Registre SQLite, empreintes et dates
+    domaine: coeur
+    description: Schéma SQLite, migrations, résolution d'empreintes, normalisation des dates et journal en ajout seul.
+    fichiers:
+      - src/jobsearch/db.py
+      - src/jobsearch/fingerprint.py
+      - src/jobsearch/dates.py
+    dependances:
+      - actions_tri_et_suivi
+      - ingestion_prefiltre_doublons
+      - pipeline_et_echeances
+    routes: []
+    tests:
+      - tests/test_db.py
+      - tests/test_fingerprint.py
+      - tests/test_dates.py
+      - tests/test_entretiens_et_utilitaires.py
+    tests_interface: []
+    cas_limites:
+      - Empreintes avec accents, ponctuation, variantes SA/GmbH/AG et résolutions par préfixe ambigu
+      - Migrations idempotentes sur base existante et droits de fichiers 0600
+      - Dates ISO mal formées, délais dépassés, fuseaux et dates relatives
+
+  profil_et_configuration:
+    nom: Configuration, profil, coordonnées, téléphone et pays
+    domaine: reglages
+    description: Fusion config/ + profil.yaml, neutralité de la configuration livrée, formulaire Ma recherche par étapes, PhoneField et pays.
+    fichiers:
+      - config/criteres.yaml
+      - config/settings.yaml
+      - config/sources.yaml
+      - src/jobsearch/config.py
+      - src/jobsearch/profil.py
+      - src/jobsearch/coordonnees.py
+      - src/jobsearch/telephone.py
+      - src/jobsearch/pays.py
+      - src/jobsearch/web/templates/profil.html
+      - src/jobsearch/web/templates/profil_etapes.html
+      - src/jobsearch/web/templates/_champs_profil.html
+    dependances:
+      - conditions_et_premiers_pas
+      - dossiers_candidature
+      - evaluation_adequation
+      - sourcing_plateformes
+    routes:
+      - /profil
+      - /profil/{ident}
+      - /profil/{ident}/reprendre
+      - /profil/terminer
+    tests:
+      - tests/test_profil.py
+      - tests/test_installation.py
+      - tests/test_echeances.py
+      - tests/test_entretiens_et_utilitaires.py
+      - tests/test_cas_limites_web.py
+    tests_interface:
+      - tests/test_interface_comportement.py::test_telephone_masque_et_pays
+      - tests/test_interface_comportement.py::test_date_saisie_calendrier_et_validation
+      - tests/test_interface_comportement.py::test_liste_recherche_et_lignes_repetables
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - Profil vide, partiel ou corrompu ; aucun élément personnel dans config/ ni src/
+      - Numéros de téléphone internationaux (+41, 0041, 0 national, pays partagés +1/+44, troncature)
+      - Étape de profil inconnue (/profil/inexistante), dates de naissance hors bornes (futur, >120 ans)
+    controles_visuels:
+      - Champs alignés en grille (.grille-champs), focus visible, messages d'erreur sous les champs
+      - Mode clair/sombre et largeur ≤ 640 px sur toutes les étapes de /profil
+
+  conditions_et_premiers_pas:
+    nom: Accueil, conditions d'utilisation, démarrage VM et premiers pas
+    domaine: web
+    description: Acceptation des conditions (FR/DE/EN), assistant de bienvenue, suivi du démarrage de la VM, checklist Bien démarrer et états de fonctionnalités.
+    fichiers:
+      - src/jobsearch/premiere.py
+      - src/jobsearch/web/templates/bienvenue.html
+      - src/jobsearch/web/templates/conditions.html
+      - src/jobsearch/web/templates/_conditions_de.html
+      - src/jobsearch/web/templates/_conditions_en.html
+      - src/jobsearch/web/templates/_conditions_fr.html
+      - src/jobsearch/web/templates/demarrage.html
+      - src/jobsearch/web/templates/fonctions.html
+      - src/jobsearch/web/templates/premiers_pas.html
+    dependances: []
+    routes:
+      - /bienvenue
+      - /bienvenue/ia
+      - /bienvenue/offres
+      - /bienvenue/offres/etat
+      - /bienvenue/offres/relancer
+      - /bienvenue/recherche
+      - /bienvenue/sources
+      - /bienvenue/terminer
+      - /conditions
+      - /conditions/accepter
+      - /demarrage
+      - /api/demarrage
+      - /fonctions
+      - /interface
+      - /premiers-pas/masquer
+      - /premiers-pas/{tache}
+    tests:
+      - tests/test_conditions.py
+      - tests/test_installation.py
+      - tests/test_pipeline_web.py
+      - tests/test_cas_limites_web.py
+    tests_interface:
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - Redirection forcée vers /conditions avant acceptation ; langues FR/DE/EN
+      - Tâche premiers-pas inconnue ; masquage/persistance de la checklist
+      - Démarrage VM en cours, terminé ou en erreur (demarrage.json absent ou en échec)
+    controles_visuels:
+      - Stepper et barre de progression lisibles en clair et sombre
+      - Carte d'accueil centrée sans débordement horizontal sur mobile
+
+  sourcing_plateformes:
+    nom: Sourcing, catalogue des sources et répertoire
+    domaine: sourcing
+    description: Connecteurs Job-Room, jobup, jobs.ch, LinkedIn (Apify), Indeed, pages carrière ATS (Workday, Greenhouse, Lever…), page IA, alertes e-mail, examen des conditions et recharge des originaux.
+    fichiers:
+      - src/jobsearch/sources/*.py
+      - src/jobsearch/repertoire.py
+      - src/jobsearch/originaux.py
+      - src/jobsearch/web/templates/sources.html
+      - src/jobsearch/web/templates/source.html
+    dependances:
+      - ingestion_prefiltre_doublons
+      - pipeline_et_echeances
+    routes:
+      - /sources
+      - /sources/ajouter
+      - /sources/appliquer
+      - /sources/brancher
+      - /sources/essayer
+      - /sources/examiner
+      - /sources/retirer
+      - /sources/{sid}
+      - /sources/{sid}/{action}
+    tests:
+      - tests/test_sources_ingest.py
+      - tests/test_sources_ajoutees.py
+      - tests/test_employeurs.py
+      - tests/test_indeed.py
+      - tests/test_linkedin.py
+      - tests/test_examen_source.py
+      - tests/test_originaux.py
+      - tests/test_a_configurer.py
+      - tests/test_live.py
+      - tests/test_cas_limites_web.py
+    tests_interface:
+      - tests/test_interface_comportement.py::test_modales_ajout_et_confirmation
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - Source inexistante (/sources/inexistante), URL invalide, erreur HTTP/timeout, JSON/HTML inattendu
+      - Rejet d'un accès automatisé sans conditions lues (examen.py)
+      - Rechargement des originaux sur offre expirée (404/410) sans écraser un texte existant
+    controles_visuels:
+      - Bouton d'action dans l'en-tête à droite du titre (.actions-entete), modale d'ajout jamais en accordéon
+      - Pilules d'état (.puce.B, .puce.nouvelle, .puce.retard) conformes au design system
+    hors_automate:
+      - "Tests en ligne sur les vrais sites : `uv run pytest -m live`"
+
+  ingestion_prefiltre_doublons:
+    nom: Ingestion, pré-tri automatique et gestion des doublons
+    domaine: sourcing
+    description: Déduplication à l'ingestion (id source puis empreinte), règles regex de pré-tri, détection/fusion/séparation des doublons.
+    fichiers:
+      - src/jobsearch/ingest.py
+      - src/jobsearch/prefilter.py
+      - src/jobsearch/doublons.py
+    dependances:
+      - actions_tri_et_suivi
+    routes: []
+    tests:
+      - tests/test_sources_ingest.py
+      - tests/test_prefilter.py
+      - tests/test_doublons.py
+    cas_limites:
+      - "Annonce déjà vue sur une autre source : ne jamais réapparaître en « nouvelle »"
+      - Fusion de doublons avec statuts différents (conserve la fiche la plus avancée), séparation et verdict « différentes »
+      - Pré-tri sans canton ni métier exclu (règle neutre `(?! )`)
+
+  ajout_annonce:
+    nom: Ajout manuel d'une annonce (lien ou texte)
+    domaine: sourcing
+    description: Ajout d'une offre par URL ou texte collé (modale ou page dédiée), extraction de métadonnées, détection de doublon et lancement d'évaluation.
+    fichiers:
+      - src/jobsearch/ajout.py
+      - src/jobsearch/web/templates/ajout.html
+    dependances:
+      - actions_tri_et_suivi
+    routes:
+      - /offres/ajouter
+    tests:
+      - tests/test_ajout.py
+      - tests/test_cas_limites_web.py
+    tests_interface:
+      - tests/test_interface_comportement.py::test_validation_url_et_divulgation_progressive
+      - tests/test_interface_comportement.py::test_modales_ajout_et_confirmation
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - "Formulaire vide ou URL incomplète : bouton désactivé et message d'erreur accessible (aria-invalid)"
+      - URL LinkedIn/Indeed ouvrant automatiquement le champ texte collé (divulgation progressive)
+      - Doublon déjà présent dans le registre ; HTML/XSS dans le titre ou le texte collé
+    controles_visuels:
+      - Modale ajout-annonce centrée, boutons Annuler / Ajouter alignés, lisible en sombre et mobile
+
+  moteur_ia_et_confidentialite:
+    nom: Moteurs d'IA, connexion aux comptes et confidentialité
+    domaine: ia
+    description: Abstraction des 4 fournisseurs (Claude, Codex, Antigravity, Grok), masquage/démasquage des données personnelles (PII), flux de connexion IA et banc d'essai.
+    fichiers:
+      - src/jobsearch/moteur/*.py
+      - src/jobsearch/confidentialite.py
+      - src/jobsearch/connexion_ia.py
+      - src/jobsearch/web/templates/ia.html
+      - src/jobsearch/web/templates/_connexion_ia.html
+      - src/jobsearch/web/templates/confidentialite.html
+    dependances:
+      - evaluation_adequation
+      - dossiers_candidature
+      - parcours_et_criteres_ia
+    routes:
+      - /ia
+      - /ia/connexion/{fournisseur}/demarrer
+      - /ia/connexion/etat
+      - /ia/connexion/code
+      - /ia/connexion/annuler
+      - /ia/{fournisseur}/deconnecter
+      - /confidentialite
+    tests:
+      - tests/test_moteur.py
+      - tests/test_fournisseurs.py
+      - tests/test_confidentialite.py
+      - tests/test_essais_moteurs.py
+      - tests/test_cas_limites_web.py
+    tests_interface:
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - "Masquage strict : nom, adresse, téléphone, e-mail, naissance, AVS jamais transmis à l'IA ; aucun salaire plancher"
+      - Timeout, sortie non JSON, schéma non respecté, fournisseur inconnu ou déconnecté
+      - Bannière d'alerte IA déconnectée et modale de connexion
+    hors_automate:
+      - "Banc d'essai réel d'un moteur connecté : `uv run jobsearch moteur-essais`"
+
+  parcours_et_criteres_ia:
+    nom: Entretiens IA (Ton parcours, Ce qui compte) et postes proposés
+    domaine: ia
+    description: Construction de la base d'expérience (import CV PDF/DOCX/MD, entretien IA, ajout/modification/export/import JSON), entretien des critères et suggestions de postes.
+    fichiers:
+      - src/jobsearch/parcours.py
+      - src/jobsearch/ce_qui_compte.py
+      - src/jobsearch/postes_proposes.py
+      - src/jobsearch/web/templates/parcours.html
+      - src/jobsearch/web/templates/parcours_ajout.html
+      - src/jobsearch/web/templates/reglages_parcours.html
+      - src/jobsearch/web/templates/criteres_entretien.html
+      - src/jobsearch/web/templates/_postes_proposes.html
+      - src/jobsearch/web/templates/_questions_criteres.html
+      - src/jobsearch/web/static/compositeur.js
+      - src/jobsearch/web/static/entretien.js
+    dependances:
+      - evaluation_adequation
+      - dossiers_candidature
+    routes:
+      - /parcours
+      - /parcours/ajout
+      - /parcours/ajouter
+      - /parcours/importer
+      - /parcours/passer
+      - /parcours/repondre
+      - /parcours/vider
+      - /parcours/{ident}/modifier
+      - /parcours/{ident}/reprendre
+      - /parcours/{ident}/retirer
+      - /reglages/parcours
+      - /reglages/parcours/exporter
+      - /reglages/parcours/importer
+      - /criteres/preparer
+      - /criteres/recommencer
+      - /criteres/repondre
+      - /profil/postes/proposer
+    tests:
+      - tests/test_parcours.py
+      - tests/test_ce_qui_compte.py
+      - tests/test_postes_proposes.py
+      - tests/test_cas_limites_web.py
+    tests_interface:
+      - tests/test_interface_comportement.py::test_entretien_compositeur_echec_et_dictee
+      - tests/test_interface_comportement.py::test_volet_lateral_parcours_et_focus
+      - tests/test_interface_comportement.py::test_zone_depot_fichier_et_postes_proposes
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - "Envoi d'une réponse en erreur serveur : affichage dans le fil avec Réessayer et Modifier ma réponse"
+      - Export puis réimport JSON du parcours ; rejet d'un fichier corrompu ou vide
+      - "Dictée locale (pont natif simulé : partiel, final, erreur avec lien réglages, Échap)"
+      - "Compositeur : Entrée = retour ligne + croissance hauteur, Ctrl/Cmd+Entrée = envoi"
+    controles_visuels:
+      - Étiquette .badge-ia neutre/verte (pas de violet ni dégradé magique), avertissement .avert-ia présent
+      - Volet latéral (dialog.volet) et salle d'entretien utilisables en clair/sombre et sur mobile
+
+  evaluation_adequation:
+    nom: Évaluation IA, adéquation par catégorie et formatage
+    domaine: ia
+    description: Notation 0-100, adéquation profil, catégories (compétences, expérience, formation, langues), signaux d'alerte, avis IA et mise en forme HTML sûre des annonces.
+    fichiers:
+      - src/jobsearch/evaluation.py
+      - src/jobsearch/adequation.py
+      - src/jobsearch/formatage.py
+    dependances:
+      - actions_tri_et_suivi
+    routes:
+      - /annonce/{emp}/evaluer
+    tests:
+      - tests/test_evaluation.py
+      - tests/test_formatage.py
+      - tests/test_entretiens_et_utilitaires.py
+      - tests/test_cas_limites_web.py
+    tests_interface:
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - Divergence note globale vs adéquation profil (arbitrage) ; catégories sans exigence dans l'annonce
+      - Formatage d'annonces contenant balises HTML/scripts, entités ou texte vide
+      - Évaluation d'une annonce inexistante ou sans texte
+
+  dossiers_candidature:
+    nom: Dossiers de candidature (CV, lettre, Word, PDF, ATS, ZIP)
+    domaine: candidatures
+    description: Génération et refonte de dossiers, modèles Word, conversion PDF, contrôle ATS, mots-clés, aperçus, téléchargement et archive ZIP.
+    fichiers:
+      - src/jobsearch/dossier.py
+      - src/jobsearch/lettre.py
+      - src/jobsearch/ats.py
+      - src/jobsearch/apercu.py
+      - src/jobsearch/motscles.py
+      - src/jobsearch/modeles/*
+      - src/jobsearch/web/templates/_dossier.html
+    dependances:
+      - actions_tri_et_suivi
+    routes:
+      - /dossier/{emp}
+      - /dossier/{emp}/apercu/{nom}
+      - /dossier/{emp}/etat
+      - /dossier/{emp}/fichier/{nom}
+      - /dossier/{emp}/mots-cles
+      - /dossier/{emp}/page/{nom}/{n}
+      - /dossier/{emp}/refaire
+      - /dossier/{emp}/tout.zip
+    tests:
+      - tests/test_dossier.py
+      - tests/test_dossier_autoportant.py
+      - tests/test_dossier_notification.py
+      - tests/test_dossier_pdf.py
+      - tests/test_modeles_cv.py
+      - tests/test_cas_limites_web.py
+    tests_interface:
+      - tests/test_interface_comportement.py::test_tableau_de_bord_detail_et_onglets_annonce
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - Protection contre la traversée de chemin (../) sur /dossier/{emp}/fichier/{nom} et /apercu/{nom}
+      - Dossier inexistant, en cours, en échec ou interrompu ; téléchargement ZIP complet
+      - Mise à jour de la date des lettres et régénération PDF
+
+  actions_tri_et_suivi:
+    nom: Tri (pile), Aujourd'hui, Offres, Candidatures, relances et entretiens
+    domaine: candidatures
+    description: Décisions (go/pasgo/attendre/envoyée/relance/refus/entretien), pile de tri interactive, vue liste-détail Aujourd'hui, filtres Offres, pipeline Candidatures et fiches d'entretien.
+    fichiers:
+      - src/jobsearch/actions.py
+      - src/jobsearch/followups.py
+      - src/jobsearch/entretiens.py
+      - src/jobsearch/matin.py
+      - src/jobsearch/web/templates/accueil.html
+      - src/jobsearch/web/templates/trier.html
+      - src/jobsearch/web/templates/registre.html
+      - src/jobsearch/web/templates/pipeline.html
+      - src/jobsearch/web/templates/annonce.html
+      - src/jobsearch/web/templates/_annonce_detail.html
+      - src/jobsearch/web/templates/_volet_detail.html
+      - src/jobsearch/web/static/tri.js
+    dependances: []
+    routes:
+      - /
+      - /action
+      - /trier
+      - /offres
+      - /registre
+      - /candidatures
+      - /pipeline
+      - /annonce/{emp}
+      - /annonce/{emp}/original
+    tests:
+      - tests/test_actions.py
+      - tests/test_matin.py
+      - tests/test_pipeline_web.py
+      - tests/test_entretiens_et_utilitaires.py
+      - tests/test_cas_limites_web.py
+    tests_interface:
+      - tests/test_interface_comportement.py::test_pile_de_tri_clavier_boutons_glisser_et_erreur
+      - tests/test_interface_comportement.py::test_filtres_offres_et_etats_vides
+      - tests/test_interface_comportement.py::test_tableau_de_bord_detail_et_onglets_annonce
+      - tests/test_interface_comportement.py::test_menu_actions_et_filtre_optgroup
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - /trier vide redirige vers / ; erreur réseau sur /action remet la carte en place sans perte
+      - Bouton Oui désactivé quand fonctions.postuler est faux (flèche droite et glisser bloqués)
+      - Fiches d'entretien avec heure YAML entière (810 -> 13:30), dates passées ou candidature refusée exclues
+      - Redirections /registre -> /offres et /pipeline -> /candidatures ; protection contre redirection externe dans retour
+    controles_visuels:
+      - Vue liste-détail sur desktop vs bascule mobile (sélection explicite), zéro débordement horizontal
+      - Pile de tri concentrée sans menu latéral, tampons Oui/Non, mode réduit (prefers-reduced-motion)
+
+  courrier_et_connecteurs:
+    nom: Courrier des employeurs, connecteurs, clés et adresses
+    domaine: candidatures
+    description: Lecture seule Apple Mail / Outlook / Gmail, classement des réponses employeurs, gestion des clés (Apify) en coffre et recherche d'adresses (Zefix).
+    fichiers:
+      - src/jobsearch/courrier.py
+      - src/jobsearch/gmail.py
+      - src/jobsearch/connecteurs.py
+      - src/jobsearch/cles.py
+      - src/jobsearch/adresses.py
+      - src/jobsearch/web/templates/connecteurs.html
+      - src/jobsearch/web/templates/_courrier.html
+    dependances:
+      - pipeline_et_echeances
+    routes:
+      - /connecteurs
+      - /connecteurs/apple-mail/comptes
+      - /connecteurs/outlook/comptes
+      - /connecteurs/{nom}/{action}
+      - /cles/{nom}/{action}
+      - /courrier/{ident}
+    tests:
+      - tests/test_courrier.py
+      - tests/test_courrier_serveur.py
+      - tests/test_connecteurs.py
+      - tests/test_outlook.py
+      - tests/test_cles.py
+      - tests/test_adresses.py
+      - tests/test_cas_limites_web.py
+    tests_interface:
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - Courrier sans lien avec une candidature ouverte jamais enregistré ; classement ambigu à trancher
+      - Clé enregistrée uniquement en local (depuis_le_mac) ; affichage des 4 derniers caractères seulement
+      - Connecteur ou action inconnue ; boîte mail vide ou en panne
+
+  pipeline_et_echeances:
+    nom: Passage quotidien, échéances, notifications et page Système
+    domaine: coeur
+    description: Orchestration des étapes du passage (sauvegarde à échéances), verrou unique, reprise après interruption, rattrapage IA, alertes et volet Notifications.
+    fichiers:
+      - src/jobsearch/pipeline.py
+      - src/jobsearch/echeances.py
+      - src/jobsearch/notify.py
+      - src/jobsearch/web/templates/sante.html
+      - src/jobsearch/web/templates/_notifications.html
+    dependances: []
+    routes:
+      - /sante
+      - /api/etat
+    tests:
+      - tests/test_pipeline_web.py
+      - tests/test_echeances.py
+      - tests/test_a_configurer.py
+      - tests/test_dossier_notification.py
+      - tests/test_cas_limites_web.py
+    tests_interface:
+      - tests/test_interface_comportement.py::test_volet_notifications_cookie_et_focus
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - Verrou passage.lock actif vs passage interrompu sans verrou (une seule reprise par jour, pas de boucle)
+      - Rattrapage IA respectant l'intervalle de 30 min et ne tournant jamais pendant un passage
+      - "Volet notifications : cookie notifs_vues, disparition de la pastille, ouverture par #notifications"
+
+  preremplissage_et_sessions_chrome:
+    nom: Pré-remplissage et sessions Chrome dans la VM
+    domaine: candidatures
+    description: Préparation des données de formulaire et Job-Room, remplissage sans soumission dans Chrome (Playwright), filtre MCP et relève des événements de session.
+    fichiers:
+      - src/jobsearch/navigateur.py
+      - src/jobsearch/preremplissage.py
+      - src/jobsearch/preremplir_vm.py
+      - src/jobsearch/agent_claude.py
+      - src/jobsearch/session_vm.py
+      - src/jobsearch/mcp_vm.py
+      - src/jobsearch/web/templates/navigateur.html
+    dependances:
+      - actions_tri_et_suivi
+    routes:
+      - /navigateur
+      - /annonce/{emp}/preremplir
+      - /annonce/{emp}/claude
+      - /tache/{tache}/etat
+    tests:
+      - tests/test_preremplissage.py
+      - tests/test_agent_claude.py
+      - tests/test_frontiere_vm.py
+      - tests/test_entretiens_et_utilitaires.py
+      - tests/test_navigateur.py
+      - tests/test_cas_limites_web.py
+    tests_interface:
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - Aucune soumission automatique de formulaire ; page de confirmation ne marque jamais envoyée seule
+      - CV jamais déposé dans « Autres documents » ; page de connexion laissée intacte
+      - "Type de tâche pré-remplissage inconnu, navigateur occupé ou exception : événement arret + code 1"
+    hors_automate:
+      - "Tests Playwright sur formulaires externes dans Chrome : `uv run pytest -m navigateur`"
+
+  vm_et_travailleur:
+    nom: Machine virtuelle (Lima, WSL, invité) et serveur travailleur
+    domaine: plateforme
+    description: Création/démarrage/arrêt de la VM, provisioning de l'invité Ubuntu, serveur HTTP travailleur, client distant et cache d'état non bloquant.
+    fichiers:
+      - src/jobsearch/vm/*.py
+      - src/jobsearch/travailleur/*.py
+      - src/jobsearch/web/etat_distant.py
+    dependances:
+      - moteur_ia_et_confidentialite
+      - preremplissage_et_sessions_chrome
+    routes: []
+    tests:
+      - tests/test_vm.py
+      - tests/test_wsl.py
+      - tests/test_travailleur.py
+      - tests/test_cli_travailleur.py
+      - tests/test_frontiere_vm.py
+      - tests/test_etat_distant.py
+    tests_interface: []
+    cas_limites:
+      - Jeton travailleur manquant ou invalide (401/403) ; frontière partage-vm/ respectée
+      - Échec d'hyperviseur dès instance() noté dans demarrage.json
+      - État distant lu en arrière-plan sans bloquer le rendu des pages web
+    hors_automate:
+      - "Workflow CI invité Linux amd64/arm64 (`.github/workflows/invite.yml`)"
+
+  tableau_de_bord_et_securite:
+    nom: Tableau de bord FastAPI, authentification et page Réglages
+    domaine: web
+    description: Middleware d'authentification par jeton (cookie/en-tête), protection CSRF (Origin/Referer), entrée à usage unique, échappement Markdown sûr et page Réglages.
+    fichiers:
+      - src/jobsearch/web/app.py
+      - src/jobsearch/web/auth.py
+      - src/jobsearch/web/templates/connexion.html
+      - src/jobsearch/web/templates/reglages.html
+    dependances:
+      - actions_tri_et_suivi
+      - design_system_et_interface
+    routes:
+      - /connexion
+      - /entree
+      - /api/entree
+      - /reglages
+    tests:
+      - tests/test_auth.py
+      - tests/test_reglages.py
+      - tests/test_pipeline_web.py
+      - tests/test_cas_limites_web.py
+    tests_interface:
+      - tests/test_interface_comportement.py::test_authentification_connexion_et_jeton
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - Requête sans jeton ou mauvais jeton refusée/redirigée ; comparaison temps constant
+      - POST avec Origin ou Referer étranger refusé (403) même avec jeton valide
+      - XSS dans Markdown (<script>, javascript:, img distante convertie en lien) et champs texte
+      - Cohérence exacte des titres/onglets/liens de toutes les pages de PAGES_REGLAGES
+
+  design_system_et_interface:
+    nom: Design system Nexus, mise en page, thème clair/sombre et champs JS
+    domaine: web
+    description: Jetons CSS clair/sombre, macros Jinja, menu latéral adaptatif, polices embarquées, modales/volets, FlashMessage et scripts communs (champs.js).
+    fichiers:
+      - src/jobsearch/web/static/style.css
+      - src/jobsearch/web/static/champs.js
+      - src/jobsearch/web/static/polices/*
+      - src/jobsearch/web/templates/base.html
+      - src/jobsearch/web/templates/_macros.html
+      - src/jobsearch/web/templates/_menu_lateral.html
+      - src/jobsearch/web/templates/apparence.html
+    dependances:
+      - actions_tri_et_suivi
+      - profil_et_configuration
+      - parcours_et_criteres_ia
+      - tableau_de_bord_et_securite
+    routes:
+      - /apparence
+    tests:
+      - tests/test_design_system.py
+      - tests/test_reglages.py
+      - tests/test_apparence.py
+    tests_interface:
+      - tests/test_interface_visuel.py
+      - tests/test_interface_comportement.py
+    cas_limites:
+      - Zéro nouvelle couleur en dur, style=, <style>, !important, SVG hors icone(), vouvoiement ou ressource externe
+      - Contraste WCAG AA vérifié sur le rendu réel en mode clair ET en mode sombre
+      - Zéro débordement horizontal à 1280 px, 760 px, 600 px et 390 px ; cibles cliquables ≥ 24 px
+      - Focus visible au clavier et respect de prefers-reduced-motion
+    controles_visuels:
+      - Vérification complète clair + sombre + bureau (1280 px) + étroit (600 px & 390 px)
+      - Polices Quicksand et Nunito Sans chargées sans erreur réseau ni console
+
+  personnalisation_cv:
+    nom: Personnalisation du CV (modèles de mise en page)
+    domaine: reglages
+    description: Réglages › Personnalisation du CV — cinq modèles lisibles par les logiciels de tri (Classique, Moderne, Exécutif, Compact, Épuré), aperçu d'un CV d'exemple, choix gardé dans le profil (cv.modele) ; photo facultative à côté du nom (cv.photo, fichier photo-cv.* à côté du profil).
+    fichiers:
+      - src/jobsearch/web/templates/reglages_cv.html
+    dependances:
+      - dossiers_candidature
+      - profil_et_configuration
+    routes:
+      - /reglages/cv
+      - /reglages/cv/apercu/{ident}
+      - /reglages/cv/photo
+      - /reglages/cv/photo/affichee
+      - /reglages/cv/photo/retirer
+    tests:
+      - tests/test_modeles_cv.py
+      - tests/test_reglages.py
+    tests_interface: []
+    cas_limites:
+      - Modèle inconnu refusé, le choix précédent reste
+      - L'aperçu n'écrit rien dans les données
+      - Chaque modèle reste sur une colonne, sans tableau ni image autre que la photo voulue
+      - Photo refusée si ce n'est ni un JPEG ni un PNG, ou si elle dépasse 5 Mo ; effacée avec les données
+
+  effacement_donnees:
+    nom: Effacer mes données
+    domaine: reglages
+    description: Réglages › Effacer mes données — efface base, profil, dossiers, sauvegardes, journaux et clés du coffre, garde la VM ; refuse pendant un passage.
+    fichiers:
+      - src/jobsearch/effacement.py
+      - src/jobsearch/web/templates/reglages_effacer.html
+    dependances:
+      - tableau_de_bord_et_securite
+      - pipeline_et_echeances
+    routes:
+      - /reglages/effacer
+    tests:
+      - tests/test_effacement.py
+    tests_interface: []
+    cas_limites:
+      - Refus pendant un passage (verrou tenu) et depuis le téléphone
+      - Un lien symbolique est retiré sans toucher sa cible
+      - La VM, son dossier partagé et le jeton du tableau de bord restent
+
+  cli_superviseur_et_plateformes:
+    nom: CLI jobsearch, superviseur, hôtes (Mac/Windows/Linux) et enveloppes natives
+    domaine: plateforme
+    description: Point d'entrée CLI, superviseur JSON, abstraction OS (hote/), enveloppe SwiftUI Mac, enveloppe Tauri Windows et scripts de construction/import.
+    fichiers:
+      - src/jobsearch/__init__.py
+      - src/jobsearch/__main__.py
+      - src/jobsearch/cli.py
+      - src/jobsearch/superviseur.py
+      - src/jobsearch/hote/*.py
+      - plateformes/**
+      - scripts/construire-app.sh
+      - scripts/importer_installation.py
+      - ressources/*
+    dependances: []
+    routes: []
+    tests:
+      - tests/test_plateformes.py
+      - tests/test_hote.py
+      - tests/test_superviseur.py
+      - tests/test_cli_travailleur.py
+      - tests/test_outlook.py
+    tests_interface: []
+    cas_limites:
+      - Code commun strictement indépendant de l'OS (aucun import fcntl/msvcrt/winreg/osascript hors hote/ et vm/)
+      - Parité exacte de l'interface et des LIBELLES entre macos, windows et linux
+      - "Cycle de vie superviseur : adoption/remplacement de port, arrêt propre VM, encodage UTF-8"
+    hors_automate:
+      - "Construction Mac : `plateformes/macos/construire.sh --ouvrir`"
+      - "Recette de parité Windows : `plateformes/windows/RECETTE.md`"
+
+  outillage_tests:
+    nom: Cartographie des fonctionnalités et exécuteur intelligent de tests
+    domaine: transverse
+    description: Cartographie YAML vérifiée par test, sélecteur de tests basé sur le diff Git et rapport de recette pré-publication.
+    fichiers:
+      - tests/cartographie.yaml
+      - tests/conftest.py
+      - tests/interface_helpers.py
+      - scripts/tester.py
+      - pyproject.toml
+      - .claude/rules/tests.md
+      - .claude/rules/design-system.md
+      - CLAUDE.md
+    dependances: []
+    routes: []
+    tests:
+      - tests/test_cartographie.py
+      - tests/test_design_system.py
+    tests_interface: []
+    cas_limites:
+      - Détection de fichiers modifiés (staged, unstaged, untracked, diff --depuis)
+      - Propagation des dépendances transitives et repli sûr sur le socle transverse pour fichiers inconnus
+      - "Vérification d'exhaustivité : 0 fichier source oublié, 0 route oubliée, 0 test orphelin"

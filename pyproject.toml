@@ -1,7 +1,7 @@
 [project]
 name = "jobsearch"
 version = "0.5.1"
-description = "Piston, recherche d'emploi : application Mac locale, assistée par l'IA de la personne"
+description = "Piston, recherche d'emploi : application locale (Mac, Windows), assistée par l'IA de la personne"
 authors = [
     { name = "greyfold" }
 ]
@@ -15,9 +15,12 @@ dependencies = [
     "mcp>=2.3.0",
     "playwright>=1.64.1",
     "pydantic>=2.14",
+    "psutil>=7.0.0",
     "pypdf>=7.0.0",
+    "pypdfium2>=5.15.2",
     "python-docx>=1.2.0",
     "python-multipart>=0.0.32",
+    "pywin32>=311; sys_platform == 'win32'",
     "pyyaml>=6.0.3",
     "uvicorn[standard]>=0.54.0",
 ]
@@ -37,5 +40,6 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["live: interroge les vrais sites (opt-in : -m live)",
-           "navigateur: lance Chrome (opt-in : -m navigateur)"]
-addopts = "-m 'not live and not navigateur'"
+           "navigateur: lance Chrome (opt-in : -m navigateur)",
+           "interface: teste le tableau de bord dans Chromium sans tête (opt-in : -m interface)"]
+addopts = "-m 'not live and not navigateur and not interface'"

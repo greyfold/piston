@@ -315,6 +315,7 @@ def produire(reg, emp, c=None):
     f, dossier = demarrer(reg, emp)
     if adresses.renseigner(reg, emp):           # pour la preuve Job-Room (NPA / Lieu obligatoires)
         f = reg.get(emp)
+    reg.commit()                                # aucune écriture ouverte pendant les appels au moteur
     try:
         c = c or moteur.ouvrir()
         fixe = contexte_fixe()
@@ -404,6 +405,7 @@ def _finaliser(reg, f, dossier, pieces, fixe, c=None):
         pdf = rendre("cv")
         pages = nombre_pages(pdf)
         reg.noter(emp, "CV raccourci · %s → %s pages" % (avant, pages or "?"))
+        reg.commit()        # sinon la base reste verrouillée pendant le raccourci suivant (un autre dossier échouait)
     couverture = mesurer(dossier, f.get("entreprise"))
     certifications = "\n".join((profil.lire(profil.charger(), "dossier.formations") or [])
                                + (profil.lire(profil.charger(), "dossier.certifications") or [])
@@ -656,16 +658,74 @@ def controler(f, dossier, pieces, couverture, fixe, pages=None):
     return r
 
 
-def modele_word(piece):
-    """Le modèle Word de la pièce, livré avec l'application."""
+def modele_word(piece, modele=None):
+    """Le modèle Word de la pièce, livré avec l'application ; pour le CV, celui que la personne a choisi
+    (page « Personnalisation du CV »), sauf `modele` donné."""
     from . import modeles
-    return modeles.chemin(piece)
+    if piece == "cv" and modele is None:
+        modele = profil.modele_cv()
+    return modeles.chemin(piece, modele)
 
 
-def rendre_docx(markdown, cible, piece):
-    """Word à partir du modèle (styles conservés, contenu remplacé)."""
+def _titre_du_poste(p):
+    """Le titre du poste sous le nom : un « Heading 1 » (CQ-04, aperçu), mais sans le filet, les capitales ni
+    les petites capitales des titres de section du modèle."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    bord, bas = OxmlElement("w:pBdr"), OxmlElement("w:bottom")
+    bas.set(qn("w:val"), "nil")
+    bord.append(bas)
+    ppr = p._p.get_or_add_pPr()
+    ppr.insert_element_before(bord, "w:shd", "w:tabs", "w:spacing", "w:ind", "w:jc", "w:rPr", "w:sectPr")
+    for r in p.runs:
+        r.font.all_caps = r.font.small_caps = False
+
+
+LARGEUR_PHOTO_CM = 3.0
+
+
+def _photo(p, fichier, centre):
+    """La photo en tête du CV, dans le paragraphe du nom : flottante à droite, le nom, le poste et les
+    coordonnées à sa gauche ; au-dessus du nom pour un en-tête centré. Le texte reste du texte, dans l'ordre."""
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+    from docx.shared import Cm
+    run = p.add_run()
+    run.add_picture(str(fichier), width=Cm(LARGEUR_PHOTO_CM))
+    if centre:
+        run.add_break()
+        return
+    inline = run._r.xpath(".//wp:inline")[0]
+    extent, docpr, cadre, graphique = (inline.xpath("./" + nom)[0] for nom in
+                                       ("wp:extent", "wp:docPr", "wp:cNvGraphicFramePr", "a:graphic"))
+    ancre = parse_xml(
+        '<wp:anchor %s distT="0" distB="0" distL="228600" distR="0" simplePos="0" relativeHeight="251659264" '
+        'behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0">'
+        '<wp:simplePos x="0" y="0"/>'
+        '<wp:positionH relativeFrom="margin"><wp:align>right</wp:align></wp:positionH>'
+        '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>'
+        '</wp:anchor>' % nsdecls("wp"))
+    ancre.append(extent)
+    ancre.append(parse_xml('<wp:effectExtent %s l="0" t="0" r="0" b="0"/>' % nsdecls("wp")))
+    ancre.append(parse_xml('<wp:wrapSquare %s wrapText="left"/>' % nsdecls("wp")))
+    for el in (docpr, cadre, graphique):
+        ancre.append(el)
+    inline.getparent().replace(inline, ancre)
+
+
+def rendre_docx(markdown, cible, piece, modele=None, photo=None):
+    """Word à partir du modèle (styles conservés, contenu remplacé). Pour un CV, `photo` est le fichier de la
+    photo à mettre en tête ; None : celle du profil, si la personne en veut une ; False : aucune."""
     from docx import Document
-    doc = Document(str(modele_word(piece)))
+    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+    from . import modeles
+    if piece != "cv" or photo is False:
+        photo = None
+    elif photo is None:
+        photo = profil.photo_cv()
+    chemin_modele = modele_word(piece, modele)
+    doc = Document(str(chemin_modele))
+    m = modeles.MODELES_CV[modeles.modele_cv((doc.core_properties.category or "").partition(":")[2])]
     corps = doc.element.body
     for el in list(corps):
         if not el.tag.endswith("sectPr"):
@@ -675,14 +735,24 @@ def rendre_docx(markdown, cible, piece):
     # avant de chercher. On passe donc l'objet style lui-même.
     styles = {st.name: st for st in doc.styles}
     style = lambda nom, repli="Normal": styles.get(nom) or styles.get(repli)
+    sections = 0                  # « ## » vus : l'en-tête du CV (nom, poste, coordonnées) précède le deuxième
+    flottante = False             # une photo à droite de l'en-tête
     for ligne in texte.splitlines():
         l = ligne.rstrip()
         if not l.strip():
             continue
+        poste = False
         if l.startswith("# "):
             p = doc.add_paragraph(style=style("Title"))
             l = l[2:]
+            if photo:
+                _photo(p, photo, m["centre"])
+                flottante, photo = not m["centre"], None
         elif l.startswith("## "):
+            sections += 1
+            poste = sections == 1
+            if sections == 2 and flottante:              # les sections commencent sous la photo
+                p.add_run().add_break(WD_BREAK.LINE_CLEAR_ALL)
             p = doc.add_paragraph(style=style("Heading 1"))
             l = l[3:]
         elif l.startswith("### "):
@@ -696,6 +766,11 @@ def rendre_docx(markdown, cible, piece):
         for i, morceau in enumerate(re.split(r"\*\*", l)):
             if morceau:
                 p.add_run(morceau).bold = bool(i % 2)
+        if piece == "cv" and sections <= 1:
+            if poste:
+                _titre_du_poste(p)
+            if m["centre"]:
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     doc.save(str(cible))
 
 

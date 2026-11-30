@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_macros.html" import confirmation, entete_reglage, icone %}
+{% block contenu %}
+<div class="confidentialite">
+{% call entete_reglage(reglage) %}Tout ce que l'application garde de toi est effacé {{ ordi.sur }}, et elle repart comme au premier jour.{% endcall %}
+
+<div class="cartes deux">
+  <div class="carte">
+    <div class="tete"><b>Ce qui est effacé</b>{{ icone("corbeille") }}</div>
+    <ul class="liste-confidentialite">
+      <li>Ton profil : identité, poste recherché, critères, réglages</li>
+      <li>Ton parcours, tes entretiens avec l'IA et ton CV d'origine</li>
+      <li>Les annonces, tes décisions, tes candidatures et leurs dossiers</li>
+      <li>Les sauvegardes, les journaux et l'historique des passages</li>
+      <li>Les clés rangées dans le {{ ordi.coffre }} (jeton Apify)</li>
+      <li>Ce que les tâches avaient confié à la machine virtuelle</li>
+    </ul>
+  </div>
+  <div class="carte">
+    <div class="tete"><b>Ce qui reste</b>{{ icone("systeme") }}</div>
+    <ul class="liste-confidentialite">
+      <li>La machine virtuelle, pour ne pas la réinstaller</li>
+      <li>La connexion de ton IA à ton compte : déconnecte-la d'abord dans « Fournisseur d'IA » si tu veux qu'elle parte aussi</li>
+      <li>Ce que tu as déjà envoyé ou téléchargé : l'application ne touche pas à tes fichiers</li>
+    </ul>
+  </div>
+</div>
+
+{% if depuis_le_mac %}
+<form method="post" action="/reglages/effacer" id="form-effacer">
+  <div class="boutons pied">
+    <button type="button" class="non" data-confirmer-modale="confirmer-effacer">{{ icone("corbeille") }}<span>Effacer mes données</span></button>
+  </div>
+</form>
+{{ confirmation("confirmer-effacer", "Effacer toutes tes données ?",
+     "Ton profil, ton parcours, tes annonces, tes candidatures et leurs sauvegardes seront effacés pour de bon. Exporte d'abord ton parcours si tu veux le garder.",
+     "Tout effacer", "form-effacer", "confirmer", "tout") }}
+{% else %}
+<div class="bandeau info"><span class="point"></span>Tes données s'effacent {{ ordi.sur }} uniquement.</div>
+{% endif %}
+</div>
+{% endblock %}

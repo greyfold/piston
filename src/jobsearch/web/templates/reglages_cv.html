@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% from "_macros.html" import entete_reglage, icone, confirmation %}
+{% block contenu %}
+{# Personnalisation du CV : le modèle de mise en page des CV produits pour chaque annonce (cartes radio), la photo
+   facultative (ligne de réglage, dépôt en modale), puis l'aperçu d'un CV d'exemple dans le modèle coché (il suit
+   le choix avant même l'enregistrement). #}
+{% call entete_reglage(reglage) %}Le modèle de tes prochains CV : tous passent les logiciels de tri des recruteurs, seule la mise en page change.{% endcall %}
+
+<form method="post" action="/reglages/cv" id="form-modele-cv">
+  <fieldset class="cartes-choix">
+    <legend class="cache">Modèle de CV</legend>
+    {% for ident, m in modeles_cv %}
+    <label class="carte-choix">
+      <input type="radio" name="modele" value="{{ ident }}" data-apercu="/reglages/cv/apercu/{{ ident }}" data-nom="{{ m.nom }}"{% if ident == modele_choisi %} checked{% endif %}>
+      <span><span class="titre-choix">{{ m.nom }}{% if ident == modele_choisi %} <span class="puce B">en service</span>{% elif ident == modele_defaut %} <span class="puce">par défaut</span>{% endif %}</span>
+        <span class="description-choix">{{ m.description }}</span></span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  <div class="boutons pied"><button type="submit" class="go">Enregistrer</button></div>
+</form>
+
+<h2 class="section-base" id="titre-photo-cv">Photo</h2>
+<ul class="reglages-liste" aria-labelledby="titre-photo-cv">
+  {% if photo %}
+  <li class="reglage-ligne">
+    <img class="photo-cv" src="/reglages/cv/photo?v={{ photo_version }}" alt="Ta photo">
+    <span class="texte"><span class="titre" id="photo-affichee">Photo sur le CV
+        <span class="puce {{ 'B' if photo_affichee }}">{{ "affichée" if photo_affichee else "masquée" }}</span></span>
+      <span class="description">En haut, à côté de ton nom. D'usage en Suisse, en France ou en Allemagne ; à éviter pour le Royaume-Uni ou les États-Unis.</span></span>
+    {# Switch (Nexus) : réglage immédiat, sans bouton Enregistrer. #}
+    <form method="post" action="/reglages/cv/photo/affichee">
+      <input type="hidden" name="actif" value="{{ '0' if photo_affichee else '1' }}">
+      <button class="interrupteur{{ ' actif' if photo_affichee }}" role="switch" aria-checked="{{ 'true' if photo_affichee else 'false' }}" aria-labelledby="photo-affichee">
+        <span class="curseur" aria-hidden="true"></span></button>
+    </form>
+  </li>
+  <li class="reglage-ligne">
+    <span class="texte"><span class="titre">Ta photo</span>
+      <span class="description">Un portrait net et récent, de face, sur un fond calme.</span></span>
+    <button type="button" class="discret petit" data-ouvrir-modale="deposer-photo" aria-haspopup="dialog" aria-controls="deposer-photo">Changer</button>
+    <button type="button" class="lien-danger petit" data-ouvrir-modale="confirmer-retirer-photo" aria-haspopup="dialog" aria-controls="confirmer-retirer-photo">Retirer</button>
+  </li>
+  {% else %}
+  <li><button type="button" class="reglage-ligne" data-ouvrir-modale="deposer-photo" aria-haspopup="dialog" aria-controls="deposer-photo">
+    {{ icone("image") }}
+    <span class="texte"><span class="titre">Ajouter une photo</span>
+      <span class="description">Facultatif : en haut du CV, à côté de ton nom. D'usage en Suisse, en France ou en Allemagne.</span></span>
+    {{ icone("suivant") }}
+  </button></li>
+  {% endif %}
+</ul>
+
+<dialog class="modale large" id="deposer-photo" aria-labelledby="deposer-photo-titre" aria-describedby="deposer-photo-texte">
+  <div class="modale-tete"><h2 id="deposer-photo-titre">{{ "Changer de photo" if photo else "Ajouter une photo" }}</h2>
+    <p class="petit muet" id="deposer-photo-texte">Elle reste sur ton ordinateur et ne part jamais vers l'IA : seuls tes CV la portent.</p></div>
+  <form method="post" action="/reglages/cv/photo" enctype="multipart/form-data">
+    <label class="depot">
+      <input type="file" name="fichier" accept="image/jpeg,image/png" required data-fichier>
+      {{ icone("image") }}
+      <span><b data-nom-fichier>Choisir la photo</b><span class="muet petit">JPEG ou PNG, 5 Mo au plus, en portrait</span></span>
+    </label>
+    <div class="actions-modale">
+      <button type="button" class="lien-neutre" data-fermer-modale>Annuler</button>
+      <button class="go">Enregistrer la photo</button>
+    </div>
+  </form>
+</dialog>
+{% if photo %}
+<form method="post" action="/reglages/cv/photo/retirer" id="form-retirer-photo"></form>
+{{ confirmation("confirmer-retirer-photo", "Retirer ta photo ?", "Elle est effacée de l'application ; les CV déjà produits la gardent.", "Retirer", "form-retirer-photo", "retirer", "1") }}
+{% endif %}
+
+<h2 class="section-base" id="titre-apercu-cv">Aperçu sur un CV d'exemple</h2>
+<div class="apercu">
+  <iframe id="apercu-cv" src="/reglages/cv/apercu/{{ modele_choisi }}" title="Aperçu du modèle de CV" aria-labelledby="titre-apercu-cv" loading="lazy"></iframe>
+</div>
+
+<details>
+  <summary>Pourquoi ces modèles passent les logiciels de tri{{ icone("chevron", "icone chevron") }}</summary>
+  <ul class="verifs">
+    {% for r in regles_ats %}<li class="ok"><span class="marque-verif">{{ icone("coche") }}</span><span>{{ r }}</span></li>{% endfor %}
+  </ul>
+</details>
+<p class="petit muet">Le modèle s'applique aux CV produits ensuite ; un dossier déjà produit garde le sien.</p>
+
+<script>
+(function () {
+  var form = document.getElementById("form-modele-cv"), cadre = document.getElementById("apercu-cv");
+  form.addEventListener("change", function (e) {
+    if (e.target.name === "modele" && e.target.dataset.apercu) {
+      cadre.src = e.target.dataset.apercu;
+      cadre.title = "Aperçu du modèle de CV " + e.target.dataset.nom;
+    }
+  });
+})();
+</script>
+{% endblock %}

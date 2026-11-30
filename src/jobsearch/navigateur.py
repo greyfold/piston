@@ -17,12 +17,12 @@ bouton cliqué est le refus des cookies non essentiels.
 """
 
 import datetime as dt
-import fcntl
 import re
 import time
 import unicodedata
 from pathlib import Path
 
+from . import hote
 from .config import DATA
 
 PORT_DEVTOOLS = 9222                # le Chrome de la VM (vm.py), sur 127.0.0.1 de la VM
@@ -166,10 +166,8 @@ class NavigateurOccupe(Exception):
 
 def _verrou():
     DATA.mkdir(parents=True, exist_ok=True)
-    v = open(DATA / "navigateur.lock", "w")
-    try:
-        fcntl.flock(v, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+    v = open(DATA / "navigateur.lock", "a+")
+    if not hote.prendre(v):                       # libéré par close(), ou à la mort du processus
         v.close()
         raise NavigateurOccupe("une fenêtre de pré-remplissage est déjà ouverte : ferme-la d'abord")
     return v
@@ -217,7 +215,8 @@ class Onglets:
 
 def _ouvrir(p):
     """Le contexte du profil de Chrome de la VM (ses connexions aux sites), par DevTools."""
-    b = p.chromium.connect_over_cdp("http://127.0.0.1:%d" % PORT_DEVTOOLS)
+    from .vm.invite import adresse_devtools
+    b = p.chromium.connect_over_cdp(adresse_devtools())
     return Onglets(b.contexts[0] if b.contexts else b.new_context())
 
 
@@ -834,6 +833,18 @@ def preremplir_jobroom(v, jetons_doublon, journal=_journal, apres_sauvegarde=Non
         verrou.close()
 
 
+def lien_jobroom(url):
+    """Le lien tel que Job-Room l'accepte : avec https://, sans paramètres de suivi ni ancre.
+    (« www.jobs.ch/…?utm_…|… » est refusé : « Veuillez saisir le lien dans le format correct ».)"""
+    from .ajout import nettoyer
+    url = (url or "").strip()
+    if not url:
+        return ""
+    if not re.match(r"^https?://", url, re.I):
+        url = "https://" + url.lstrip("/")
+    return nettoyer(url).split("#")[0]
+
+
 def valeurs_jobroom(f, envoi_md):
     """Champs de la preuve : date d'envoi réelle (registre), entreprise, adresse si l'annonce
     la donne (jamais inventée), poste exact, lien du formulaire."""
@@ -842,7 +853,7 @@ def valeurs_jobroom(f, envoi_md):
     v = {"date": dt.date.fromisoformat(f["postulee_le"][:10]).strftime("%d.%m.%Y"),
          "entreprise": rep.get("raison sociale") or f["entreprise"],
          "poste": rep.get("désignation exacte du poste") or f["titre"],
-         "lien": f.get("url_postuler") or f.get("url") or ""}
+         "lien": lien_jobroom(f.get("url_postuler") or f.get("url") or "")}
     connue = (f.get("extra") or {}).get("adresse_employeur")
     if connue:                       # cherchée à la production du dossier (registre du commerce, annonce)
         v.update(rue=connue.get("rue"), numero=connue.get("numero"), npa=connue.get("npa"), ville=connue.get("ville"))
