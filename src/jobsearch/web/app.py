@@ -1418,6 +1418,7 @@ GROUPES_REGLAGES = (
         ("/confidentialite", "Confidentialité", "cadenas", "Ce que l'IA voit de toi, et ce qui lui est masqué."),
         ("/sante", "Système", "systeme", "Les 30 derniers matins, les sauvegardes et les clés d'accès."),
         ("/conditions", "Conditions d'utilisation", "info", "Ce que l'application fait et ne fait pas, et les limites de responsabilité."),
+        ("/reglages/effacer", "Effacer mes données", "corbeille", "Tout effacer de l'application pour repartir de zéro."),
     )),
 )
 # Textes écrits ici, sans rien de saisi : Markup, pour que l'apostrophe sorte telle quelle comme dans un gabarit.
@@ -1502,6 +1503,30 @@ def _reglages_parcours_importer(contenu, remplacer):
         morceaux.append("%d écarté%s (rangement impossible) : %s" % (
             len(b["ecartes"]), s(len(b["ecartes"])), ", ".join(b["ecartes"][:5])))
     return _retour_parcours(("Base remplacée : " if remplacer else "Import terminé : ") + " · ".join(morceaux) + ".", True)
+
+
+@app.get("/reglages/effacer", response_class=HTMLResponse)
+def reglages_effacer_page(request: Request):
+    """Effacer mes données : ce qui part, ce qui reste, et le bouton (confirmé dans une modale)."""
+    return page(request, "reglages_effacer.html", depuis_le_mac=depuis_le_mac(request))
+
+
+@app.post("/reglages/effacer")
+def reglages_effacer(request: Request, confirmer: str = Form("")):
+    # Seulement depuis l'ordinateur : un téléphone du réseau local ne vide pas l'application.
+    if not depuis_le_mac(request):
+        return _retour("/reglages/effacer", "Tes données s'effacent %s uniquement." % hote.libelle("sur"), False)
+    if confirmer != "tout":
+        return _retour("/reglages/effacer", "Rien n'a été effacé : confirme dans la fenêtre qui s'ouvre.", False)
+    from .. import effacement
+    try:
+        restes = effacement.effacer()
+    except effacement.EffacementRefuse as e:
+        return _retour("/reglages/effacer", "Rien n'a été effacé : %s." % e, False)
+    if restes:
+        return _retour("/reglages/effacer", "Effacement incomplet, reste : %s. Ferme l'application, rouvre-la et recommence."
+                       % ", ".join(restes), False)
+    return _retour("/", "Tes données sont effacées. L'application repart de zéro.", True)
 
 
 def _retour_parcours(msg, ok):
