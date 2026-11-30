@@ -65,16 +65,27 @@ virtualisation imbriquée. La VM ARM teste la version arm64 ; la version x64 dem
 
 ## Publier
 
-Une fois pour toutes :
-- la clé des mises à jour : `npx @tauri-apps/cli signer generate -w piston-maj.key` ; la clé publique va dans
-  la variable `PISTON_CLE_MAJ` (dépôt GitHub › Settings › Variables, et pour une construction locale) ; la
-  clé privée reste hors du dépôt (`TAURI_SIGNING_PRIVATE_KEY`). La perdre, c'est ne plus pouvoir mettre à jour
-  les installations existantes : à sauvegarder ;
-- un certificat Authenticode (Azure Trusted Signing, ou un certificat OV) et sa commande dans
+Une fois pour toutes (déjà fait pour le dépôt GitHub) :
+- la clé des mises à jour : `npx @tauri-apps/cli signer generate -w ~/.config/piston/piston-maj.key`, **hors
+  du dépôt** (`.gitignore` refuse `*.key`) ; la clé publique va dans la variable `PISTON_CLE_MAJ` (dépôt GitHub
+  › Settings › Variables, et pour une construction locale), la clé privée et son mot de passe dans les secrets
+  `TAURI_SIGNING_PRIVATE_KEY` et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. La perdre, c'est ne plus pouvoir mettre
+  à jour les installations existantes : à sauvegarder ;
+- un certificat Authenticode (Azure Trusted Signing, ou un certificat OV) et sa commande dans la variable
   `PISTON_SIGNATURE` : sans signature, SmartScreen avertit à l'installation.
 
-Puis `plateformes\windows\construire.ps1 -Publier`, et déposer dans `https://greyfold.ch/downloads/piston/windows/`
-l'installateur, puis `latest.json` en dernier (c'est lui qui annonce la version aux installations).
+Pour chaque version :
+1. Mettre la version dans `pyproject.toml` et renommer « Prochaine version » de `CHANGELOG.md` en
+   `## X.Y.Z (date)` ; committer.
+2. `git tag vX.Y.Z && git push origin vX.Y.Z` (ou Actions › publier-windows › Run workflow). Le flux
+   `.github/workflows/publier-windows.yml` vérifie la version et le journal, passe les tests, construit avec
+   `construire.ps1 -Publier` et range l'installateur, sa `.sig` et `latest.json` dans un **brouillon** de
+   version GitHub.
+3. Essayer l'installateur du brouillon (`RECETTE.md`), puis déposer dans
+   `https://greyfold.ch/downloads/piston/windows/` l'installateur, puis `latest.json` en dernier (c'est lui
+   qui annonce la version aux installations) ; publier le brouillon.
+
+Sans GitHub : `plateformes\windows\construire.ps1 -Publier`, avec les mêmes variables, puis l'étape 3.
 
 ## Désinstaller
 

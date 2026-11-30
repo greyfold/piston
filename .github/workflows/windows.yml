@@ -1,7 +1,7 @@
 # L'application Windows, construite sur une vraie machine Windows : les tests de l'enveloppe (Rust), puis
 # l'installateur complet (Python embarqué, dépendances, enveloppe Tauri avec la dictée whisper.cpp).
 # L'installateur est gardé comme artefact de l'exécution : à essayer sur un PC ou dans une VM Windows.
-# Rien n'est signé ni publié ici (plateformes/windows/README.md, « Publier »).
+# Rien n'est signé ni publié ici : voir publier-windows.yml et plateformes/windows/README.md, « Publier ».
 name: windows
 
 on:

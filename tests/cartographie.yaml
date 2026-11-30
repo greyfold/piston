@@ -600,15 +600,18 @@ fonctionnalites:
       - src/jobsearch/web/templates/base.html
       - src/jobsearch/web/templates/_macros.html
       - src/jobsearch/web/templates/_menu_lateral.html
+      - src/jobsearch/web/templates/apparence.html
     dependances:
       - actions_tri_et_suivi
       - profil_et_configuration
       - parcours_et_criteres_ia
       - tableau_de_bord_et_securite
-    routes: []
+    routes:
+      - /apparence
     tests:
       - tests/test_design_system.py
       - tests/test_reglages.py
+      - tests/test_apparence.py
     tests_interface:
       - tests/test_interface_visuel.py
       - tests/test_interface_comportement.py
@@ -620,6 +623,26 @@ fonctionnalites:
     controles_visuels:
       - Vérification complète clair + sombre + bureau (1280 px) + étroit (600 px & 390 px)
       - Polices Quicksand et Nunito Sans chargées sans erreur réseau ni console
+
+  effacement_donnees:
+    nom: Effacer mes données
+    domaine: reglages
+    description: Réglages › Effacer mes données — efface base, profil, dossiers, sauvegardes, journaux et clés du coffre, garde la VM ; refuse pendant un passage.
+    fichiers:
+      - src/jobsearch/effacement.py
+      - src/jobsearch/web/templates/reglages_effacer.html
+    dependances:
+      - tableau_de_bord_et_securite
+      - pipeline_et_echeances
+    routes:
+      - /reglages/effacer
+    tests:
+      - tests/test_effacement.py
+    tests_interface: []
+    cas_limites:
+      - Refus pendant un passage (verrou tenu) et depuis le téléphone
+      - Un lien symbolique est retiré sans toucher sa cible
+      - La VM, son dossier partagé et le jeton du tableau de bord restent
 
   cli_superviseur_et_plateformes:
     nom: CLI jobsearch, superviseur, hôtes (Mac/Windows/Linux) et enveloppes natives
