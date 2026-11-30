@@ -377,8 +377,10 @@ def test_serveur_session_note_dans_sa_tache(tmp_path, monkeypatch):
     rep = {m["id"]: m for m in map(json.loads, sortie.getvalue().splitlines())}
     assert 0 not in rep and len(rep) == 7                                  # pas de réponse à une notification
     assert rep[1]["result"]["protocolVersion"] == "2025-03-26"
-    assert {o["name"] for o in rep[2]["result"]["tools"]} == {"preuves_en_attente", "formulaire", "etat_tache",
-                                                              "jobroom_fait", "envoyee"}
+    assert {o["name"] for o in rep[2]["result"]["tools"]} == {
+        "preuves_en_attente", "formulaire", "etat_tache", "jalon", "noter_compte",
+        "attendre_action_utilisateur", "jobroom_fait", "envoyee",
+    }
     assert "https://x" in rep[3]["result"]["content"][0]["text"] and not rep[3]["result"]["isError"]
     assert rep[4]["result"]["isError"] and rep[6]["result"]["isError"] and rep[7]["result"]["isError"]
     lignes = [json.loads(l) for l in (d / "evenements.jsonl").read_text().splitlines()]

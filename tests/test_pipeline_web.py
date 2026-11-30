@@ -653,7 +653,7 @@ def test_sans_fiche_pas_d_onglet(web, reg):
 
 
 def test_postuler_sur_le_site_puis_les_fichiers_a_joindre(web, reg, tmp_path):
-    """« Remplir avec Claude » n'est plus proposé : « Postuler sur le site » ouvre le formulaire officiel, note
+    """À côté de « Remplir avec Claude », « Postuler sur le site » ouvre le formulaire officiel, note
     le clic, et l'onglet Dossier montre alors les fichiers à joindre, un par un ou tous ensemble."""
     import io
     import zipfile
@@ -665,7 +665,7 @@ def test_postuler_sur_le_site_puis_les_fichiers_a_joindre(web, reg, tmp_path):
     reg.cx.execute("INSERT INTO dossiers (empreinte, etat, chemin) VALUES (?,?,?)", (e, "pret", str(tmp_path)))
     reg.commit()
     accueil = web.get("/?ensuite=1").text
-    assert "Remplir avec Claude" not in accueil and 'data-postuler="https://exemple.ch/postuler"' in accueil
+    assert "Remplir avec Claude" in accueil and 'data-postuler="https://exemple.ch/postuler"' in accueil
     assert "Annuler la candidature" in accueil and 'class="menu-actions"' in accueil
     page = web.get("/annonce/%s?onglet=dossier" % e).text
     assert 'data-postuler="https://exemple.ch/postuler"' in page and "Fichiers à joindre" not in page

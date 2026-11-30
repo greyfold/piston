@@ -5,18 +5,64 @@
    Le contexte vient de `contexte_annonce` (app.py) : `base_onglets` est l'adresse de la page qui le montre,
    `retour_detail` celle de l'onglet ouvert ; `retour_entete` (lien, nom) et `niveau_titre` sont posés par
    l'appelant. #}
-{% from "_macros.html" import icone, bouton_action, bouton_ajout, meta, decision, notes, detail_avis, categories, detail_categories, alertes, delais, annuler_go, postuler, entete_page, etat_vide %}
+{% from "_macros.html" import icone, bouton_action, bouton_ajout, meta, decision, notes, detail_avis, categories, detail_categories, alertes, delais, annuler_go, postuler, postuler_ia, puce_statut, entete_page, etat_vide %}
 {% set retour = retour_detail %}
 {% set sep = "&" if "?" in base_onglets else "?" %}
 {% set lien_officiel = f.url_postuler or f.url %}
+{% set st_post = statut_postulation %}
+{% set pret_ia = f.statut == "retenue" and lien_officiel and dos and dos.etat in ("pret", "a_revoir") %}
 
-{% set actions %}{{ postuler(f, retour=base_onglets ~ sep ~ "onglet=dossier#fichiers") }}{{ bouton_ajout("suivi", "Ajouter un suivi", classe="") }}{% endset %}
+{% set actions %}
+  {%- if pret_ia -%}
+    {%- if st_post.cle in ("a_verifier", "envoi_a_confirmer") -%}
+      <a class="bouton go avec-icone" href="/postuler/{{ f.empreinte }}">{{ icone("externe") }}<span>Vérifier et envoyer</span></a>
+    {%- elif st_post.cle == "action_requise" -%}
+      <a class="bouton go avec-icone" href="/postuler/{{ f.empreinte }}">{{ icone("alerte") }}<span>Voir et reprendre</span></a>
+    {%- elif st_post.cle in ("erreur", "non_validee") -%}
+      {{ postuler_ia(f, retour, libelle="Relancer avec " ~ ia_active().nom, classe="go", avertissement=avertissement_ia, tache=tache_postulation) }}
+    {%- else -%}
+      {{ postuler_ia(f, retour, classe="go", avertissement=avertissement_ia, tache=tache_postulation) }}
+    {%- endif -%}
+    {{ postuler(f, classe="", retour=base_onglets ~ sep ~ "onglet=dossier#fichiers") }}
+  {%- else -%}
+    {{ postuler(f, retour=base_onglets ~ sep ~ "onglet=dossier#fichiers") }}
+  {%- endif -%}
+  {{ bouton_ajout("suivi", "Ajouter un suivi", classe="") }}
+{%- endset %}
 {% set menu %}{% if f.statut == "retenue" %}{{ annuler_go(f, raisons, retour) }}{% endif %}{% endset %}
 {% call entete_page(f.titre, f.entreprise, retour=retour_entete, actions=actions, menu=menu, niveau=niveau_titre) %}
   <p class="meta-entete">{{ meta(f) }}</p>
   {{ delais(f) }}
   {% if f.statut in ("A", "B", "nouvelle") and fonctions.trancher %}{{ decision(f, raisons, retour, fonctions) }}{% endif %}
 {% endcall %}
+
+{% if tache_postulation and f.statut == "retenue" %}
+<section class="carte carte-postulation{{ ' attention-postulation' if st_post.classe == 'retard' else ' prete-postulation' if st_post.cle in ('a_verifier', 'envoi_a_confirmer') }}" aria-label="État de la postulation">
+  <div class="tete-postulation">
+    <div><b>Postulation</b> · {{ puce_statut(st_post.puce, st_post.classe) }}</div>
+    <div class="boutons">
+      <a class="bouton petit avec-icone" href="/postuler/{{ f.empreinte }}">{{ icone("externe") }}<span>{{ "Vérifier et envoyer" if st_post.cle in ("a_verifier", "envoi_a_confirmer") else "Ouvrir dans l'application" }}</span></a>
+      {% if st_post.cle == "action_requise" %}
+      <form method="post" action="/annonce/{{ f.empreinte }}/reprendre" class="formulaire-en-ligne">
+        <input type="hidden" name="retour" value="{{ retour }}">
+        <button class="petit">Action faite, reprendre</button>
+      </form>
+      {% elif st_post.cle in ("a_verifier", "envoi_a_confirmer") %}
+      <form method="post" action="/action" class="formulaire-en-ligne">
+        <input type="hidden" name="empreinte" value="{{ f.empreinte }}"><input type="hidden" name="type" value="candidature">
+        <input type="hidden" name="date" value="{{ aujourdhui }}"><input type="hidden" name="canal" value="{{ canal_propose }}">
+        <input type="hidden" name="retour" value="{{ retour }}">
+        <button class="petit">Valider l'envoi</button>
+      </form>
+      {% endif %}
+      {% if not st_post.active and st_post.cle != "non_validee" %}
+      <button type="button" class="lien-danger petit" data-ouvrir-modale="invalider-{{ f.empreinte[:12] }}" aria-haspopup="dialog" aria-controls="invalider-{{ f.empreinte[:12] }}">Pas validé</button>
+      {% endif %}
+    </div>
+  </div>
+  {% if st_post.detail %}<p class="detail-postulation">{{ st_post.detail }}</p>{% endif %}
+</section>
+{% endif %}
 
 {% set onglets = ([("dossier", "Dossier")] if dos else []) + [("adequation", "Adéquation"), ("sources", "Sources"), ("journal", "Journal")] %}
 {% if ent %}{% set onglets = onglets + [("entretien", "Entretien")] %}{% endif %}
@@ -143,6 +189,8 @@
 
 {% elif onglet == "journal" %}
   {% set suivi %}
+    {% if tache_postulation or f.statut in ("candidature", "entretien", "offre", "refus") %}<dt>Postulation</dt><dd>{{ puce_statut(st_post.puce, st_post.classe) }}{% if st_post.detail %} · {{ st_post.detail }}{% endif %}</dd>{% endif %}
+    {% if compte_portail %}<dt>Compte portail</dt><dd>{{ compte_portail.identifiant }} ({{ compte_portail.hote }}) · <a href="/comptes">voir dans les réglages</a></dd>{% endif %}
     {% if f.postulee_le %}<dt>Envoyée</dt><dd>{{ f.postulee_le | date_fr }}{% if f.canal_envoi %} · {{ f.canal_envoi }}{% endif %}</dd>{% endif %}
     {% if f.prochaine_action %}<dt>Prochaine</dt><dd>{{ f.prochaine_action }}{% if f.echeance %} · {{ f.echeance | date_fr(True) }}{% endif %}</dd>{% endif %}
     {% if f.accuse_le %}<dt>Accusé</dt><dd>{{ f.accuse_le | date_fr }}</dd>{% endif %}
@@ -156,12 +204,12 @@
   {% if journal %}
   <div class="carte">
     <ul class="journal">
-      {% for j in journal | reverse %}<li><time>{{ j.quand[:10] | date_fr(True) }}</time>{{ j.texte }}</li>{% endfor %}
+      {% for j in journal | reverse %}<li><time>{{ j.quand[:10] | date_fr(True) }}{% if j.quand[11:16] %} · {{ j.quand[11:16] }}{% endif %}</time>{{ j.texte }}</li>{% endfor %}
     </ul>
   </div>
   {% else %}
   {% call etat_vide("horloge", "Rien au journal", titre_balise="h2", compact=true,
-       description="Chaque décision, envoi ou note s'inscrit ici, daté.") %}{% endcall %}
+       description="Chaque décision, jalon de postulation, envoi ou note s'inscrit ici, daté.") %}{% endcall %}
   {% endif %}
 
 {% elif onglet == "entretien" %}
@@ -241,3 +289,23 @@
     <button type="button" class="lien-neutre" data-fermer-modale>Fermer</button>
   </div>
 </dialog>
+
+{% if tache_postulation and f.statut == "retenue" and not st_post.active and st_post.cle != "non_validee" %}
+<dialog class="modale" id="invalider-{{ f.empreinte[:12] }}" aria-labelledby="invalider-titre-{{ f.empreinte[:12] }}">
+  <div class="modale-tete">
+    <h2 id="invalider-titre-{{ f.empreinte[:12] }}">Marquer la postulation non validée</h2>
+    <p class="petit muet">L'annonce reste visible en alerte sur Aujourd'hui pour que tu puisses la reprendre.</p>
+  </div>
+  <form method="post" action="/annonce/{{ f.empreinte }}/invalider">
+    <input type="hidden" name="retour" value="{{ retour }}">
+    <div class="champ">
+      <label for="motif-invalider-{{ f.empreinte[:12] }}">Ce qui bloque (facultatif)</label>
+      <input type="text" id="motif-invalider-{{ f.empreinte[:12] }}" name="motif" placeholder="Champ manquant, erreur du portail…">
+    </div>
+    <div class="actions-modale">
+      <button type="button" class="lien-neutre" data-fermer-modale>Annuler</button>
+      <button class="non">Marquer non validée</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}

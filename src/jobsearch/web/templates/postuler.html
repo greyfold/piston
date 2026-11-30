@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, puce_statut, postuler_ia %}
+{% block titre %}Vérifier et envoyer · {{ f.entreprise }} · Piston{% endblock %}
+{% block contenu %}
+{% set st = statut_postulation %}
+{% set retour_auj = "/?ensuite=1&sel=" ~ f.empreinte %}
+<div class="page-postuler">
+  <header class="carte barre-postuler">
+    <div class="ligne-barre-postuler">
+      <div class="titre-barre-postuler">
+        <a class="retour" href="{{ retour_auj }}">{{ icone("precedent") }}<span>Aujourd'hui</span></a>
+        <h1>{{ f.titre }} · <span class="muet">{{ f.entreprise }}</span></h1>
+      </div>
+      <div class="actions-entete">
+        {{ puce_statut(st.puce, st.classe) }}
+        {% if st.active and tache_postulation %}
+          <span class="puce nouvelle" data-suivi-tache="{{ tache_postulation.id }}">{{ tache_postulation.libelle }}</span>
+        {% endif %}
+        {% if st.cle == "action_requise" %}
+          <form method="post" action="/annonce/{{ f.empreinte }}/reprendre" class="formulaire-en-ligne">
+            <input type="hidden" name="retour" value="/postuler/{{ f.empreinte }}">
+            <button class="go avec-icone">{{ icone("coche") }}<span>Action faite, reprendre</span></button>
+          </form>
+        {% elif f.statut == "retenue" %}
+          <form method="post" action="/action" class="formulaire-en-ligne">
+            <input type="hidden" name="empreinte" value="{{ f.empreinte }}">
+            <input type="hidden" name="type" value="candidature">
+            <input type="hidden" name="date" value="{{ aujourdhui }}">
+            <input type="hidden" name="canal" value="{{ canal_propose }}">
+            <input type="hidden" name="retour" value="{{ retour_auj }}">
+            <button class="go avec-icone">{{ icone("coche") }}<span>Valider l'envoi</span></button>
+          </form>
+        {% endif %}
+        {% if f.statut == "retenue" and not st.active %}
+          {{ postuler_ia(f, "/postuler/" ~ f.empreinte, libelle="Relancer avec " ~ ia_active().nom, classe="", avertissement=avertissement_ia, tache=tache_postulation) }}
+          <button type="button" class="non" data-ouvrir-modale="invalider-postulation" aria-haspopup="dialog" aria-controls="invalider-postulation">Pas validé</button>
+        {% endif %}
+      </div>
+    </div>
+    <div class="resume-barre-postuler">
+      <span>{% if st.cle == "action_requise" %}Effectue l'action demandée ci-dessous dans le navigateur (ou tes e-mails), puis clique « Action faite, reprendre ».{% elif st.detail %}{{ st.detail }} · Vérifie les champs ci-dessous, clique toi-même sur Envoyer sur le site, puis valide l'envoi.{% else %}Vérifie les informations dans le navigateur ci-dessous et clique toi-même sur Envoyer.{% endif %}</span>
+      {% if compte_portail and depuis_mac %}
+      <span class="compte-rapide" data-compte-rapide="{{ compte_portail.id }}">
+        {{ icone("cle") }}<span>Compte {{ compte_portail.hote }} : <b>{{ compte_portail.identifiant }}</b></span>
+        <button type="button" class="lien-neutre petit" data-copier-mdp="{{ compte_portail.id }}">Copier le mot de passe</button>
+        <code class="mot-de-passe-revele" data-mdp-cible="{{ compte_portail.id }}" hidden></code>
+      </span>
+      {% endif %}
+    </div>
+  </header>
+
+  {% if adresse %}
+  <iframe class="ecran-vm" src="{{ adresse }}" title="Navigateur intégré de la machine virtuelle" allow="clipboard-read; clipboard-write"></iframe>
+  {% else %}
+  <div class="carte">
+    <p>{{ erreur or "La machine virtuelle n'est pas démarrée." }}</p>
+    <p class="petit muet">Démarre-la depuis la barre des menus de l'application (« Démarrer la machine virtuelle »), ou ouvre le <a href="{{ f.url_postuler or f.url }}" target="_blank" rel="noopener noreferrer">formulaire officiel</a>.</p>
+  </div>
+  {% endif %}
+</div>
+
+{% if f.statut == "retenue" %}
+<dialog class="modale" id="invalider-postulation" aria-labelledby="invalider-titre" aria-describedby="invalider-texte">
+  <div class="modale-tete">
+    <h2 id="invalider-titre">Marquer la postulation non validée</h2>
+    <p class="petit muet" id="invalider-texte">L'annonce reste visible en alerte sur Aujourd'hui pour que tu puisses la reprendre plus tard.</p>
+  </div>
+  <form method="post" action="/annonce/{{ f.empreinte }}/invalider">
+    <input type="hidden" name="retour" value="{{ retour_auj }}">
+    <div class="champ">
+      <label for="invalider-motif">Ce qui bloque (facultatif)</label>
+      <input type="text" id="invalider-motif" name="motif" placeholder="Champ manquant, erreur du portail…">
+    </div>
+    <div class="actions-modale">
+      <button type="button" class="lien-neutre" data-fermer-modale>Annuler</button>
+      <button class="non">Marquer non validée</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+<script>
+document.querySelectorAll("[data-copier-mdp]").forEach(function (b) {
+  b.addEventListener("click", function () {
+    var id = b.dataset.copierMdp, cible = document.querySelector('[data-mdp-cible="' + id + '"]');
+    fetch("/comptes/" + id + "/mot-de-passe", {method: "POST", credentials: "same-origin"})
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.mot_de_passe) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(d.mot_de_passe).then(function () { b.textContent = "Copié"; }).catch(function () {});
+        }
+        if (cible) { cible.textContent = d.mot_de_passe; cible.hidden = false; }
+      });
+  });
+});
+</script>
+{% endblock %}

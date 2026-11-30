@@ -856,3 +856,76 @@ def valeurs_jobroom(f, envoi_md):
         if m:
             v.update(npa=m.group(1), ville=m.group(2).strip())
     return {k: x for k, x in v.items() if x}
+
+
+_JS_CONNEXION_PORTAIL = r"""
+([identifiant, motDePasse]) => {
+  const visible = el => {
+    const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none";
+  };
+  const poser = (el, v) => {
+    const proto = HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(el, v);
+    for (const t of ["input", "change", "blur"]) el.dispatchEvent(new Event(t, {bubbles: true}));
+  };
+  const mdps = [...document.querySelectorAll("input[type=password]")].filter(el => !el.disabled && !el.readOnly && visible(el));
+  if (!mdps.length) return {trouve: false, soumis: false};
+  const mdp = mdps[0];
+  const racine = mdp.closest("form") || document.body;
+  const candidats = [...racine.querySelectorAll("input:not([type=hidden]):not([type=password]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button])")]
+    .filter(el => !el.disabled && !el.readOnly && visible(el));
+  const champId = candidats.find(el => el.type === "email" || /mail|user|login|identifiant|account/i.test(
+    [el.name, el.id, el.placeholder, el.getAttribute("aria-label") || "", el.autocomplete || ""].join(" ")
+  )) || candidats[0];
+  if (champId && !champId.value) poser(champId, identifiant);
+  if (!mdp.value) poser(mdp, motDePasse);
+  return {trouve: true, identifiant: !!champId};
+}
+"""
+
+
+def reconnecter_portail(url, identifiant, mot_de_passe, nom="", journal=_journal):
+    """Ouvre un portail dans le Chrome de la VM, remplit l'identifiant et le mot de passe dès qu'un
+    formulaire de connexion s'affiche, clique sur Se connecter une seule fois, et garde l'onglet
+    ouvert jusqu'à ce que la personne le ferme."""
+    from playwright.sync_api import sync_playwright
+    verrou = _verrou()
+    try:
+        with sync_playwright() as p:
+            ctx = _ouvrir(p)
+            page = ctx.new_page()
+            page.goto(url, wait_until="domcontentloaded", timeout=60000)
+            debut, soumis, cookies_faits = time.monotonic(), False, False
+            while time.monotonic() - debut < DUREE_MAX_S and ctx.pages:
+                page = ctx.pages[-1]
+                try:
+                    if not cookies_faits:
+                        cookies_faits = _refuser_cookies(page)
+                    if not soumis:
+                        for frame in page.frames:
+                            try:
+                                r = frame.evaluate(_JS_CONNEXION_PORTAIL, [identifiant, mot_de_passe])
+                            except Exception:
+                                continue
+                            if r.get("trouve"):
+                                bouton = frame.get_by_role(
+                                    "button",
+                                    name=re.compile(r"se connecter|connexion|sign in|log in|anmelden|continuer|suivant|next", re.I),
+                                )
+                                if bouton.count():
+                                    try:
+                                        bouton.first.click(timeout=2000)
+                                    except Exception:
+                                        pass
+                                soumis = True
+                                journal("identifiants saisis sur %s" % page.url[:100])
+                                break
+                    etat = ("Identifiants renseignés pour %s (%s)." % (nom or "ce portail", identifiant)
+                            if soumis else "Ouvre la page de connexion du portail : tes identifiants (%s) se rempliront aussitôt." % identifiant)
+                    _bandeau(page, "Connexion au portail", [etat, "La session reste ouverte tant que tu gardes cet onglet."])
+                except Exception:
+                    pass
+                time.sleep(2)
+    finally:
+        verrou.close()

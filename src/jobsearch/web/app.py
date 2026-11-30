@@ -25,7 +25,7 @@ from starlette.concurrency import run_in_threadpool
 import jobsearch
 
 from .. import moteur as moteur_mod
-from .. import actions, adequation, ajout, ce_qui_compte, cles, courrier, dossier, entretiens, evaluation, followups, parcours
+from .. import actions, adequation, ajout, ce_qui_compte, cles, comptes, courrier, dossier, entretiens, evaluation, followups, parcours, preremplissage
 from .. import postes_proposes
 from .. import profil as profil_mod
 from .. import repertoire as repertoire_mod
@@ -302,30 +302,92 @@ def moment_fr(v):
 tpl.env.filters["moment_fr"] = moment_fr
 
 
+def _decoder_notifs_vues(vu):
+    if vu is None:
+        return None, None
+    if isinstance(vu, int):
+        return vu, None
+    s = str(vu).strip()
+    if ":" in s:
+        r, _, t = s.partition(":")
+        return (int(r) if r.lstrip("-").isdigit() else 0), (t or None)
+    if s.lstrip("-").isdigit():
+        return int(s), None
+    return None, None
+
+
+def _notifs_postulations(reg, vu_tache):
+    if not reg.cx.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='taches_claude'").fetchone():
+        return [], ""
+    lignes = [dict(r) for r in reg.cx.execute(
+        "SELECT * FROM taches_claude WHERE type IN ('formulaire', 'pre-formulaire') "
+        "AND etat IN ('a_envoyer', 'action_requise', 'connexion', 'arret', 'envoi_a_confirmer') "
+        "ORDER BY COALESCE(maj, debut) DESC, id DESC LIMIT 15"
+    )]
+    if not lignes:
+        return [], ""
+    jetons = ["%s_%06d" % (t["maj"] or t["debut"], t["id"]) for t in lignes]
+    max_jeton = max(jetons)
+    seuil = None if vu_tache is not None else None
+    out = []
+    for i, (t, jeton_) in enumerate(zip(lignes, jetons)):
+        emp = t.get("empreinte") or ""
+        f = reg.get(emp) if emp else None
+        sujet = ("%s — %s" % (f["entreprise"], f["titre"])) if f else "Postulation"
+        etat = t["etat"]
+        msg = (t.get("message") or "").strip()
+        if etat == "a_envoyer":
+            niveau, titre = "ok", "Formulaire prêt à vérifier"
+            lien, lib = ("/postuler/%s" % emp if emp else None), "Vérifier et envoyer"
+            details = [sujet] + ([msg] if msg else [])
+        elif etat == "envoi_a_confirmer":
+            niveau, titre = "ok", "Envoi détecté : à valider"
+            lien, lib = ("/postuler/%s" % emp if emp else None), "Valider l'envoi"
+            details = [msg or sujet]
+        elif etat in ("action_requise", "connexion"):
+            niveau, titre = "alerte", "Postulation en pause : action requise"
+            lien, lib = ("/postuler/%s" % emp if emp else None), "Voir l'action et reprendre"
+            details = [sujet] + ([msg] if msg else [])
+        else:
+            niveau, titre = "alerte", "Postulation non validée · erreur"
+            lien, lib = ("/?ensuite=1&sel=%s" % emp if emp else None), "Voir sur Aujourd'hui"
+            details = [sujet] + ([msg] if msg else [])
+        nouvelle = (i == 0) if vu_tache is None else (jeton_ > vu_tache)
+        out.append({
+            "id": "tache-%d" % t["id"], "niveau": niveau, "titre": titre, "lignes": details,
+            "etapes": [], "quand": t["maj"] or t["debut"], "detail": "postulation",
+            "lien": lien, "lien_libelle": lib, "nouvelle": nouvelle,
+        })
+    return out, max_jeton
+
+
 def notifications(reg, vu=None):
-    """Les passages en notifications, le plus récent d'abord ; chacun dit comment il s'est terminé et ce
-    qu'il a trouvé. `vu` : id du dernier passage vu ; ce qui est plus récent est « nouveau » (sans cookie,
-    seul le dernier). Un matin raté s'ajoute en tête, tant qu'aucun passage n'a repris."""
+    """Les passages et les événements de postulation en notifications, le plus récent d'abord.
+    `vu` : marqueur du dernier élément vu (`<run_id>` ou `<run_id>:<jeton_tache>`)."""
+    vu_run, vu_tache = _decoder_notifs_vues(vu)
     seuil = float((reglages().get("surveillance") or {}).get("alerte_apres_heures", 26))
     runs = [dict(r) for r in reg.cx.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 20")]
-    if not runs:
+    notifs_post, max_tache = _notifs_postulations(reg, vu_tache)
+    if not runs and not notifs_post:
         return {"liste": [], "nouvelles": 0, "niveau": "ok", "dernier": 0}
-    dernier = runs[0]["id"]
-    vu = dernier - 1 if vu is None else vu
+    dernier_run = runs[0]["id"] if runs else 0
+    vu_r = (dernier_run - 1 if vu_run is None else vu_run) if runs else 0
     heures = lambda v: (dt.datetime.now() - dt.datetime.fromisoformat(v)).total_seconds() / 3600 if v else None
-    liste = []
-    etat = etat_passage(reg)
-    if etat["niveau"] == "alerte":
-        liste.append({"id": None, "niveau": "alerte", "titre": "Pas de passage depuis plus d'un jour",
-                      "lignes": [etat["texte"], "Ouvre l'application le matin, ou lance un passage depuis la "
-                                                "barre des menus."], "quand": "", "detail": "", "etapes": [],
-                      "nouvelle": True})
+    entete = []
+    if runs:
+        etat = etat_passage(reg)
+        if etat["niveau"] == "alerte":
+            entete.append({"id": None, "niveau": "alerte", "titre": "Pas de passage depuis plus d'un jour",
+                           "lignes": [etat["texte"], "Ouvre l'application le matin, ou lance un passage depuis la "
+                                                     "barre des menus."], "quand": "", "detail": "", "etapes": [],
+                           "nouvelle": True})
+    corps = []
     for r in runs:
         if r["statut"] == "complet":
             niveau, titre = "ok", "Passage terminé"
         elif r["statut"] == "partiel":
             niveau, titre = "attention", "Passage terminé, une étape a échoué"
-        elif r["statut"] == "demarre" and r["id"] == dernier and (heures(r["debut"]) or 0) <= seuil:
+        elif r["statut"] == "demarre" and r["id"] == dernier_run and (heures(r["debut"]) or 0) <= seuil:
             niveau, titre = "en-cours", "Passage en cours"
         else:
             niveau, titre = "alerte", "Passage interrompu"
@@ -333,19 +395,20 @@ def notifications(reg, vu=None):
             "SELECT etape, statut, compteurs, erreur FROM run_etapes WHERE run_id=? ORDER BY id", (r["id"],))]
         lignes = [x.lstrip("⚠ ").strip() for x in (r["resume"] or "").splitlines() if x.strip()]
         detail = DECLENCHEURS.get(r["declencheur"] or "", r["declencheur"] or "")
-        liste.append({"id": r["id"], "niveau": niveau, "titre": titre, "lignes": lignes, "etapes": etapes,
-                      "quand": r["fin"] or r["debut"], "detail": detail, "nouvelle": r["id"] > vu})
+        corps.append({"id": r["id"], "niveau": niveau, "titre": titre, "lignes": lignes, "etapes": etapes,
+                      "quand": r["fin"] or r["debut"], "detail": detail, "nouvelle": r["id"] > vu_r})
+    if notifs_post:
+        corps = sorted(corps + notifs_post, key=lambda n: n.get("quand") or "", reverse=True)
+    liste = entete + corps
     nouvelles = [n for n in liste if n["nouvelle"]]
     niveau = max((n["niveau"] for n in nouvelles), key=_GRAVITE.get, default="ok")
+    dernier = ("%d:%s" % (dernier_run, max_tache)) if max_tache else dernier_run
     return {"liste": liste, "nouvelles": len(nouvelles), "niveau": niveau, "dernier": dernier}
 
 
 def _notifications(request):
     """Pour le menu latéral de chaque page ; une base illisible ne doit pas empêcher la page de s'ouvrir."""
-    try:
-        vu = int(request.cookies[COOKIE_NOTIFS]) if COOKIE_NOTIFS in request.cookies else None
-    except ValueError:
-        vu = None
+    vu = request.cookies.get(COOKIE_NOTIFS)
     try:
         reg = _reg()
         try:
@@ -392,11 +455,29 @@ def accueil(request: Request, ensuite: str = "", ouverture: str = ""):
         if a_trancher and not ensuite and not tri_passe and "msg" not in request.query_params \
                 and "sel" not in request.query_params:
             return RedirectResponse("/trier", status_code=303)
-        dossiers = {f["empreinte"]: infos_dossier(reg, f) for f in reg.liste(["retenue"])}
         from .. import agent_claude
+        try:
+            agent_claude.relever(reg)
+        except Exception:
+            pass
+        jour = dt.date.today().isoformat()
+        retenues_ouvertes = reg.liste(["retenue"])
+        validees_jour = [f for f in reg.liste(ENVOYEES) if (f.get("postulee_le") or "")[:10] == jour]
+        candidatures_jour = retenues_ouvertes + validees_jour
+        dossiers = {f["empreinte"]: infos_dossier(reg, f) for f in candidatures_jour}
+        taches_postulation = agent_claude.dernieres_postulations(reg, [f["empreinte"] for f in candidatures_jour])
+        statuts_postulation = {
+            f["empreinte"]: agent_claude.statut_postulation(
+                f, dossiers.get(f["empreinte"]), taches_postulation.get(f["empreinte"])
+            )
+            for f in candidatures_jour
+        }
         tache_jobroom = agent_claude.vue(agent_claude.derniere(reg, "jobroom"))
-        retenues = sorted(reg.liste(["retenue"]), key=lambda f: priorite(f, note(f)))
-        postules = {f["empreinte"] for f in retenues if postuler_ouvert(reg, f["empreinte"])}
+        retenues = sorted(
+            candidatures_jour,
+            key=lambda f: (statuts_postulation[f["empreinte"]]["priorite"], *priorite(f, note(f))),
+        )
+        postules = {f["empreinte"] for f in retenues_ouvertes if postuler_ouvert(reg, f["empreinte"])}
         p = profil_mod.charger()
         claude = etat_ia()
         premiers = (profil_mod.premiers_pas(p, ia_connectee=bool(claude.get("connecte")))
@@ -422,7 +503,8 @@ def accueil(request: Request, ensuite: str = "", ouverture: str = ""):
         reponse = page(request, "accueil.html", a_trancher=a_trancher, evals=evals,
                     premiers_pas=premiers, ia_deconnectee=ia_deconnectee,
                     tache_jobroom=tache_jobroom, etats_taches=agent_claude.ETATS,
-                    dossiers=dossiers, courrier_a_trancher=courrier_a_trancher, courrier_sel=courrier_sel,
+                    dossiers=dossiers, taches_postulation=taches_postulation, statuts_postulation=statuts_postulation,
+                    courrier_a_trancher=courrier_a_trancher, courrier_sel=courrier_sel,
                     selection_explicite=explicite, **detail,
                     courrier_recent=courrier.recents(reg), ouvertes=reg.liste(["candidature", "entretien", "offre"]),
                     retenues=retenues, postules=postules, relances=rel,
@@ -473,6 +555,12 @@ def contexte_annonce(reg, emp, onglet="", doc="", base=None):
     jr_limite = followups.echeance_jobroom(f["postulee_le"]) if f.get("postulee_le") else None
     ent = entretiens.lire(plein)
     dos = infos_dossier(reg, f)
+    from .. import agent_claude
+    tache_postulation = agent_claude.vue(agent_claude.derniere_postulation(reg, plein))
+    st_postulation = agent_claude.statut_postulation(f, dos, tache_postulation)
+    lien_off = f.get("url_postuler") or f.get("url") or ""
+    compte_portail = comptes.chercher(reg, lien_off) if lien_off else None
+    canal_propose = preremplissage.canal_depuis(lien_off) if lien_off else ""
     defaut = "dossier" if dos else "adequation"
     if onglet not in ONGLETS_ANNONCE or (onglet == "dossier" and not dos) or (onglet == "entretien" and not ent):
         onglet = defaut
@@ -481,6 +569,9 @@ def contexte_annonce(reg, emp, onglet="", doc="", base=None):
     sep = "&" if "?" in base else "?"
     return dict(f=f, journal=reg.journal(plein), historique=hist,
                 ev=evaluation.lire(reg, plein), dos=dos, postule=postuler_ouvert(reg, plein),
+                tache_postulation=tache_postulation, statut_postulation=st_postulation,
+                avertissement_ia=profil_mod.avertissement_postulation_ia_a_afficher(),
+                compte_portail=compte_portail, canal_propose=canal_propose,
                 jr_limite=jr_limite, envoyee=f["statut"] in ENVOYEES, ent=ent,
                 evaluation_en_cours=plein in ajout.EN_COURS, onglet=onglet, onglet_defaut=defaut,
                 base_onglets=base, retour_detail=base if onglet == defaut else base + sep + "onglet=" + onglet,
@@ -766,16 +857,19 @@ def annonce_preremplir(request: Request, emp: str, cible: str = Form("employeur"
 
 
 @app.post("/annonce/{emp}/claude")
-def annonce_claude(request: Request, emp: str, type_: str = Form("formulaire", alias="type"), retour: str = Form("/")):
+def annonce_claude(request: Request, emp: str, type_: str = Form("formulaire", alias="type"),
+                   retour: str = Form("/"), ne_plus_afficher: str = Form("")):
     from .. import agent_claude
     retour = retour_sur(retour)
     en_json = "application/json" in request.headers.get("accept", "")
+    if ne_plus_afficher == "1":
+        profil_mod.masquer_avertissement_postulation_ia()
     reg = _reg()
     try:
         agent_claude.lancer(reg, type_, emp if type_ == "formulaire" else None)
         nom = nom_ia()
-        msg, ok = ("%s remplit le formulaire dans ton Chrome (rien n'est envoyé sans toi)." % nom if type_ == "formulaire"
-                   else "%s saisit les preuves Job-Room dans ton Chrome." % nom), True
+        msg, ok = ("%s remplit le formulaire en arrière-plan : tu recevras une notification dès que tu pourras vérifier et envoyer." % nom
+                   if type_ == "formulaire" else "%s saisit les preuves Job-Room dans ton Chrome." % nom), True
     except agent_claude.LancementImpossible as e:
         msg, ok = "%s n'a pas pu démarrer : %s" % (nom_ia(), e), False
     finally:
@@ -787,12 +881,45 @@ def annonce_claude(request: Request, emp: str, type_: str = Form("formulaire", a
                                                      "#" + ancre if ancre else ""), status_code=303)
 
 
+@app.post("/annonce/{emp}/reprendre")
+def annonce_reprendre(emp: str, retour: str = Form("/"), note: str = Form("")):
+    from .. import agent_claude
+    reg = _reg()
+    try:
+        if not reg.get(emp):
+            return HTMLResponse("Annonce introuvable.", status_code=404)
+        agent_claude.reprendre(reg, emp, note=note)
+        msg, ok = "Action confirmée : la postulation reprend en arrière-plan.", True
+    except agent_claude.LancementImpossible as e:
+        msg, ok = "Reprise impossible : %s" % e, False
+    finally:
+        reg.fermer()
+    return _vers(retour, "/postuler/%s" % emp, msg, ok)
+
+
+@app.post("/annonce/{emp}/invalider")
+def annonce_invalider(emp: str, retour: str = Form("/?ensuite=1"), motif: str = Form("")):
+    from .. import agent_claude
+    reg = _reg()
+    try:
+        if not reg.get(emp):
+            return HTMLResponse("Annonce introuvable.", status_code=404)
+        agent_claude.invalider(reg, emp, motif=motif)
+    finally:
+        reg.fermer()
+    return _vers(retour, "/?ensuite=1", "Postulation marquée non validée.", True)
+
+
 @app.get("/tache/{tache}/etat")
 def tache_etat(tache: int):
     """Avancement d'une session de l'IA, lu par la page tant que le bouton est bloqué."""
     from .. import agent_claude
     reg = _reg()
     try:
+        try:
+            agent_claude.relever(reg)
+        except Exception:
+            pass
         t = agent_claude.vue(agent_claude.lire(reg, tache))
     finally:
         reg.fermer()
@@ -1154,26 +1281,68 @@ def sources_retirer(id: str = Form("")):
         reg.fermer()
 
 
-@app.get("/navigateur", response_class=HTMLResponse)
-def navigateur_vm(request: Request):
-    """L'écran de la machine virtuelle (noVNC), où tourne le Chrome des sessions."""
+def _adresse_ecran_vm(request):
     from .. import vm
-    adresse, erreur = None, None
-    if not depuis_le_mac(request):           # le mot de passe de l'écran ne sort pas du Mac
-        return page(request, "navigateur.html", adresse=None, erreur="L'écran de la machine virtuelle ne s'ouvre que sur le Mac.")
     from ..travailleur import client as travailleur
+    if not depuis_le_mac(request):           # le mot de passe de l'écran ne sort pas du Mac
+        return None, "L'écran de la machine virtuelle ne s'ouvre que sur le Mac."
     try:
-        if travailleur.distant():                # la copie en mémoire, sans attendre `limactl`
+        if travailleur.distant():            # la copie en mémoire, sans attendre `limactl`
             etat_vm = etat_distant.lire()["vm"]
             if "erreur" in etat_vm:
                 raise vm.VMImpossible(etat_vm["erreur"])
         else:
             etat_vm = {"statut": (vm.instance() or {}).get("status")}
         if etat_vm.get("statut") == "Running":
-            adresse = vm.adresse_ecran()
+            return vm.adresse_ecran(), None
     except Exception as e:
-        erreur = "Machine virtuelle injoignable : %s" % e
-    return page(request, "navigateur.html", adresse=adresse, erreur=erreur)
+        return None, "Machine virtuelle injoignable : %s" % e
+    return None, None
+
+
+@app.get("/navigateur", response_class=HTMLResponse)
+def navigateur_vm(request: Request, compte: int = 0):
+    """L'écran de la machine virtuelle (noVNC), où tourne le Chrome des sessions."""
+    adresse, erreur = _adresse_ecran_vm(request)
+    c = None
+    if compte:
+        reg = _reg()
+        try:
+            c = comptes.lire(reg, compte)
+        finally:
+            reg.fermer()
+    return page(request, "navigateur.html", adresse=adresse, erreur=erreur, compte=c)
+
+
+@app.get("/postuler/{emp}", response_class=HTMLResponse)
+def postuler_page(request: Request, emp: str):
+    """Vue pleine largeur dans l'application pour vérifier le formulaire rempli par l'IA et cliquer soi-même sur Envoyer."""
+    from .. import agent_claude
+    reg = _reg()
+    try:
+        try:
+            agent_claude.relever(reg)
+        except Exception:
+            pass
+        plein = reg.resoudre(emp) or emp
+        f = reg.get(plein)
+        if not f:
+            return HTMLResponse("Annonce introuvable.", status_code=404)
+        dos = infos_dossier(reg, f)
+        tache_post = agent_claude.vue(agent_claude.derniere_postulation(reg, plein))
+        st_post = agent_claude.statut_postulation(f, dos, tache_post)
+        lien_off = f.get("url_postuler") or f.get("url") or ""
+        compte_portail = comptes.chercher(reg, lien_off) if lien_off else None
+        canal_propose = preremplissage.canal_depuis(lien_off) if lien_off else ""
+    finally:
+        reg.fermer()
+    adresse, erreur = _adresse_ecran_vm(request)
+    return page(
+        request, "postuler.html", f=f, tache_postulation=tache_post, statut_postulation=st_post,
+        compte_portail=compte_portail, canal_propose=canal_propose, depuis_mac=depuis_le_mac(request),
+        avertissement_ia=profil_mod.avertissement_postulation_ia_a_afficher(),
+        adresse=adresse, erreur=erreur,
+    )
 
 
 @app.get("/api/etat")
@@ -1408,6 +1577,7 @@ GROUPES_REGLAGES = (
         ("/sources", "Sources", "globe", "Les sites et pages carrière interrogés à chaque passage."),
         ("/ia", "Fournisseur d'IA", "ia", "L'IA qui note les annonces et écrit tes dossiers."),
         ("/connecteurs", "Connecteurs", "prise", "Ce que l'application peut lire pour toi : courrier et navigateur."),
+        ("/comptes", "Comptes des plateformes", "cle", "Identifiants créés ou enregistrés sur les portails des employeurs."),
     )),
     ("Application", (
         ("/confidentialite", "Confidentialité", "cadenas", "Ce que l'IA voit de toi, et ce qui lui est masqué."),
@@ -1521,6 +1691,85 @@ def cles_action(request: Request, nom: str, action: str, cle: str = Form("")):
     except cles.CleRefusee as e:
         msg, ok = "Refusé : %s" % e, False
     return _retour("/sources/linkedin#jeton", msg, ok)
+
+
+@app.get("/comptes", response_class=HTMLResponse)
+def comptes_page(request: Request):
+    mac = depuis_le_mac(request)
+    reg = _reg()
+    try:
+        liste = comptes.lister(reg, avec_etat_trousseau=mac)
+    finally:
+        reg.fermer()
+    return page(request, "comptes.html", comptes=liste, depuis_le_mac=mac,
+                email_defaut=profil_mod.identite().get("email", ""))
+
+
+@app.post("/comptes/ajouter")
+def comptes_ajouter(request: Request, url: str = Form(""), identifiant: str = Form(""),
+                    mot_de_passe: str = Form(""), nom: str = Form("")):
+    if not depuis_le_mac(request):
+        return _retour("/comptes", "Les comptes se gèrent sur ton Mac uniquement.", False)
+    reg = _reg()
+    try:
+        c = comptes.enregistrer(reg, url, identifiant, mot_de_passe=mot_de_passe, nom=nom)
+        msg, ok = "Compte %s enregistré dans le trousseau macOS." % (c["nom"] or c["hote"]), True
+    except comptes.CompteRefuse as e:
+        msg, ok = "Refusé : %s." % e, False
+    finally:
+        reg.fermer()
+    return _retour("/comptes", msg, ok)
+
+
+@app.post("/comptes/{ident}/mot-de-passe")
+def comptes_mot_de_passe(request: Request, ident: int):
+    if not depuis_le_mac(request):
+        return JSONResponse({"erreur": "Accès réservé au Mac."}, status_code=403)
+    reg = _reg()
+    try:
+        c = comptes.lire(reg, ident)
+    finally:
+        reg.fermer()
+    if not c:
+        return JSONResponse({"erreur": "Compte introuvable."}, status_code=404)
+    mdp = comptes.lire_mot_de_passe(c["hote"])
+    if not mdp:
+        return JSONResponse({"erreur": "Mot de passe absent du trousseau."}, status_code=404)
+    return JSONResponse({"mot_de_passe": mdp})
+
+
+@app.post("/comptes/{ident}/connecter")
+def comptes_connecter(request: Request, ident: int):
+    from .. import agent_claude
+    if not depuis_le_mac(request):
+        return _retour("/comptes", "La reconnexion ne s'ouvre que sur ton Mac.", False)
+    reg = _reg()
+    try:
+        agent_claude.lancer_reconnexion(reg, ident)
+    except agent_claude.LancementImpossible as e:
+        return _retour("/comptes", "Reconnexion impossible : %s." % e, False)
+    finally:
+        reg.fermer()
+    return RedirectResponse("/navigateur?compte=%d&msg=%s&ok=1" % (
+        ident, quote("Connexion au portail lancée dans le navigateur intégré.")
+    ), status_code=303)
+
+
+@app.post("/comptes/{ident}/retirer")
+def comptes_retirer(request: Request, ident: int, confirmer: str = Form("")):
+    if not depuis_le_mac(request):
+        return _retour("/comptes", "Les comptes se gèrent sur ton Mac uniquement.", False)
+    if confirmer != "1":
+        return RedirectResponse("/comptes", status_code=303)
+    reg = _reg()
+    try:
+        c = comptes.retirer(reg, ident)
+        msg, ok = "Compte %s retiré du trousseau." % (c["nom"] or c["hote"]), True
+    except comptes.CompteRefuse as e:
+        msg, ok = "Refusé : %s." % e, False
+    finally:
+        reg.fermer()
+    return _retour("/comptes", msg, ok)
 
 
 # --- Profil : l'assistant de configuration ----------------------------------------

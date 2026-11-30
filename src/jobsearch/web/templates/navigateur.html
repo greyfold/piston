@@ -1,10 +1,13 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icone %}
 {% block titre %}Navigateur · Piston{% endblock %}
 {% block contenu %}
 <div class="navigateur-vm">
+  {% if compte %}
+  <a class="retour" href="/comptes">{{ icone("precedent") }}<span>Comptes des plateformes</span></a>
+  {% endif %}
   <h1>Navigateur</h1>
-  <p class="intro">Le Chrome de la machine virtuelle : celui où l'IA remplit les formulaires.
-    Connecte-toi ici aux sites qui le demandent : la connexion reste dans la machine virtuelle, ton mot de passe reste à toi.</p>
+  <p class="intro">{% if compte %}Connexion ouverte sur <b>{{ compte.nom or compte.hote }}</b> ({{ compte.identifiant }}) dans le Chrome de la machine virtuelle.{% else %}Le Chrome de la machine virtuelle : celui où l'IA remplit les formulaires. Connecte-toi ici aux sites qui le demandent : la connexion reste dans la machine virtuelle, ton mot de passe reste à toi.{% endif %}</p>
   {% if adresse %}
   <iframe class="ecran-vm" src="{{ adresse }}" title="Écran de la machine virtuelle" allow="clipboard-read; clipboard-write"></iframe>
   {% else %}

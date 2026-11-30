@@ -284,6 +284,20 @@ def accepter_conditions():
     ecrire(p)
 
 
+AVERTISSEMENT_POSTULATION_IA = "avertissement_postulation_ia"
+
+
+def avertissement_postulation_ia_a_afficher(p=None):
+    """Vrai tant que la personne n'a pas choisi de ne plus afficher l'avertissement d'envoi des coordonnées à l'IA."""
+    return not bool((charger() if p is None else p).get(AVERTISSEMENT_POSTULATION_IA))
+
+
+def masquer_avertissement_postulation_ia():
+    p = copy.deepcopy(charger())
+    p[AVERTISSEMENT_POSTULATION_IA] = True
+    ecrire(p)
+
+
 PREMIERS_PAS = "premiers_pas"          # checklist du tableau de bord : affichee · masquee · terminee
 PREMIERS_PAS_FAITS = "premiers_pas_faits"   # étapes déjà vues faites : une étape faite ne redevient pas « à faire »
 

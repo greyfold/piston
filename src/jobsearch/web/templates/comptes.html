@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, entete_reglage, etat_vide, bouton_ajout, modale_ajout, confirmation %}
+{% block contenu %}
+{% set actions %}{% if depuis_le_mac %}{{ bouton_ajout("ajout-compte", "Ajouter un compte", classe="") }}{% endif %}{% endset %}
+{% call entete_reglage(reglage, actions=actions) %}Les comptes créés par l'application ou enregistrés sur les portails des employeurs ; leurs mots de passe vivent uniquement dans le trousseau macOS.{% endcall %}
+
+{% if not depuis_le_mac %}
+<div class="bandeau info"><span class="point"></span><span>Par sécurité, l'affichage des mots de passe et la reconnexion ne sont accessibles que directement sur ton Mac.</span></div>
+{% endif %}
+
+{% if not comptes %}
+{% call etat_vide("cle", "Aucun compte enregistré", compact=true,
+     description="Quand l'application crée un compte pour remplir un formulaire sur un portail, ses identifiants s'enregistrent dans le trousseau de ton Mac et s'affichent ici.") %}
+  {% if depuis_le_mac %}{{ bouton_ajout("ajout-compte", "Ajouter un compte", classe="go") }}{% endif %}
+{% endcall %}
+{% else %}
+<div class="tableau"><table>
+  <thead>
+    <tr>
+      <th>Plateforme</th>
+      <th>Identifiant</th>
+      {% if depuis_le_mac %}<th>Mot de passe</th>{% endif %}
+      <th>Activité</th>
+      {% if depuis_le_mac %}<th class="actions"><span class="cache">Actions</span></th>{% endif %}
+    </tr>
+  </thead>
+  <tbody>
+  {% for c in comptes %}
+    <tr>
+      <td>
+        <b>{{ c.nom or c.hote }}</b>
+        <div class="petit muet">{{ c.hote }}{% if c.annonce %} · <a href="/annonce/{{ c.annonce }}">annonce liée</a>{% endif %}</div>
+      </td>
+      <td class="petit">{{ c.identifiant }}</td>
+      {% if depuis_le_mac %}
+      <td class="petit">
+        {% if c.mot_de_passe_present %}
+        <div class="cellule-mdp">
+          <code class="mot-de-passe-revele" data-mdp-valeur="{{ c.id }}">••••••••••••</code>
+          <button type="button" class="lien-neutre petit" data-afficher-mdp="{{ c.id }}">Afficher</button>
+          <button type="button" class="lien-neutre petit" data-copier-compte="{{ c.id }}">Copier</button>
+        </div>
+        {% else %}
+        <span class="puce retard">absent du trousseau</span>
+        {% endif %}
+      </td>
+      {% endif %}
+      <td class="petit">
+        {% if c.derniere_connexion_le %}connecté {{ c.derniere_connexion_le | moment_fr }}
+        {% else %}créé le {{ c.cree_le[:10] | date_fr(True) }}{% endif %}
+      </td>
+      {% if depuis_le_mac %}
+      <td class="actions">
+        {% if c.mot_de_passe_present %}
+        <form method="post" action="/comptes/{{ c.id }}/connecter">
+          <button class="petit avec-icone">{{ icone("externe") }}<span>Reconnecter</span></button>
+        </form>
+        {% endif %}
+        <form method="post" action="/comptes/{{ c.id }}/retirer" id="form-retirer-compte-{{ c.id }}">
+          <button type="button" class="lien-danger petit" data-confirmer-modale="modale-retirer-compte-{{ c.id }}">Retirer</button>
+        </form>
+      </td>
+      {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+
+{% if depuis_le_mac %}
+{% for c in comptes %}
+{{ confirmation("modale-retirer-compte-" ~ c.id, "Retirer ce compte ?",
+     "Le compte « " ~ (c.nom or c.hote) ~ " » (" ~ c.identifiant ~ ") et son mot de passe seront retirés du trousseau macOS ; le compte créé chez l'employeur n'est pas supprimé en ligne.",
+     "Retirer du trousseau", "form-retirer-compte-" ~ c.id, "confirmer", "1") }}
+{% endfor %}
+{% endif %}
+{% endif %}
+
+{% if depuis_le_mac %}
+{% call modale_ajout("ajout-compte", "Ajouter un compte de plateforme", "/comptes/ajouter", libelle="Enregistrer",
+     texte="Enregistre un compte existant (ou laisse le mot de passe vide pour en générer un fort) afin que l'IA puisse s'y connecter.") %}
+  <div class="grille-champs">
+    <div class="champ large">
+      <label for="compte-url">Adresse du portail <span class="requis">*</span></label>
+      <input type="text" id="compte-url" name="url" placeholder="https://entreprise.wd3.myworkdayjobs.com/" required spellcheck="false">
+      <span class="aide">L'adresse de connexion ou le domaine du portail employeur.</span>
+    </div>
+    <div class="champ">
+      <label for="compte-identifiant">Identifiant (e-mail) <span class="requis">*</span></label>
+      <input type="text" id="compte-identifiant" name="identifiant" value="{{ email_defaut }}" required spellcheck="false">
+    </div>
+    <div class="champ">
+      <label for="compte-mdp">Mot de passe</label>
+      <input type="password" id="compte-mdp" name="mot_de_passe" placeholder="Généré automatiquement si vide" autocomplete="new-password">
+    </div>
+    <div class="champ large">
+      <label for="compte-nom">Nom affiché (facultatif)</label>
+      <input type="text" id="compte-nom" name="nom" placeholder="Déduit automatiquement du portail">
+    </div>
+  </div>
+{% endcall %}
+<script>
+(function () {
+  var lireMdp = function (id, suite) {
+    fetch("/comptes/" + id + "/mot-de-passe", {method: "POST", credentials: "same-origin"})
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d && d.mot_de_passe) suite(d.mot_de_passe); });
+  };
+  document.querySelectorAll("[data-afficher-mdp]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var id = b.dataset.afficherMdp, code = document.querySelector('[data-mdp-valeur="' + id + '"]');
+      if (!code) return;
+      if (b.dataset.ouvert === "1") {
+        code.textContent = "••••••••••••";
+        b.textContent = "Afficher";
+        b.dataset.ouvert = "";
+        return;
+      }
+      lireMdp(id, function (mdp) {
+        code.textContent = mdp;
+        b.textContent = "Masquer";
+        b.dataset.ouvert = "1";
+      });
+    });
+  });
+  document.querySelectorAll("[data-copier-compte]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      lireMdp(b.dataset.copierCompte, function (mdp) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(mdp).then(function () { b.textContent = "Copié"; }).catch(function () {});
+        }
+      });
+    });
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

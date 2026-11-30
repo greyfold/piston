@@ -117,13 +117,21 @@ def _outil(nom, description, proprietes=None, requis=()):
                             "additionalProperties": False}}
 
 
-ETAT = {"type": "string", "enum": ["en_cours", "connexion", "a_envoyer", "fait", "arret"]}
+ETAT = {"type": "string", "enum": ["en_cours", "connexion", "action_requise", "a_envoyer", "fait", "arret"]}
+ACTION_COMPTE = {"type": "string", "enum": ["cree", "connecte"]}
 OUTILS_SESSION = [
     _outil("preuves_en_attente", "Les preuves Job-Room à saisir (JSON)."),
-    _outil("formulaire", "Le lien, les valeurs et les documents du formulaire de cette annonce (JSON).",
+    _outil("formulaire", "Le lien, les valeurs, les comptes éventuels et les documents du formulaire de cette annonce (JSON).",
            {"annonce": {"type": "string", "description": "empreinte de l'annonce"}}, ["annonce"]),
     _outil("etat_tache", "Note l'état de la tâche, avec un message court au besoin.",
            {"etat": ETAT, "message": {"type": "string"}}, ["etat"]),
+    _outil("jalon", "Inscrit un jalon d'avancement au journal de l'annonce (ouverture du portail, compte, documents joints, champs remplis).",
+           {"texte": {"type": "string", "description": "étape franchie, en une phrase courte"}}, ["texte"]),
+    _outil("noter_compte", "Signale qu'un compte candidat a été créé ou connecté sur la plateforme (pour enregistrement sécurisé au trousseau).",
+           {"action": ACTION_COMPTE, "url": {"type": "string", "description": "adresse de la page du portail"},
+            "identifiant": {"type": "string", "description": "adresse e-mail utilisée"}}, ["action"]),
+    _outil("attendre_action_utilisateur", "Met la tâche en pause quand une action de la personne est requise (lien de confirmation reçu par e-mail, code de vérification, captcha), la notifie et attend sa confirmation avant de reprendre.",
+           {"message": {"type": "string", "description": "ce que la personne doit faire précisément"}}, ["message"]),
     _outil("jobroom_fait", "Note qu'une preuve est saisie (compteur « avant → après ») ou qu'elle l'était déjà.",
            {"annonce": {"type": "string"}, "deja": {"type": "boolean"}, "compteur": {"type": "string"}}, ["annonce"]),
     _outil("envoyee", "Signale que la page confirme l'envoi de la candidature.",
@@ -141,12 +149,38 @@ def appeler(nom, args, tache):
     if nom == "formulaire":
         if args.get("annonce") != d.get("empreinte"):
             return "Cette tâche ne porte pas sur l'annonce %s." % args.get("annonce"), True
-        return json.dumps({k: d[k] for k in ("lien", "valeurs", "documents") if k in d}, ensure_ascii=False, indent=1), False
+        cles = ("lien", "valeurs", "documents", "comptes", "reprise")
+        return json.dumps({k: d[k] for k in cles if k in d}, ensure_ascii=False, indent=1), False
     if nom == "etat_tache":
         if args.get("etat") not in ETAT["enum"]:
             return "État inconnu : %s" % args.get("etat"), True
         session_vm.noter({"type": "etat", "etat": args["etat"], "message": args.get("message")})
         return "Tâche %s : %s" % (tache, args["etat"]), False
+    if nom == "jalon":
+        texte = str(args.get("texte") or "").strip()[:300]
+        if not texte:
+            return "Texte du jalon manquant.", True
+        session_vm.noter({"type": "jalon", "texte": texte})
+        return "Jalon inscrit : %s" % texte, False
+    if nom == "noter_compte":
+        action = args.get("action")
+        if action not in ACTION_COMPTE["enum"]:
+            return "Action de compte inconnue : %s" % action, True
+        session_vm.noter({"type": "compte", "action": action,
+                          "url": str(args.get("url") or "")[:500],
+                          "identifiant": str(args.get("identifiant") or "")[:200]})
+        return "Compte signalé (%s)." % action, False
+    if nom == "attendre_action_utilisateur":
+        msg = str(args.get("message") or "").strip()[:300]
+        if not msg:
+            return "Précise l'action attendue dans « message ».", True
+        session_vm.noter({"type": "etat", "etat": "action_requise", "message": msg})
+        ok, note = session_vm.attendre_reprise()
+        if ok:
+            precision = " (%s)" % note if note else ""
+            return "La personne a confirmé avoir effectué l'action%s. Recharge ou vérifie la page et poursuis." % precision, False
+        session_vm.noter({"type": "etat", "etat": "arret", "message": "Action non confirmée à temps : " + msg[:200]})
+        return "Délai d'attente dépassé sans confirmation : arrête la session.", True
     if nom in ("jobroom_fait", "envoyee"):
         annonce = str(args.get("annonce") or "")
         if annonce not in session_vm._empreintes(d):

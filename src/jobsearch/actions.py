@@ -134,6 +134,8 @@ def _appliquer(reg, emp, t, d):
                   canal_envoi=d.get("canal") or f.get("canal_envoi"),
                   relance_le=plus_jours(date, RELANCE_1), echeance=plus_jours(date, RELANCE_1),
                   prochaine_action="Relancer si aucune réponse")
+        from . import agent_claude
+        agent_claude.valider_pour_annonce(reg, emp)
     elif t in ("entretien", "offre"):
         date = _date(d.get("date"))
         ch.update(statut=t, echeance=date, relance_le=None,

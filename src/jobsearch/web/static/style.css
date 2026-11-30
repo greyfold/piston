@@ -1348,3 +1348,29 @@ html:has(> body.fenetre-mac) { overscroll-behavior: none; }
   .volet-liste { border-right: 0; }
   .liste-detail:not(.selection) .volet-detail, .liste-detail.selection .volet-liste { display: none; }
 }
+
+/* Postulation automatisée (Nexus Card & PageHeader) : état dans l'annonce, modale d'avertissement, vue pleine
+   largeur de vérification et d'envoi (/postuler/<emp>), et gestion des comptes des plateformes (/comptes). */
+.formulaire-en-ligne { display: inline; margin: 0; }
+.texte-modale-ia { margin: .85rem 0 .5rem; font-size: .92rem; line-height: 1.5; color: var(--texte); }
+.carte-postulation { margin-bottom: 1rem; padding: 1rem 1.25rem; }
+.carte-postulation.attention-postulation { border-color: var(--alerte); background: var(--alerte-pale); }
+.carte-postulation.prete-postulation { border-color: var(--vert); }
+.carte-postulation .tete-postulation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+.carte-postulation .detail-postulation { margin: .35rem 0 0; font-size: .88rem; color: var(--texte-2); }
+.carte-postulation.attention-postulation .detail-postulation { color: var(--texte); }
+
+body:has(> .menu-lateral) > main:has(> .page-postuler) { max-width: none; padding: 1rem 1.5rem 1.25rem; }
+.page-postuler { display: flex; flex-direction: column; gap: .85rem; }
+.barre-postuler { display: flex; flex-direction: column; gap: .6rem; padding: 1rem 1.25rem; }
+.ligne-barre-postuler { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; }
+.titre-barre-postuler { display: flex; flex-direction: column; gap: .15rem; min-width: 0; flex: 1 1 18rem; }
+.titre-barre-postuler h1 { margin: 0; font-size: 1.15rem; }
+.resume-barre-postuler { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .85rem; font-size: .85rem; color: var(--texte-2); }
+.page-postuler .ecran-vm { width: 100%; height: calc(100dvh - 14.5rem); min-height: 500px; border: 1px solid var(--bord);
+  border-radius: var(--rayon); background: var(--surface-2); }
+.compte-rapide { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: .25rem .65rem;
+  border: 1px solid var(--bord); border-radius: 999px; background: var(--surface-2); font-size: .82rem; }
+.mot-de-passe-revele { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .82rem;
+  padding: .15rem .45rem; border-radius: 6px; background: var(--surface-2); color: var(--texte); }
+.cellule-mdp { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }

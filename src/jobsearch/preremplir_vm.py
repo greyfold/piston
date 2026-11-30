@@ -26,6 +26,8 @@ def main():
                 noter({"type": "jobroom_fait", "empreinte": d["empreinte"], "deja": False,
                        "compteur": "pré-remplissage, ligne constatée une seule fois"})
             navigateur.preremplir_jobroom(d["valeurs"], d["jetons"], apres_sauvegarde=apres_sauvegarde)
+        elif d.get("type") == "pre-reconnexion":
+            navigateur.reconnecter_portail(d["url"], d["identifiant"], d["mot_de_passe"], d.get("nom") or d.get("hote") or "")
         else:
             noter({"type": "etat", "etat": "arret", "message": "tâche de pré-remplissage inconnue"})
             return 1

@@ -95,15 +95,16 @@
 {% endif %}
 
 {% if retenues %}
-  {# Les oui : la note à gauche, l'état du dossier à droite ; le détail montre le dossier, les fichiers et l'envoi. #}
-  {{ titre_liste("retenues", "Dossiers prêts à envoyer", retenues | length) }}
+  {# Les oui et les postulations validées du jour : la note à gauche, le statut de postulation (ou du dossier) à droite. #}
+  {% set nb_alerte = statuts_postulation.values() | selectattr("classe", "equalto", "retard") | list | length %}
+  {{ titre_liste("retenues", "Dossiers prêts à envoyer", retenues | length, "retard" if nb_alerte else "") }}
   <ul class="liste-volet">
-  {% for f in retenues %}{% set d = dossiers.get(f.empreinte) %}{% set e = evals.get(f.empreinte) %}
-    {% set etat = {"en_cours": "en préparation", "pret": "dossier prêt", "a_revoir": "à revoir", "echec": "échec", "interrompu": "interrompu"}.get(d.etat) if d else ("dossier prêt" if f.cv_genere else "dossier à faire") %}
-    {% set classe = 'retard' if d and d.etat in ('echec', 'a_revoir', 'interrompu') else 'B' if (d and d.etat == 'pret') or (not d and f.cv_genere) else '' if d else 'nouvelle' %}
+  {% for f in retenues %}{% set e = evals.get(f.empreinte) %}{% set st = statuts_postulation[f.empreinte] %}{% set t = taches_postulation.get(f.empreinte) %}
+    {% set sous = f.entreprise ~ (" · " ~ f.lieu if f.lieu else "") ~ (" · " ~ st.detail[:80] if st.detail else "") %}
     {% set note %}{% if e %}<span class="note-glob {{ 'haute' if e.note_globale >= 80 else 'moyenne' if e.note_globale >= 50 else 'basse' }}" title="Adéquation globale : profil, annonce et critères">{{ e.note_globale }}<small>/100</small></span>{% endif %}{% endset %}
-    {{ ligne_liste(ici ~ f.empreinte, f.titre, f.entreprise ~ (" · " ~ f.lieu if f.lieu else ""),
-         actif=f.empreinte == choisie, repere=note, puce=puce_statut(etat, classe)) }}
+    {% set puce %}{{ puce_statut(st.puce, st.classe) }}{% if st.active and t %}<span class="cache" data-suivi-tache="{{ t.id }}">{{ t.libelle }}</span>{% endif %}{% endset %}
+    {{ ligne_liste(ici ~ f.empreinte, f.titre, sous,
+         actif=f.empreinte == choisie, ton="retard" if st.classe == "retard" else "", repere=note, puce=puce) }}
   {% endfor %}
   </ul>
 {% endif %}
