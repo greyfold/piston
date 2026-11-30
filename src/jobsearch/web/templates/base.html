@@ -1,5 +1,7 @@
 <!doctype html>
-<html lang="fr">
+{# Apparence (Réglages › Apparence) : sans attribut, le système décide ; clair ou sombre l'imposent. #}
+{% set theme = apparence | default("auto") %}
+<html lang="fr"{% if theme != "auto" %} data-theme="{{ theme }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

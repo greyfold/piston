@@ -645,6 +645,31 @@ def poser_option(nom, valeur):
     ecrire(p)
 
 
+# Apparence de l'interface (page Réglages › Apparence) : auto suit le système, par défaut.
+APPARENCES = (
+    {"valeur": "auto", "libelle": "Auto", "description": "Suit ton ordinateur : clair ou sombre selon son réglage."},
+    {"valeur": "clair", "libelle": "Clair", "description": "Fond clair et texte foncé, à toute heure."},
+    {"valeur": "sombre", "libelle": "Sombre", "description": "Fond foncé et texte clair, plus doux le soir."},
+)
+
+
+def apparence(p=None):
+    """auto · clair · sombre ; auto pour une valeur absente ou inconnue."""
+    v = lire(charger() if p is None else p, "interface.apparence")
+    return v if v in {a["valeur"] for a in APPARENCES} else "auto"
+
+
+def poser_apparence(valeur):
+    if valeur not in {a["valeur"] for a in APPARENCES}:
+        raise ProfilInvalide("apparence inconnue")
+    p = copy.deepcopy(charger())
+    if valeur == "auto":
+        _retirer(p, "interface.apparence")
+    else:
+        _poser(p, "interface.apparence", valeur)
+    ecrire(p)
+
+
 def fonctions(p=None, ia_connectee=False):
     """{fonction: ouverte} et, pour chacune, ce qui manque : [(id, libellé, lien)]."""
     p = charger() if p is None else p

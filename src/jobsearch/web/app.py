@@ -238,6 +238,7 @@ def page(request, nom, **ctx):
     ctx["notifs"] = {"liste": [], "nouvelles": 0} if ctx["accueil"] else _notifications(request)
     p = profil_mod.charger()
     ctx["premiers_pas_affiches"] = p.get(profil_mod.PREMIERS_PAS) == "affichee"
+    ctx["apparence"] = profil_mod.apparence(p)
     ctx["fonctions"] = profil_mod.fonctions(p, ia_connectee() if profil_mod.progressif(p) else True)
     if "a_configurer" not in ctx:            # le bandeau ne paraît que sur ces pages (base.html)
         ctx["a_configurer"] = _a_configurer() if ctx["nav"] in ("/", "/sante") else []
@@ -1415,6 +1416,7 @@ GROUPES_REGLAGES = (
         ("/connecteurs", "Connecteurs", "prise", "Ce que l'application peut lire pour toi : courrier et navigateur."),
     )),
     ("Application", (
+        ("/apparence", "Apparence", "contraste", "Clair, sombre, ou comme ton ordinateur."),
         ("/confidentialite", "Confidentialité", "cadenas", "Ce que l'IA voit de toi, et ce qui lui est masqué."),
         ("/sante", "Système", "systeme", "Les 30 derniers matins, les sauvegardes et les clés d'accès."),
         ("/conditions", "Conditions d'utilisation", "info", "Ce que l'application fait et ne fait pas, et les limites de responsabilité."),
@@ -1446,6 +1448,21 @@ def conditions_accepter():
 def reglages_page(request: Request):
     """La page Réglages : les sections, chacune ouvrant sa page."""
     return page(request, "reglages.html")
+
+
+@app.get("/apparence", response_class=HTMLResponse)
+def apparence_page(request: Request):
+    """Clair, sombre ou auto (le réglage du système) : trois cartes, chacune avec l'aperçu de l'écran."""
+    return page(request, "apparence.html", apparences=profil_mod.APPARENCES)
+
+
+@app.post("/apparence")
+def apparence_post(apparence: str = Form("auto")):
+    try:
+        profil_mod.poser_apparence(apparence)
+    except profil_mod.ProfilInvalide:
+        return RedirectResponse("/apparence?msg=%s&ok=0" % quote("Apparence inconnue."), status_code=303)
+    return RedirectResponse("/apparence", status_code=303)
 
 
 @app.get("/reglages/parcours", response_class=HTMLResponse)

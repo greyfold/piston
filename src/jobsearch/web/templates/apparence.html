@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import entete_reglage, apercu_apparence %}
+{% block contenu %}
+{% call entete_reglage(reglage) %}Choisis l'allure de l'application ; le changement s'applique tout de suite.{% endcall %}
+
+{# Cartes radio (.carte-choix) à vignette : l'aperçu de l'écran, puis le nom et la légende. Le choix s'enregistre
+   dès qu'il change (form[data-envoi-auto], champs.js). #}
+<form method="post" action="/apparence" data-envoi-auto>
+  <fieldset class="cartes-apparence">
+    <legend class="cache">Apparence</legend>
+    {% for a in apparences %}
+    <label class="carte-choix carte-apparence">
+      {{ apercu_apparence(a.valeur) }}
+      <span class="pied-apparence">
+        <input type="radio" name="apparence" value="{{ a.valeur }}"{% if a.valeur == apparence %} checked{% endif %} aria-describedby="apparence-{{ a.valeur }}">
+        <span><span class="titre-choix">{{ a.libelle }}{% if a.valeur == "auto" %} <span class="puce">par défaut</span>{% endif %}</span>
+          <span class="description-choix" id="apparence-{{ a.valeur }}">{{ a.description }}</span></span>
+      </span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  <noscript><div class="boutons pied"><button class="go">Enregistrer</button></div></noscript>
+</form>
+{% endblock %}

@@ -573,6 +573,18 @@
     });
   });
 
+  // Réglage enregistré dès qu'un choix change (form[data-envoi-auto], Apparence) : l'apparence choisie se pose
+  // aussitôt sur la page, avant même le retour du serveur.
+  document.querySelectorAll("form[data-envoi-auto]").forEach(function (form) {
+    form.addEventListener("change", function (e) {
+      if (e.target.name === "apparence") {
+        if (e.target.value === "auto") delete document.documentElement.dataset.theme;
+        else document.documentElement.dataset.theme = e.target.value;
+      }
+      if (form.requestSubmit) form.requestSubmit(); else form.submit();
+    });
+  });
+
   /* ------------------------------------------------- Divulgation progressive */
   // Un bloc caché (hidden) ne s'affiche que s'il sert : le bouton [data-afficher="id"] le montre et disparaît ;
   // un champ [data-afficher-si="motif"][data-cible="id"] le montre dès que sa valeur correspond (lien LinkedIn…).

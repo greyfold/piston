@@ -285,6 +285,7 @@
   "certifications": '<path d="m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526"/><circle cx="12" cy="8" r="6"/>',
   "langues": '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
   "courrier": '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+  "contraste": '<circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/>',
   "cadenas": '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   "precedent": '<path d="m15 18-6-6 6-6"/>',
   "ia": '<path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21"/><path d="M12 7.5 13.4 10.6 16.5 12 13.4 13.4 12 16.5 10.6 13.4 7.5 12 10.6 10.6Z"/>',
@@ -645,4 +646,21 @@
   {% if aide %}<span class="aide" id="{{ id }}-aide">{{ aide }}</span>{% endif %}
   {% if apres %}<span class="aide">{{ apres }}</span>{% endif %}
 </div>
+{%- endmacro %}
+
+{# Aperçu d'apparence : la vignette d'un écran de l'application (menu, titre, carte, bouton) dessinée avec les
+   jetons du thème demandé (`theme-clair` ou `theme-sombre`), quel que soit le thème de la page. « auto » pose
+   les deux, le sombre coupé en biais par-dessus. Décor seul : la légende de la carte dit ce qu'elle montre. #}
+{% macro apercu_apparence(valeur) -%}
+<span class="apercu-apparence" aria-hidden="true">
+  {% for t in (["clair", "sombre"] if valeur == "auto" else [valeur]) %}
+  <span class="apercu-ecran theme-{{ t }}">
+    <span class="apercu-menu"><span class="apercu-point"></span><span class="apercu-ligne"></span><span class="apercu-ligne"></span></span>
+    <span class="apercu-page">
+      <span class="apercu-titre"></span>
+      <span class="apercu-carte"><span class="apercu-ligne"></span><span class="apercu-ligne courte"></span><span class="apercu-bouton"></span></span>
+    </span>
+  </span>
+  {% endfor %}
+</span>
 {%- endmacro %}

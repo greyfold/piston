@@ -17,7 +17,7 @@
    valeurs des variables « couleur/… » de la maquette Figma « Recherche d'emploi — écrans clés ». Palette atténuée
    (proposition P5 « Fond blanc, calme ») : fond gris très clair, bordures et fonds neutres d'un gris chaud ; la
    couleur ne marque plus que l'action, le sens d'un statut et l'urgence. */
-:root {
+:root, .theme-clair {
   --vert: #2f4a3a; --vert-fonce: #2f4a3a; --vert-pale: #f4e3a1; --vert-survol: #243a2d;
   --marine: #2f4a3a; --marine-pale: #a9c2a0; --gris: #55695c;
   --fond: #f6f7f5; --surface: #ffffff; --surface-2: #f3f0e9; --bord: #ebe6dc; --contour: #2f4a3a; --contour-champ: #55695c;
@@ -31,8 +31,21 @@
   --police-texte: "Nunito Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color-scheme: light;
 }
+/* Mode sombre, en double à dessein (tests/test_design_system.py vérifie que les deux blocs sont identiques) :
+   imposé par Réglages › Apparence (data-theme="sombre") ou pour une vignette (.theme-sombre), et suivi du
+   système tant que l'apparence reste « auto » (ni data-theme="clair" ni data-theme="sombre"). */
+:root[data-theme="sombre"], .theme-sombre {
+  --vert: #f6c8a8; --vert-fonce: #f4e3a1; --vert-pale: #4a4630; --vert-survol: #f9d8c0;
+  --marine: #f1ede3; --marine-pale: #3a4d40; --gris: #b4c2b6;
+  --fond: #111517; --surface: #27362d; --surface-2: #2b3a31; --bord: #34433a; --contour: #b4c2b6; --contour-champ: #a3b3a7;
+  --texte: #f1ede3; --texte-2: #b4c2b6; --texte-3: #a3b3a7; --lien: #8fd3a6;
+  --alerte: #f2a093; --alerte-pale: #4a2a24; --attention: #f4d58a; --attention-pale: #4d3a2e;
+  --sur-vert: #1c2721; --sur-alerte: #1c2721;
+  --ok-pale: #2e4035; --reussite: #8fd3a6; --ombre: none; color-scheme: dark;
+  --marque-rond: #fbf8f2; --marque-rond-2: #fbf8f2; --marque-texte: #fbf8f2; --marque-opacite: .55;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="clair"]) {
     --vert: #f6c8a8; --vert-fonce: #f4e3a1; --vert-pale: #4a4630; --vert-survol: #f9d8c0;
     --marine: #f1ede3; --marine-pale: #3a4d40; --gris: #b4c2b6;
     --fond: #111517; --surface: #27362d; --surface-2: #2b3a31; --bord: #34433a; --contour: #b4c2b6; --contour-champ: #a3b3a7;
@@ -558,6 +571,28 @@ a.bouton:hover { text-decoration: none; border-color: var(--texte-3); }
 .carte-choix:has(input:focus-visible) { outline: 2px solid var(--vert); outline-offset: 2px; }
 .titre-choix { display: block; font-weight: 600; font-size: .92rem; }
 .description-choix { display: block; color: var(--texte-2); font-size: .85rem; margin-top: .1rem; }
+
+/* Aperçu d'apparence (Nexus RadioCard, avec vignette) : trois cartes radio côte à côte, chacune montrant un écran
+   de l'application dans son thème (macro apercu_apparence), le nom et la légende dessous. */
+.cartes-apparence { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; border: 0; margin: 0; padding: 0; }
+.carte-choix.carte-apparence { flex-direction: column; align-items: stretch; gap: .8rem; padding: .8rem; }
+.pied-apparence { display: flex; gap: .7rem; align-items: flex-start; }
+.carte-apparence .titre-choix .puce { margin-left: .25rem; }
+.apercu-apparence { position: relative; display: block; aspect-ratio: 4 / 3; border: 1px solid var(--bord); border-radius: var(--rayon-champ); overflow: hidden; }
+.apercu-ecran { position: absolute; inset: 0; display: flex; background: var(--fond); color: var(--texte); }
+.apercu-ecran + .apercu-ecran { clip-path: polygon(62% 0, 100% 0, 100% 100%, 38% 100%); }
+.apercu-menu { display: flex; flex-direction: column; gap: .4rem; width: 28%; padding: .6rem .5rem; background: var(--surface); border-right: 1px solid var(--bord); }
+.apercu-point { width: .8rem; height: .8rem; border-radius: 999px; background: var(--vert); }
+.apercu-page { flex: 1; display: flex; flex-direction: column; gap: .5rem; padding: .6rem; }
+.apercu-titre { width: 55%; height: .5rem; border-radius: 999px; background: var(--texte); }
+.apercu-carte { display: flex; flex-direction: column; gap: .35rem; padding: .5rem; background: var(--surface); border: 1px solid var(--bord); border-radius: .5rem; }
+.apercu-ligne { display: block; height: .3rem; border-radius: 999px; background: var(--texte-3); opacity: .6; }
+.apercu-ligne.courte { width: 60%; }
+.apercu-bouton { align-self: flex-end; width: 40%; height: .7rem; margin-top: .2rem; border-radius: 999px; background: var(--vert); }
+@media (max-width: 640px) {
+  .cartes-apparence { grid-template-columns: minmax(0, 1fr); }
+  .apercu-apparence { aspect-ratio: 16 / 7; }
+}
 .puces-cantons { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; }
 .puce-canton { position: relative; }
 .puce-canton input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
