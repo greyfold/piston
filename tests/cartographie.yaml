@@ -367,6 +367,7 @@ fonctionnalites:
       - /dossier/{emp}/etat
       - /dossier/{emp}/fichier/{nom}
       - /dossier/{emp}/mots-cles
+      - /dossier/{emp}/page/{nom}/{n}
       - /dossier/{emp}/refaire
       - /dossier/{emp}/tout.zip
     tests:
@@ -374,6 +375,7 @@ fonctionnalites:
       - tests/test_dossier_autoportant.py
       - tests/test_dossier_notification.py
       - tests/test_dossier_pdf.py
+      - tests/test_modeles_cv.py
       - tests/test_cas_limites_web.py
     tests_interface:
       - tests/test_interface_comportement.py::test_tableau_de_bord_detail_et_onglets_annonce
@@ -623,6 +625,27 @@ fonctionnalites:
     controles_visuels:
       - Vérification complète clair + sombre + bureau (1280 px) + étroit (600 px & 390 px)
       - Polices Quicksand et Nunito Sans chargées sans erreur réseau ni console
+
+  personnalisation_cv:
+    nom: Personnalisation du CV (modèles de mise en page)
+    domaine: reglages
+    description: Réglages › Personnalisation du CV — cinq modèles lisibles par les logiciels de tri (Classique, Moderne, Exécutif, Compact, Épuré), aperçu d'un CV d'exemple, choix gardé dans le profil (cv.modele).
+    fichiers:
+      - src/jobsearch/web/templates/reglages_cv.html
+    dependances:
+      - dossiers_candidature
+      - profil_et_configuration
+    routes:
+      - /reglages/cv
+      - /reglages/cv/apercu/{ident}
+    tests:
+      - tests/test_modeles_cv.py
+      - tests/test_reglages.py
+    tests_interface: []
+    cas_limites:
+      - Modèle inconnu refusé, le choix précédent reste
+      - L'aperçu n'écrit rien dans les données
+      - Chaque modèle reste sur une colonne, sans tableau ni image
 
   effacement_donnees:
     nom: Effacer mes données

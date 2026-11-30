@@ -16,6 +16,10 @@ l'application est en essai et peut changer d'une version à l'autre.
   Compact, Épuré), tous lisibles par les logiciels de tri (une colonne, ni tableau ni image, intitulés usuels,
   polices courantes), avec l'aperçu d'un CV d'exemple. Le Word et le PDF des CV suivants prennent le modèle
   choisi ; la lettre ne change pas.
+- **Bandeau « même employeur »** : dans le détail d'une annonce et sur sa carte de tri, les autres annonces
+  auxquelles tu as déjà dit oui chez le même employeur, chacune avec son lien et son statut. Les annonces
+  anonymes (« Entreprise confidentielle ») ne sont rapprochées de rien.
+- **Aperçu des PDF page par page**, avec une pagination ; l'aperçu d'un Word prend la hauteur de son contenu.
 
 ### Modifié
 
@@ -24,6 +28,15 @@ l'application est en essai et peut changer d'une version à l'autre.
   bord, échéances, machine virtuelle, fermeture). Rien ne change à l'usage.
 - La machine virtuelle s'installe aussi en amd64 (PC) ; les stratégies de Chrome se posent comme root, à part
   du lancement du travailleur.
+- **Les bandeaux d'information et d'alerte flottent** en haut à droite, par-dessus l'interface, sans rien
+  pousser ; chacun a sa croix et reste fermé le temps de la session.
+
+### Corrigé
+
+- **Preuve Job-Room** : le lien de l'annonce est mis au format accepté par Job-Room (https, sans paramètres de
+  suivi ni ancre) ; il était refusé avec « Veuillez saisir le lien dans le format correct ».
+- **Deux dossiers en même temps** : le second n'échoue plus sur « database is locked » (la base n'est plus
+  tenue pendant les appels à l'IA ni pendant le raccourcissement du CV).
 
 ## 0.5.1 — 2026-11-26 (version d'essai)
 
