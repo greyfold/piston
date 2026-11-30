@@ -39,5 +39,6 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["live: interroge les vrais sites (opt-in : -m live)",
-           "navigateur: lance Chrome (opt-in : -m navigateur)"]
-addopts = "-m 'not live and not navigateur'"
+           "navigateur: lance Chrome (opt-in : -m navigateur)",
+           "interface: teste le tableau de bord dans Chromium sans tête (opt-in : -m interface)"]
+addopts = "-m 'not live and not navigateur and not interface'"
