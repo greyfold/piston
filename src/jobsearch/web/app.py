@@ -25,7 +25,7 @@ from starlette.concurrency import run_in_threadpool
 import jobsearch
 
 from .. import moteur as moteur_mod
-from .. import actions, adequation, ajout, ce_qui_compte, cles, courrier, dossier, entretiens, evaluation, followups, parcours
+from .. import actions, adequation, ajout, ce_qui_compte, cles, courrier, dossier, doublons, entretiens, evaluation, followups, parcours
 from .. import hote, postes_proposes
 from .. import profil as profil_mod
 from .. import repertoire as repertoire_mod
@@ -454,7 +454,8 @@ def trier(request: Request):
             if request.query_params.get("msg"):
                 suite.update(msg=request.query_params["msg"], ok=request.query_params.get("ok", ""))
             return RedirectResponse("/?" + urlencode(suite), status_code=303)
-        return page(request, "trier.html", a_trancher=a_trancher, evals=evals, concentre=True)
+        return page(request, "trier.html", a_trancher=a_trancher, evals=evals, concentre=True,
+                    meme_employeur=doublons.acceptees_meme_employeur(reg, a_trancher))
     finally:
         reg.fermer()
 
@@ -488,7 +489,7 @@ def contexte_annonce(reg, emp, onglet="", doc="", base=None):
                 jr_limite=jr_limite, envoyee=f["statut"] in ENVOYEES, ent=ent,
                 evaluation_en_cours=plein in ajout.EN_COURS, onglet=onglet, onglet_defaut=defaut,
                 base_onglets=base, retour_detail=base if onglet == defaut else base + sep + "onglet=" + onglet,
-                **contexte)
+                meme_employeur=doublons.acceptees_meme_employeur(reg, [f]).get(plein, []), **contexte)
 
 
 def detail_liste(reg, request, emps, base, section=None):
