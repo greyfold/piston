@@ -22,3 +22,6 @@ plateformes/*/app/gen/
 *.p12
 .env
 .env.*
+
+# Vidéos de présentation (brag) : produites à part, jamais dans le dépôt
+brag-output*/
