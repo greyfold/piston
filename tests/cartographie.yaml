@@ -629,7 +629,7 @@ fonctionnalites:
   personnalisation_cv:
     nom: Personnalisation du CV (modèles de mise en page)
     domaine: reglages
-    description: Réglages › Personnalisation du CV — cinq modèles lisibles par les logiciels de tri (Classique, Moderne, Exécutif, Compact, Épuré), aperçu d'un CV d'exemple, choix gardé dans le profil (cv.modele).
+    description: Réglages › Personnalisation du CV — cinq modèles lisibles par les logiciels de tri (Classique, Moderne, Exécutif, Compact, Épuré), aperçu d'un CV d'exemple, choix gardé dans le profil (cv.modele) ; photo facultative à côté du nom (cv.photo, fichier photo-cv.* à côté du profil).
     fichiers:
       - src/jobsearch/web/templates/reglages_cv.html
     dependances:
@@ -638,6 +638,9 @@ fonctionnalites:
     routes:
       - /reglages/cv
       - /reglages/cv/apercu/{ident}
+      - /reglages/cv/photo
+      - /reglages/cv/photo/affichee
+      - /reglages/cv/photo/retirer
     tests:
       - tests/test_modeles_cv.py
       - tests/test_reglages.py
@@ -645,7 +648,8 @@ fonctionnalites:
     cas_limites:
       - Modèle inconnu refusé, le choix précédent reste
       - L'aperçu n'écrit rien dans les données
-      - Chaque modèle reste sur une colonne, sans tableau ni image
+      - Chaque modèle reste sur une colonne, sans tableau ni image autre que la photo voulue
+      - Photo refusée si ce n'est ni un JPEG ni un PNG, ou si elle dépasse 5 Mo ; effacée avec les données
 
   effacement_donnees:
     nom: Effacer mes données

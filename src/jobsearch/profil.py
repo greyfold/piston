@@ -775,6 +775,69 @@ def poser_modele_cv(ident):
     ecrire(p)
 
 
+# La photo du CV (page « Personnalisation du CV ») : un fichier à côté du profil, effacé avec lui ; la clé dit
+# seulement si elle va sur les CV. Elle ne part jamais vers l'IA : seul le rendu du Word et du PDF la lit.
+PHOTO_CV = "cv.photo"
+PHOTO_MAX = 5 * 1024 * 1024
+FORMATS_PHOTO = {b"\xff\xd8\xff": "jpg", b"\x89PNG\r\n\x1a\n": "png"}
+
+
+def fichier_photo_cv():
+    """Le fichier de la photo du CV s'il y en a une, sinon None."""
+    dossier = config.chemin_profil().parent
+    return next((f for f in (dossier / ("photo-cv." + ext) for ext in FORMATS_PHOTO.values()) if f.is_file()), None)
+
+
+def photo_cv_affichee(p=None):
+    """Vrai si la personne veut sa photo sur ses CV (qu'elle en ait déposé une ou non)."""
+    return bool(lire(charger() if p is None else p, PHOTO_CV))
+
+
+def photo_cv():
+    """La photo à mettre sur les CV : le fichier, s'il existe et que la personne l'a voulu ; sinon None."""
+    return fichier_photo_cv() if photo_cv_affichee() else None
+
+
+def poser_photo_cv(contenu):
+    """Enregistre la photo (JPEG ou PNG, PHOTO_MAX au plus) à la place de l'ancienne et la met sur les CV."""
+    ext = next((e for signature, e in FORMATS_PHOTO.items() if contenu.startswith(signature)), None)
+    if ext is None:
+        raise ProfilInvalide("la photo doit être un JPEG ou un PNG")
+    if len(contenu) > PHOTO_MAX:
+        raise ProfilInvalide("la photo dépasse 5 Mo")
+    try:
+        from docx.image.image import Image
+        Image.from_blob(contenu)                     # Word doit savoir la lire : dimensions, résolution
+    except Exception:
+        raise ProfilInvalide("cette image est illisible")
+    ancienne = fichier_photo_cv()
+    cible = config.chemin_profil().parent / ("photo-cv." + ext)
+    cible.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cible.with_suffix(".tmp")
+    tmp.write_bytes(contenu)
+    os.chmod(tmp, 0o600)
+    tmp.replace(cible)
+    if ancienne and ancienne != cible:
+        ancienne.unlink()
+    poser_photo_cv_affichee(True)
+
+
+def poser_photo_cv_affichee(oui):
+    p = copy.deepcopy(charger())
+    if oui:
+        _poser(p, PHOTO_CV, True)
+    else:
+        _retirer(p, PHOTO_CV)                          # la valeur par défaut : pas de photo
+    ecrire(p)
+
+
+def retirer_photo_cv():
+    f = fichier_photo_cv()
+    if f:
+        f.unlink()
+    poser_photo_cv_affichee(False)
+
+
 def poser_comptes_courrier(texte):
     """Les comptes Apple Mail où chercher les réponses des employeurs (page Connecteurs), un par ligne.
     Les mêmes que config/ : retirés du profil, le fichier de config reste maître."""

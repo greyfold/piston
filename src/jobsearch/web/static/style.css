@@ -16,7 +16,8 @@
 /* Jetons Nexus aux couleurs de la charte Piston Douceur (Lin, Blanc, Sauge, Forêt, Mousse, Pêche, Beurre) :
    valeurs des variables « couleur/… » de la maquette Figma « Recherche d'emploi — écrans clés ». Palette atténuée
    (proposition P5 « Fond blanc, calme ») : fond gris très clair, bordures et fonds neutres d'un gris chaud ; la
-   couleur ne marque plus que l'action, le sens d'un statut et l'urgence. */
+   couleur ne marque plus que l'action, le sens d'un statut et l'urgence. L'action est verte dans les deux modes :
+   Forêt en clair, vert clair en sombre (celui de --reussite et --lien). */
 :root, .theme-clair {
   --vert: #2f4a3a; --vert-fonce: #2f4a3a; --vert-pale: #f4e3a1; --vert-survol: #243a2d;
   --marine: #2f4a3a; --marine-pale: #a9c2a0; --gris: #55695c;
@@ -35,7 +36,7 @@
    imposé par Réglages › Apparence (data-theme="sombre") ou pour une vignette (.theme-sombre), et suivi du
    système tant que l'apparence reste « auto » (ni data-theme="clair" ni data-theme="sombre"). */
 :root[data-theme="sombre"], .theme-sombre {
-  --vert: #f6c8a8; --vert-fonce: #f4e3a1; --vert-pale: #4a4630; --vert-survol: #f9d8c0;
+  --vert: #8fd3a6; --vert-fonce: #f4e3a1; --vert-pale: #4a4630; --vert-survol: #aee0bd;
   --marine: #f1ede3; --marine-pale: #3a4d40; --gris: #b4c2b6;
   --fond: #111517; --surface: #27362d; --surface-2: #2b3a31; --bord: #34433a; --contour: #b4c2b6; --contour-champ: #a3b3a7;
   --texte: #f1ede3; --texte-2: #b4c2b6; --texte-3: #a3b3a7; --lien: #8fd3a6;
@@ -46,7 +47,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="clair"]) {
-    --vert: #f6c8a8; --vert-fonce: #f4e3a1; --vert-pale: #4a4630; --vert-survol: #f9d8c0;
+    --vert: #8fd3a6; --vert-fonce: #f4e3a1; --vert-pale: #4a4630; --vert-survol: #aee0bd;
     --marine: #f1ede3; --marine-pale: #3a4d40; --gris: #b4c2b6;
     --fond: #111517; --surface: #27362d; --surface-2: #2b3a31; --bord: #34433a; --contour: #b4c2b6; --contour-champ: #a3b3a7;
     --texte: #f1ede3; --texte-2: #b4c2b6; --texte-3: #a3b3a7; --lien: #8fd3a6;
@@ -583,7 +584,7 @@ a.bouton:hover { text-decoration: none; border-color: var(--texte-3); }
 .formulaire-accueil legend { font-weight: 600; font-size: .9rem; padding: 0; }
 .formulaire-accueil .aide-accueil { margin: .15rem 0 .6rem; }
 .formulaire-accueil .champ .aide, .cantons .aide { font-size: .82rem; color: var(--texte-3); margin-top: .35rem; }
-.cartes-choix { display: flex; flex-direction: column; gap: .5rem; }
+.cartes-choix { display: flex; flex-direction: column; gap: .5rem; border: 0; margin: 0; padding: 0; min-width: 0; }
 .carte-choix { display: flex; gap: .7rem; align-items: flex-start; padding: .8rem .9rem; border: 1px solid var(--bord); border-radius: var(--rayon-champ); cursor: pointer; }
 .carte-choix:hover { border-color: var(--texte-3); }
 .carte-choix:has(input:checked) { border-color: var(--vert); background: var(--vert-pale); box-shadow: inset 0 0 0 1px var(--vert); }
@@ -892,6 +893,8 @@ a.reglage-ligne > .icone:last-child, button.reglage-ligne > .icone:last-child { 
 .reglage-ligne > button { flex: none; }
 .reglage-ligne > button, button.proposer-postes { display: inline-flex; align-items: center; gap: .35rem; }
 dialog.modale .depot { margin-top: 1rem; }
+/* Photo du CV (Réglages › Personnalisation du CV) : la vignette de la photo déposée, en tête de sa ligne de réglage. */
+.reglage-ligne > .photo-cv { flex: none; width: 3rem; height: 4rem; object-fit: cover; border-radius: .5rem; border: 1px solid var(--bord); }
 @media (max-width: 560px) {
   .reglage-ligne { flex-wrap: wrap; }
   a.reglage-ligne, button.reglage-ligne { flex-wrap: nowrap; }   /* une ligne-lien reste sur une ligne : icône, texte, chevron */
