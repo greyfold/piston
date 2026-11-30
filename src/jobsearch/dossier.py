@@ -315,6 +315,7 @@ def produire(reg, emp, c=None):
     f, dossier = demarrer(reg, emp)
     if adresses.renseigner(reg, emp):           # pour la preuve Job-Room (NPA / Lieu obligatoires)
         f = reg.get(emp)
+    reg.commit()                                # aucune écriture ouverte pendant les appels au moteur
     try:
         c = c or moteur.ouvrir()
         fixe = contexte_fixe()
@@ -404,6 +405,7 @@ def _finaliser(reg, f, dossier, pieces, fixe, c=None):
         pdf = rendre("cv")
         pages = nombre_pages(pdf)
         reg.noter(emp, "CV raccourci · %s → %s pages" % (avant, pages or "?"))
+        reg.commit()        # sinon la base reste verrouillée pendant le raccourci suivant (un autre dossier échouait)
     couverture = mesurer(dossier, f.get("entreprise"))
     certifications = "\n".join((profil.lire(profil.charger(), "dossier.formations") or [])
                                + (profil.lire(profil.charger(), "dossier.certifications") or [])

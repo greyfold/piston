@@ -1,0 +1,1357 @@
+/* Polices de la charte, servies par l'application (static/polices, licence OFL) : aucune requête vers
+   Google à l'ouverture d'une page, rien qui attende le réseau. Fichiers variables : une graisse par plage. */
+@font-face { font-family: "Nunito Sans"; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url("polices/nunito-sans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Nunito Sans"; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url("polices/nunito-sans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Quicksand"; font-style: normal; font-weight: 500 700; font-display: swap;
+  src: url("polices/quicksand-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Quicksand"; font-style: normal; font-weight: 500 700; font-display: swap;
+  src: url("polices/quicksand-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+/* Jetons Nexus aux couleurs de la charte Piston Douceur (Lin, Blanc, Sauge, Forêt, Mousse, Pêche, Beurre) :
+   valeurs des variables « couleur/… » de la maquette Figma « Recherche d'emploi — écrans clés ». Palette atténuée
+   (proposition P5 « Fond blanc, calme ») : fond gris très clair, bordures et fonds neutres d'un gris chaud ; la
+   couleur ne marque plus que l'action, le sens d'un statut et l'urgence. */
+:root {
+  --vert: #2f4a3a; --vert-fonce: #2f4a3a; --vert-pale: #f4e3a1; --vert-survol: #243a2d;
+  --marine: #2f4a3a; --marine-pale: #a9c2a0; --gris: #55695c;
+  --fond: #f6f7f5; --surface: #ffffff; --surface-2: #f3f0e9; --bord: #ebe6dc; --contour: #2f4a3a; --contour-champ: #55695c;
+  --texte: #2f4a3a; --texte-2: #4a5e51; --texte-3: #55695c; --lien: #2e6b45;
+  --alerte: #a63a2b; --alerte-pale: #f9e1da; --attention: #6b4a00; --attention-pale: #f6c8a8;
+  --sur-vert: #fbf8f2; --sur-alerte: #ffffff;
+  --ok-pale: #dce5d6; --reussite: #2e6b45; --ombre: none;
+  --marque-rond: #f6c8a8; --marque-rond-2: #a9c2a0; --marque-texte: #2f4a3a; --marque-opacite: 1;
+  --rayon: 28px; --rayon-champ: 18px;
+  --police-titres: "Quicksand", "Trebuchet MS", sans-serif;
+  --police-texte: "Nunito Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --vert: #f6c8a8; --vert-fonce: #f4e3a1; --vert-pale: #4a4630; --vert-survol: #f9d8c0;
+    --marine: #f1ede3; --marine-pale: #3a4d40; --gris: #b4c2b6;
+    --fond: #111517; --surface: #27362d; --surface-2: #2b3a31; --bord: #34433a; --contour: #b4c2b6; --contour-champ: #a3b3a7;
+    --texte: #f1ede3; --texte-2: #b4c2b6; --texte-3: #a3b3a7; --lien: #8fd3a6;
+    --alerte: #f2a093; --alerte-pale: #4a2a24; --attention: #f4d58a; --attention-pale: #4d3a2e;
+    --sur-vert: #1c2721; --sur-alerte: #1c2721;
+    --ok-pale: #2e4035; --reussite: #8fd3a6; --ombre: none; color-scheme: dark;
+    --marque-rond: #fbf8f2; --marque-rond-2: #fbf8f2; --marque-texte: #fbf8f2; --marque-opacite: .55;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--fond); color: var(--texte);
+  font: 15px/1.5 var(--police-texte);
+}
+/* Surfaces du navigateur aux couleurs du système : sélection, curseur de saisie, cases natives. */
+::selection { background: var(--vert-pale); color: var(--texte); }
+input, textarea { caret-color: var(--vert); }
+a { color: var(--lien); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1 { font-size: 1.45rem; margin: 0 0 .25rem; letter-spacing: -.01em; text-wrap: balance; }
+h2 { font-size: 1.05rem; margin: 2rem 0 1rem; display: flex; align-items: baseline; gap: .5rem; }
+h2 .compte { color: var(--texte-3); font-weight: 500; font-size: .9rem; }
+h3 { font-size: 1rem; margin: 0; line-height: 1.35; text-wrap: balance; }
+h2 { text-wrap: balance; }
+p { text-wrap: pretty; }
+/* Charte : Quicksand pour les titres, la marque, les chiffres et les boutons ; Nunito Sans pour le reste. */
+h1, h2, h3, .marque, .chiffre b, .note-glob { font-family: var(--police-titres); font-weight: 700; }
+.muet { color: var(--texte-3); }
+.petit { font-size: .85rem; }
+
+/* Accueil : pas de menu, la marque seule, centrée au-dessus de l'assistant. */
+.barre-accueil { display: flex; justify-content: center; padding: 1.4rem 16px .6rem; }
+.marque { display: inline-flex; align-items: center; gap: .26em; font-weight: 700; font-size: 1.3rem; letter-spacing: -.03em;
+  color: var(--marque-texte); white-space: nowrap; }
+/* Logo (Nexus Logo) : deux ronds qui se chevauchent, Pêche puis Sauge en clair, Lin plein puis voilé en sombre. */
+.logo-marque { position: relative; flex: none; width: 1.14em; height: .89em; }
+.logo-marque::before, .logo-marque::after { content: ""; position: absolute; bottom: 0; border-radius: 50%; }
+.logo-marque::before { left: 0; width: .89em; height: .89em; background: var(--marque-rond); }
+.logo-marque::after { left: .4em; width: .74em; height: .74em; background: var(--marque-rond-2); opacity: var(--marque-opacite); }
+
+main { max-width: 1120px; margin: 0 auto; padding: 1.25rem 16px 4rem; }
+
+/* Bandeau (Nexus Banner) : une ligne de texte, le sens tenu par son point ; seule l'erreur garde un fond. */
+.bandeau { border-radius: var(--rayon); padding: .15rem 0; margin-bottom: 1rem; display: flex; gap: .6rem; align-items: center;
+  color: var(--texte-2); }
+.bandeau.ok .point { background: var(--reussite); }
+.bandeau.attention .point { background: var(--attention); }
+.bandeau.alerte { background: var(--alerte-pale); color: var(--alerte); font-weight: 600; padding: .7rem .9rem; }
+.bandeau.info .point { background: var(--vert); }
+.bandeau .point { width: .55rem; height: .55rem; border-radius: 50%; background: currentColor; flex: none; }
+.flash { border-radius: var(--rayon); padding: .6rem .9rem; margin-bottom: 1rem; background: var(--ok-pale); color: var(--reussite); }
+.flash.ko { background: var(--alerte-pale); color: var(--alerte); }
+
+.chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: .6rem; margin: 1rem 0 0; }
+/* Chiffre clé (Nexus Stat) : sans cadre, le chiffre et son libellé posés sur le fond. */
+.chiffre { padding: .25rem 0; }
+.chiffre b { display: block; font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.chiffre span { color: var(--texte-3); font-size: .82rem; }
+.chiffre.chaud b { color: var(--alerte); }
+.chiffre.atteint b { color: var(--vert-fonce); }
+/* Chiffre clé qui mène à sa section (tableau de bord) : il remplace le compteur du titre de la section. */
+a.chiffre { display: block; color: inherit; text-decoration: none; transition: transform .15s ease-out; }
+a.chiffre:hover { text-decoration: none; transform: translateY(-1px); }
+a.chiffre:hover span { color: var(--texte); text-decoration: underline; }
+a.chiffre:active { transform: translateY(0); }
+a.chiffre:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { a.chiffre { transition: none; } a.chiffre:hover { transform: none; } }
+.chiffre b small { font-size: .8rem; font-weight: 500; color: var(--texte-3); }
+.chiffres.rythme { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.3rem; margin-top: .3rem;
+                   color: var(--texte-2); font-size: .85rem; }
+.chiffres.rythme .chiffre { display: flex; align-items: center; gap: .4rem; background: none; border: 0; padding: 0; }
+.chiffres.rythme .chiffre b { display: inline; font-size: .95rem; }
+.chiffres.rythme .chiffre span { font-size: .85rem; color: var(--texte-2); }
+.chiffres.rythme .jauge { width: 3.5rem; height: 4px; margin-top: 0; flex: none; }
+.jauge { height: 4px; border-radius: 2px; background: var(--surface-2); margin-top: .45rem; overflow: hidden; }
+.jauge i { display: block; height: 100%; background: var(--attention); }
+.chiffre.atteint .jauge i { background: var(--lien); }
+.chiffre.chaud .jauge i { background: var(--alerte); }
+
+.cartes { display: grid; gap: .75rem; }
+@media (min-width: 900px) { .cartes.deux { grid-template-columns: 1fr 1fr; } }
+.carte { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); padding: 1.25rem 1.5rem; box-shadow: var(--ombre); }
+.carte .tete { display: flex; justify-content: space-between; gap: .75rem; align-items: flex-start; }
+.carte .meta { color: var(--texte-3); font-size: .85rem; margin-top: .15rem; }
+.carte .extrait { color: var(--texte-2); font-size: .9rem; margin: .5rem 0 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* Ligne d'une carte sous son en-tête (connecteurs) : un peu d'air ; une liste numérotée alignée sur le texte. */
+.carte .ligne-carte { margin: .35rem 0 0; }
+.carte ol.ligne-carte { padding-left: 1.1rem; }
+/* Carte à action latérale (Nexus Card) : le texte à gauche, les boutons à droite, centrés en hauteur ;
+   sous 560 px, les boutons repassent dessous. */
+.carte.action-droite { display: flex; align-items: center; gap: 1rem; }
+.carte.action-droite > .texte-carte { flex: 1 1 auto; min-width: 0; }
+.carte.action-droite > .boutons { flex: none; margin-top: 0; }
+.carte.action-droite > form { display: contents; }     /* le formulaire vide du bouton : pas de case dans la rangée */
+@media (max-width: 560px) {
+  .carte.action-droite { flex-direction: column; align-items: stretch; gap: 0; }
+  .carte.action-droite > .boutons { margin-top: .55rem; }
+}
+.carte ul.exig { margin: .4rem 0 0; padding-left: 1.1rem; font-size: .9rem; color: var(--texte-2); }
+
+/* Pilule de statut (Nexus Badge) : un texte court en gras, coloré selon le sens, sans aplat. */
+.puce { display: inline-block; padding: .05rem 0; border-radius: 999px; font-size: .75rem; font-weight: 700; color: var(--texte-3); white-space: nowrap; }
+.puce.A { color: var(--vert); }
+/* En service, connecté, prêt : le vert « réussite » de la charte, jamais le beurre de --vert-pale. */
+.puce.B { color: var(--reussite); }
+.puce.nouvelle { color: var(--attention); }
+.puce.retenue { color: var(--vert-fonce); }
+.puce.candidature { color: var(--marine); }
+.puce.entretien, .puce.offre { color: var(--vert); }
+.puce.refus, .puce.C { color: var(--texte-3); }
+.puce.retard { color: var(--alerte); }
+
+form.decision { margin-top: .75rem; border-top: 1px dashed var(--bord); padding-top: .65rem; }
+details.raisons summary { cursor: pointer; color: var(--texte-2); font-size: .88rem; }
+.tags { display: flex; flex-wrap: wrap; gap: .35rem; margin: .5rem 0; }
+.tags label { font-size: .82rem; padding: .2rem .55rem; border: 1px solid var(--contour-champ); border-radius: 999px; cursor: pointer; user-select: none; }
+.tags input { position: absolute; opacity: 0; pointer-events: none; }
+.tags label:has(input:checked) { background: var(--vert-pale); border-color: var(--vert); color: var(--vert-fonce); }
+.tags .groupe { width: 100%; font-size: .75rem; color: var(--texte-3); text-transform: uppercase; letter-spacing: .04em; margin-top: .25rem; }
+.boutons { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; align-items: center; }
+.boutons.tete-section { margin: -.3rem 0 .6rem; }   /* sous le titre d'une section du tableau de bord */
+input[type=text], input[type=date], input[type=password], select, textarea {
+  font: inherit; color: var(--texte); background: var(--surface); border: 1px solid var(--contour-champ);
+  border-radius: var(--rayon-champ); padding: .4rem .55rem; min-width: 0;
+}
+input.note { flex: 1 1 180px; }
+button, .bouton {
+  font: inherit; font-family: var(--police-titres); font-size: .9rem; font-weight: 700; border-radius: 999px;
+  padding: .42rem .85rem; cursor: pointer; border: 1px solid var(--contour); background: var(--surface); color: var(--texte);
+  line-height: 1.2;
+}
+button:hover { border-color: var(--texte-3); }
+/* Retour au pointeur : le survol change la bordure ou le fond, l'appui enfonce le bouton d'un pixel. */
+button, .bouton { transition: background-color .15s ease-out, border-color .15s ease-out, color .15s ease-out, transform .1s ease-out; }
+button:active:not(:disabled), .bouton:active { transform: translateY(1px); }
+@media (prefers-reduced-motion: reduce) { button, .bouton { transition: none; } button:active:not(:disabled), .bouton:active { transform: none; } }
+button.go { background: var(--vert); border-color: var(--vert); color: var(--sur-vert); }
+button.go:hover { background: var(--vert-survol); border-color: var(--vert-survol); }
+button.non { color: var(--alerte); }
+button.discret { border-color: transparent; background: transparent; color: var(--texte-2); padding-inline: .5rem; }
+
+/* Disclosure (Nexus ExplainDisclosure) : pas de triangle du navigateur ; un chevron Lucide après le libellé
+   (icone("chevron", "icone chevron")), qui se retourne à l'ouverture. */
+summary { cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; border-radius: 4px; }
+summary > .chevron { width: .9em; height: .9em; margin-left: .3rem; vertical-align: -.125em; transition: transform .18s ease-out; }
+details[open] > summary > .chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { summary > .chevron { transition: none; } }
+
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+th { text-align: left; font-weight: 700; color: var(--texte-3); font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+th, td { padding: .5rem .55rem; border-bottom: 1px solid var(--bord); vertical-align: top; }
+/* Tableau de la maquette : cellules de 20 × 24 px, le dernier trait retiré (le cadre arrondi le remplace). */
+.tableau th, .tableau td { padding: 1.25rem 1.5rem; }
+.tableau tr:last-child > td { border-bottom: 0; }
+.tableau { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); overflow-x: auto; }
+td.nb { font-variant-numeric: tabular-nums; text-align: right; }
+/* Colonne des boutons d'une ligne : à droite, sur une seule ligne. */
+th.actions, td.actions { text-align: right; white-space: nowrap; }
+td.actions form { display: inline; }
+
+.grille-annonce { display: grid; gap: 1.25rem; }
+@media (min-width: 960px) { .grille-annonce { grid-template-columns: minmax(0, 1fr) 340px; } }
+.texte-annonce { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); padding: 1rem 1.15rem; overflow-wrap: anywhere; }
+.texte-annonce { line-height: 1.6; }
+.texte-annonce > * { max-width: 72ch; }
+.texte-annonce > :first-child { margin-top: 0; }
+.texte-annonce > :last-child { margin-bottom: 0; }
+.texte-annonce p { margin: 0 0 .8em; }
+.texte-annonce h3 {
+  font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--vert-fonce);
+  margin: 1.6em 0 .55em; padding-top: 1em; border-top: 1px solid var(--bord);
+}
+.texte-annonce > h3:first-child { border-top: 0; padding-top: 0; }
+.texte-annonce ul { margin: 0 0 .9em; padding-left: 1.2rem; }
+.texte-annonce li { margin: .3em 0; padding-left: .15rem; }
+.texte-annonce li::marker { color: var(--vert); }
+.texte-annonce strong { font-weight: 600; color: var(--texte); }
+.texte-annonce .source { font-size: .8rem; color: var(--texte-3); margin-top: 1.2em; padding-top: .8em; border-top: 1px solid var(--bord); }
+dl.champs { display: grid; grid-template-columns: auto 1fr; gap: .3rem .9rem; margin: 0; font-size: .9rem; }
+dl.champs dt { color: var(--texte-3); }
+dl.champs dd { margin: 0; overflow-wrap: anywhere; }
+.pile > * + * { margin-top: .75rem; }
+.journal { list-style: none; padding: 0; margin: 0; font-size: .85rem; }
+.journal li { padding: .3rem 0; border-bottom: 1px solid var(--bord); }
+.journal time { color: var(--texte-3); margin-right: .4rem; font-variant-numeric: tabular-nums; }
+
+/* Calendrier des passages (page Système) : une case par jour, pleine et cochée s'il y a eu un passage, vide et
+   bordée sinon ; deux rangées de 15, une seule dès 760px ; le jour d'aujourd'hui cerclé. */
+.calendrier { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(15, 1fr); gap: 4px; max-width: 52rem; }
+@media (min-width: 760px) { .calendrier { grid-template-columns: repeat(30, 1fr); } }
+.calendrier li { aspect-ratio: 1; border-radius: 5px; border: 1.5px solid var(--alerte); display: grid; place-items: center; }
+.calendrier li.fait { border-color: var(--vert); background: var(--vert); color: var(--sur-vert); }
+.calendrier li .icone { width: 70%; height: 70%; }
+.calendrier li.aujourdhui { outline: 2px solid var(--texte-2); outline-offset: 2px; }
+.legende-calendrier { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; max-width: 52rem; margin-top: .5rem; }
+.cles-calendrier { display: flex; gap: 1rem; }
+.cles-calendrier > span { display: inline-flex; align-items: center; gap: .35rem; }
+.cles-calendrier i { width: .8rem; height: .8rem; border-radius: 3px; border: 1.5px solid var(--alerte); }
+.cles-calendrier i.fait { border-color: var(--vert); background: var(--vert); }
+.filtres { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
+.filtres input[name=q] { flex: 0 1 18rem; }
+/* Lien d'action dans un tableau : à la taille de sa cellule ; le lien vers l'annonce en ligne, une icône. */
+.tableau .lien-neutre { font-size: inherit; padding: 0; }
+.lien-externe .icone { vertical-align: -.125em; }
+.vide { color: var(--texte-3); background: var(--surface); border: 1px dashed var(--bord); border-radius: var(--rayon); padding: .9rem 1rem; }
+/* État vide (Nexus EmptyState) : centré, sans bordure ; cercle neutre de 48 px et icône de 24 px, titre en
+   taille de texte semi-gras, une ou deux phrases sur 24rem au plus, actions centrées. Compact : moins d'air.
+   La description prend --texte-2 (et non --texte-3) pour garder un contraste AA sur le fond de page. */
+.etat-vide { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 3rem 1rem; }
+.etat-vide.compact { padding: 2rem 1rem; }
+.etat-vide .pastille-vide { display: grid; place-items: center; width: 3rem; height: 3rem; margin-bottom: 1rem;
+  border-radius: 50%; background: var(--surface-2); color: var(--texte-3); }
+.etat-vide .pastille-vide .icone { width: 1.5rem; height: 1.5rem; }
+.etat-vide .titre-vide { display: block; margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.5; color: var(--texte); letter-spacing: 0; }
+.etat-vide p { margin: .25rem auto 0; max-width: 24rem; font-size: .88rem; line-height: 1.45; color: var(--texte-2); }
+.etat-vide .actions-vide { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; margin-top: 1.5rem; }
+.etat-vide .actions-vide form { display: inline; margin: 0; }
+.etat-vide .bouton .icone { width: 1rem; height: 1rem; }
+code { font-size: .85em; background: var(--surface-2); padding: .05rem .3rem; border-radius: 4px; }
+
+.notes { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .6rem; }
+.note-glob { font-weight: 700; font-size: 1.05rem; font-variant-numeric: tabular-nums; color: var(--texte-2); }
+.note-glob small { font-size: .7em; font-weight: 500; color: var(--texte-3); margin-left: 1px; }
+.note-glob.haute, .note-glob.haute small { color: var(--lien); }
+.note-glob.moyenne { color: var(--texte-2); }
+.note-profil { font-size: .85rem; font-weight: 600; color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.alertes { margin-top: .6rem; background: var(--alerte-pale); color: var(--alerte); border-radius: var(--rayon-champ); padding: .5rem .7rem; font-size: .86rem; }
+.alertes ul { margin: .3rem 0 0; padding-left: 1.1rem; }
+.alertes li { margin: .2rem 0; color: var(--texte); }
+.alertes li.forte::marker { color: var(--alerte); }
+.alertes q { display: block; color: var(--texte-2); font-style: italic; }
+.salaire { font-size: .85rem; font-weight: 600; color: var(--marine); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.salaire small { font-weight: 500; color: var(--texte-3); margin-left: .15rem; }
+.bloc-salaire { margin-top: .6rem; padding: .5rem .7rem; border-radius: var(--rayon-champ); background: var(--surface-2); font-size: .9rem; }
+.bloc-salaire q { display: block; font-style: italic; color: var(--texte-2); margin-top: .2rem; }
+select { max-width: 100%; text-overflow: ellipsis; }
+.carte { min-width: 0; overflow-wrap: anywhere; }
+.boutons > select { flex: 1 1 200px; }
+
+.delais { display: flex; flex-wrap: wrap; gap: .35rem .6rem; align-items: center; margin-top: .45rem; font-size: .84rem; }
+.delai { font-weight: 600; color: var(--texte-3); }
+.delai.proche { color: var(--attention); }
+.delai.urgent { color: var(--alerte); }
+.delai.depasse { color: var(--texte-3); text-decoration: line-through; }
+.delai.sans { font-weight: 500; color: var(--texte-3); }
+.publiee { color: var(--texte-3); }
+.tri { font-size: .85rem; color: var(--texte-3); margin: -.35rem 0 .7rem; display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.tri a { color: var(--texte-2); padding: .1rem .5rem; border-radius: 999px; }
+.tri a.actif { background: var(--vert-pale); color: var(--vert-fonce); font-weight: 600; }
+.lien-dossier { display: flex; justify-content: space-between; align-items: center; gap: .75rem; color: var(--texte); border-color: var(--vert); }
+.lien-dossier:hover { text-decoration: none; background: var(--vert-pale); }
+.lien-dossier > span:first-child { display: flex; flex-direction: column; }
+
+.onglets-docs { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .6rem; }
+.onglets-docs a { padding: .35rem .75rem; border-radius: 999px; border: 1px solid var(--bord); color: var(--texte-2); background: var(--surface); font-size: .9rem; }
+.onglets-docs a.actif { border-color: var(--vert); background: var(--vert-pale); color: var(--vert-fonce); font-weight: 600; }
+.onglets-docs a:hover { text-decoration: none; border-color: var(--texte-3); }
+.onglets-docs .format { font-size: .7rem; font-weight: 700; color: var(--texte-3); margin-left: .25rem; letter-spacing: .04em; }
+.apercu { border: 1px solid var(--bord); border-radius: var(--rayon); overflow: hidden; background: #e9ecea; }
+.apercu iframe { display: block; width: 100%; height: min(85vh, 1150px); border: 0; }
+@media (max-width: 640px) { .apercu iframe { height: 75vh; } }
+/* Aperçu page par page (Nexus Pagination) : un PDF montre une page entière à la fois, sans défilement à lui ; deux
+   boutons et « Page n sur m » passent d'une page à l'autre. Un Word converti prend toute sa hauteur. */
+.apercu-pages img { display: block; width: 100%; height: auto; }
+.pagination-apercu { display: flex; align-items: center; justify-content: center; gap: .75rem; margin-top: .6rem; }
+.pagination-apercu [data-numero-page] { font-variant-numeric: tabular-nums; }
+
+.jauge { height: .55rem; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.jauge-barre { height: 100%; border-radius: 999px; background: var(--alerte); }
+.jauge-barre.moyen { background: var(--attention); }
+.jauge-barre.ok { background: var(--reussite); }
+.tags.mots label, .tags.mots span { font-size: .85rem; }
+.tags.mots small { color: var(--texte-3); font-size: .72rem; margin-left: .1rem; }
+.tags.mots .present { padding: .2rem .55rem; border-radius: 999px; background: var(--vert-pale); color: var(--vert-fonce); }
+
+.criteres-carte { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .45rem; }
+.crit { font-size: .75rem; font-weight: 600; padding: .08rem .45rem; border-radius: 999px; cursor: help; }
+.crit.ko { background: var(--alerte-pale); color: var(--alerte); }
+.crit.doute { background: var(--surface-2); color: var(--texte-2); }
+
+details.annuler { margin-top: .6rem; border-top: 1px dashed var(--bord); padding-top: .5rem; }
+details.annuler summary { cursor: pointer; color: var(--texte-3); font-size: .85rem; }
+
+/* Profil : l'assistant de configuration */
+form.profil { max-width: 760px; }
+form.profil h2 { margin-top: 0; }
+form.profil > .grille-champs:first-child { margin-top: 0; }
+.grille-champs { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .9rem 1rem; margin-top: 1rem; }
+.champ { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
+.champ.large { grid-column: 1 / -1; }
+.champ label { font-weight: 600; font-size: .9rem; display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.champ .requis { color: var(--alerte); }
+.champ input, .champ textarea { width: 100%; }
+.champ textarea { resize: vertical; line-height: 1.45; }
+.champ .aide { font-size: .82rem; color: var(--texte-3); }
+.cases { border: 0; padding: 0; margin: 0; min-width: 0; }
+.cases legend { font-weight: 600; font-size: .9rem; padding: 0; margin-bottom: .2rem; }
+.groupe-cases { display: flex; flex-direction: column; gap: .15rem; margin-top: .6rem; }
+.groupe-cases .groupe { font-size: .75rem; color: var(--texte-3); text-transform: uppercase; letter-spacing: .04em; }
+.champ .cases label { font-weight: 400; flex-wrap: nowrap; align-items: baseline; gap: .5rem; cursor: pointer; padding: .15rem 0; }
+.champ .cases input { width: auto; flex: none; accent-color: var(--vert); }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--vert); outline-offset: 1px; border-color: var(--vert); }
+.sous-titre { margin: 1.5rem 0 .25rem; }
+.verifs { list-style: none; padding: 0; margin: .5rem 0 0; font-size: .88rem; }
+.verifs li { display: flex; gap: .5rem; padding: .3rem 0; border-bottom: 1px solid var(--bord); }
+.verifs li:last-child { border-bottom: 0; }
+.verifs .marque-verif { flex: none; width: 1.1rem; font-weight: 700; text-align: center; }
+.verifs li.ok .marque-verif { color: var(--reussite); }
+.verifs li.ko .marque-verif { color: var(--alerte); }
+.verifs code { overflow-wrap: anywhere; }
+.boutons.pied { margin-top: 1.25rem; justify-content: flex-end; }
+/* Message après une action (Nexus FlashMessage) : flottant en bas à droite, visible où que soit la page ; le
+   succès se referme seul, le refus (.ko) reste jusqu'à sa croix (macro flash_message, base.html, champs.js). */
+.flash-message { position: fixed; z-index: 60; right: 1.5rem; bottom: 1.5rem; max-width: min(26rem, calc(100vw - 2rem)); display: flex;
+  align-items: center; gap: .6rem; padding: .6rem .6rem .6rem .9rem; border-radius: var(--rayon); background: var(--surface);
+  border: 1px solid var(--bord); color: var(--texte); font-size: .9rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
+  animation: flash-entree 180ms ease-out; }
+.flash-message > .icone { flex: none; width: 1.15rem; height: 1.15rem; color: var(--vert); }
+.flash-message.ko { border-color: var(--alerte); }
+.flash-message.ko > .icone { color: var(--alerte); }
+.flash-message > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fermer-flash { flex: none; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  border-color: transparent; background: transparent; color: var(--texte-3); }
+.fermer-flash:hover { border-color: transparent; background: var(--surface-2); color: var(--texte); }
+.fermer-flash:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.fermer-flash .icone { width: 1rem; height: 1rem; }
+@keyframes flash-entree { from { opacity: 0; transform: translateY(.5rem); } }
+@media (prefers-reduced-motion: reduce) { .flash-message { animation: none; } }
+@media (max-width: 640px) { .flash-message { left: 1rem; right: 1rem; bottom: 1rem; max-width: none; } }
+a.bouton { display: inline-block; text-decoration: none; }
+a.bouton.go { background: var(--vert); border-color: var(--vert); color: var(--sur-vert); }
+a.bouton.go:hover { background: var(--vert-survol); border-color: var(--vert-survol); }
+dl.recap { margin-top: .6rem; }
+nav.onglets-annonce { display: flex; gap: .25rem; margin-top: 1rem; border-bottom: 1px solid var(--bord); overflow-x: auto; scrollbar-width: none; }
+nav.onglets-annonce a { padding: .5rem .85rem; color: var(--texte-2); white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+nav.onglets-annonce a.actif { color: var(--vert-fonce); border-bottom-color: var(--vert); font-weight: 600; }
+nav.onglets-annonce a:hover { text-decoration: none; color: var(--texte); }
+.rendez-vous { border-color: var(--vert); }
+.rendez-vous h3 { margin: 0 0 .6rem; }
+.prepa h2 { display: block; font-size: 1.05rem; margin: 1.8em 0 .6em; padding-top: 1em; border-top: 1px solid var(--bord); }
+.prepa > h2:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.prepa > table { max-width: none; margin: 0 0 1em; display: block; overflow-x: auto; }
+.prepa blockquote { margin: 0 0 1em; padding: .6rem .9rem; border-left: 3px solid var(--vert); background: var(--surface-2); border-radius: 0 var(--rayon) var(--rayon) 0; }
+.prepa blockquote p:last-child { margin-bottom: 0; }
+.entretien-prochain.proche { border-color: var(--vert); box-shadow: inset 3px 0 0 var(--vert); }
+
+/* Bouton Claude pendant la session : bloqué, avec un indicateur qui tourne. */
+button:disabled { cursor: not-allowed; opacity: .6; }
+button.occupe { cursor: progress; opacity: .85; display: inline-flex; align-items: center; gap: .45em; }
+button.go:disabled:hover { background: var(--vert); }
+button.occupe::before {
+  content: ""; flex: none; width: .85em; height: .85em; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; animation: tourne .8s linear infinite;
+}
+@keyframes tourne { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { button.occupe::before { animation-duration: 2.4s; } }
+.echec-tache { display: inline-block; font-size: .82rem; font-weight: 600; color: var(--alerte); background: var(--alerte-pale); border-radius: 999px; padding: .25rem .6rem; }
+.puce.etat-tache { white-space: normal; max-width: 100%; }
+
+/* Courrier : la candidature se cherche, la liste montre d'abord les plus probables. */
+.courrier .choix-candidature { display: flex; flex-direction: column; gap: .3rem; flex: 1 1 260px; min-width: 0; }
+.courrier .choix-candidature select, .courrier .filtre { width: 100%; }
+
+/* Icônes et accueil (premier remplissage du profil, sans menu) */
+.icone { width: 1em; height: 1em; flex: none; }
+.titre-etape { display: flex; gap: .85rem; align-items: center; }
+.titre-etape h2 { margin: .1rem 0 .2rem; }
+.titre-etape p { margin: 0; }
+.pastille { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%;
+  background: var(--vert); color: var(--sur-vert); }
+.pastille .icone { width: 1.2rem; height: 1.2rem; }
+.boutons.pied form { display: inline; }
+button.go:disabled { opacity: .5; cursor: not-allowed; }
+
+
+/* Champ avec un début d'adresse fixe (https://, linkedin.com/in/) */
+.avec-prefixe { display: flex; align-items: stretch; border: 1px solid var(--contour-champ); border-radius: var(--rayon-champ); background: var(--surface); min-width: 0; }
+.avec-prefixe:focus-within { outline: 2px solid var(--vert); outline-offset: 1px; border-color: var(--vert); }
+.avec-prefixe .prefixe { display: flex; align-items: center; padding: 0 .1rem 0 .55rem; color: var(--texte-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; flex: none; user-select: none; }
+.champ .avec-prefixe input { border: 0; background: transparent; padding-left: .1rem; flex: 1; width: auto; }
+.champ .avec-prefixe input:focus-visible { outline: none; }
+.champ select { width: 100%; }
+
+/* Champs du profil au gabarit Nexus (TextField / SelectField) : même hauteur, même contour,
+   liste déroulante sans l'apparence native, chevron dessiné. */
+.champ input[type=text], .champ input[type=date], .champ input[type=password], .champ select { height: 42px; box-sizing: border-box; padding: 0 .85rem; }
+.champ input[type=date] { cursor: pointer; }
+.champ input[type=text]:hover, .champ input[type=date]:hover, .champ input[type=password]:hover, .champ select:hover, .champ .avec-prefixe:hover { border-color: var(--texte); }
+.champ select, .champ .liste-recherche input[type=text] {
+  -webkit-appearance: none; appearance: none; cursor: pointer; padding-right: 2.4rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2385939a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right .8rem center; background-size: 1rem;
+}
+.champ .avec-prefixe { height: 42px; box-sizing: border-box; }
+.champ .avec-prefixe input[type=text] { height: 100%; border: 0; padding: 0 .85rem 0 .1rem; background: transparent; }
+.champ .avec-prefixe input[type=text]:hover { border: 0; }
+.champ input::placeholder, .champ textarea::placeholder { color: var(--texte-3); opacity: .65; }
+
+/* PhoneField (Nexus) : indicatif + numéro dans un seul contour */
+.telephone { display: flex; align-items: stretch; height: 42px; box-sizing: border-box; border: 1px solid var(--contour-champ);
+  border-radius: var(--rayon-champ); background: var(--surface); min-width: 0; }
+.telephone:hover { border-color: var(--texte); }
+.telephone:focus-within { outline: 2px solid var(--vert); outline-offset: 1px; border-color: var(--vert); }
+.telephone .indicatif { position: relative; display: flex; align-items: center; gap: .35rem; flex: none;
+  padding: 0 .5rem 0 .85rem; border-right: 1px solid var(--bord); border-radius: var(--rayon-champ) 0 0 var(--rayon-champ); color: var(--texte); }
+.telephone.indicatif-focus .indicatif { box-shadow: inset 0 0 0 2px var(--vert); }
+.telephone .iso { font-size: .75rem; font-weight: 600; color: var(--texte-2); }
+.telephone .code { font-variant-numeric: tabular-nums; }
+.telephone .chevron { width: 1rem; height: 1rem; color: var(--texte-3); }
+.champ .telephone .indicatif select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+  border: 0; padding: 0; background: none; -webkit-appearance: none; appearance: none; }
+.champ .telephone input[type=tel] { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0 .85rem 0 .75rem;
+  font: inherit; color: var(--texte); font-variant-numeric: tabular-nums; }
+.champ .telephone input[type=tel]:focus-visible { outline: none; }
+
+/* DateField (Nexus) : saisie + bouton calendrier, panneau avec listes mois et année */
+.date-saisie { position: relative; }
+.champ .date-saisie input[type=text] { padding-right: 2.6rem; cursor: pointer; }
+.ouvrir-calendrier { position: absolute; right: .55rem; top: 50%; transform: translateY(-50%); display: grid; place-items: center;
+  width: 1.75rem; height: 1.75rem; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--texte-3); cursor: pointer; }
+.ouvrir-calendrier:hover { color: var(--texte); background: var(--surface-2); }
+.ouvrir-calendrier:focus-visible { outline: 2px solid var(--vert); }
+.ouvrir-calendrier .icone { width: 1.15rem; height: 1.15rem; }
+.date-champ.invalide input[type=text] { border-color: var(--alerte); }
+.erreur-champ { margin: .3rem 0 0; font-size: .82rem; color: var(--alerte); }
+.panneau-date { position: fixed; z-index: 50; width: 20rem; box-sizing: border-box; padding: .75rem; border-radius: var(--rayon-champ);
+  background: var(--surface); border: 1px solid var(--bord); box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
+  opacity: 0; transform: scale(.95); transform-origin: top left; transition: opacity .16s ease-out, transform .16s ease-out; }
+.panneau-date.ouvert { opacity: 1; transform: none; }
+.panneau-date .tete { display: flex; align-items: center; gap: .35rem; margin-bottom: .5rem; }
+.panneau-date .listes { display: flex; gap: .35rem; flex: 1; min-width: 0; }
+.panneau-date select { flex: 1; min-width: 0; height: 2rem; padding: 0 1.5rem 0 .5rem; font: inherit; font-size: .88rem; text-transform: capitalize;
+  -webkit-appearance: none; appearance: none; cursor: pointer;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2385939a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right .4rem center / .9rem; }
+.panneau-date .annee { flex: 0 0 5rem; }
+.panneau-date .fleche { display: grid; place-items: center; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: var(--texte-2); cursor: pointer; }
+.panneau-date .fleche:hover:not(:disabled) { background: var(--surface-2); }
+.panneau-date .fleche:disabled { opacity: .35; cursor: default; }
+.panneau-date .fleche svg { width: 1rem; height: 1rem; }
+.panneau-date .semaine { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.panneau-date .jours-semaine span { text-align: center; font-size: .72rem; color: var(--texte-3); padding: .25rem 0; text-transform: capitalize; }
+.panneau-date .jour { height: 2.1rem; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--texte);
+  font: inherit; font-size: .88rem; font-variant-numeric: tabular-nums; cursor: pointer; }
+.panneau-date .jour:hover:not(:disabled) { background: var(--surface-2); }
+.panneau-date .jour.hors-mois { color: var(--texte-3); }
+.panneau-date .jour.aujourdhui { box-shadow: inset 0 0 0 1px var(--texte-3); }
+.panneau-date .jour.choisi { background: var(--vert); color: var(--sur-vert); font-weight: 600; }
+.panneau-date .jour:disabled { opacity: .3; cursor: default; }
+.panneau-date .jour:focus-visible { outline: 2px solid var(--vert); outline-offset: 1px; }
+.panneau-date .annonce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (prefers-reduced-motion: reduce) { .panneau-date { transition: none; } }
+
+/* Accueil (spec Nexus « 03 Onboarding ») : coquille centrée, Stepper, une action par écran */
+.lecteur { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+body.accueil main { max-width: 36rem; padding-top: .5rem; }
+.carte-accueil { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); padding: 2rem 2rem 1.75rem; box-shadow: var(--ombre); }
+@media (max-width: 640px) { .carte-accueil { padding: 1.5rem 1.1rem; } }
+.carte-accueil h1 { font-size: 1.3rem; line-height: 1.25; margin: 0; }
+.carte-accueil .intro { color: var(--texte-2); margin: .35rem 0 0; font-size: .95rem; line-height: 1.5; }
+.aide-accueil { color: var(--texte-3); font-size: .85rem; margin: .75rem 0 0; }
+/* Écran de démarrage (demarrage.html) : la découverte de l'application, puis l'avancement de la machine virtuelle. */
+.carte-accueil > .apercu-accueil { margin-top: 1.5rem; }
+.apercu-accueil .ligne-apercu { align-items: flex-start; margin-top: .85rem; }
+.apercu-accueil .ligne-apercu .fort { font-size: .92rem; }
+.preparation-vm { margin-top: 1.75rem; }
+.preparation-vm .section-base { margin-top: 0; }
+.avancement-vm { margin-top: 1.25rem; }
+.avancement-vm .stepper { margin-bottom: 1.25rem; }
+.avancement-vm .progression i { transition: width .22s ease-out; }
+.ligne-avancement { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; margin: 0; font-size: .88rem; color: var(--texte-2); }
+.carte-accueil > .plus-tard { margin-top: 1.5rem; }
+.plus-tard p:last-child { margin: .5rem 0 0; }
+@media (prefers-reduced-motion: reduce) { .avancement-vm .progression i { transition: none; } }
+
+.stepper { margin-bottom: 2rem; }
+.stepper ol { list-style: none; display: flex; padding: 0; margin: 0; }
+.stepper li { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: .45rem; text-align: center; }
+.stepper li:not(:last-child)::after { content: ""; position: absolute; top: .75rem; left: calc(50% + .95rem); right: calc(-50% + .95rem);
+  height: 2px; background: var(--bord); }
+.stepper li.faite:not(:last-child)::after { background: var(--vert); }
+.stepper .marqueur { position: relative; z-index: 1; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%;
+  border: 2px solid var(--texte-3); background: var(--surface); color: var(--texte-3); font-size: .75rem; font-weight: 600; }
+.stepper .marqueur svg { width: .9rem; height: .9rem; }
+.stepper li.en_cours .marqueur { border-color: var(--vert); color: var(--vert); }
+.stepper li.faite .marqueur { border-color: var(--vert); background: var(--vert); color: var(--sur-vert); }
+.stepper .libelle { font-size: .85rem; font-weight: 500; color: var(--texte-3); }
+.stepper li.en_cours .libelle { color: var(--vert-fonce); }
+.stepper li.faite .libelle { color: var(--texte-2); }
+
+.actions-accueil { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: 1.75rem; flex-wrap: wrap; }
+.actions-accueil.centre { justify-content: center; }
+.actions-accueil form { display: inline; margin: 0; }
+button.go.grand, a.bouton.go.grand { display: inline-flex; align-items: center; gap: .45rem; font-size: 1rem; padding: .65rem 1.15rem; }
+button.go.grand .icone, a.bouton.go.grand .icone { width: 1.05rem; height: 1.05rem; }
+.lien-neutre { border: 0; background: none; padding: .3rem 0; color: var(--texte-2); font-weight: 500; font-size: .92rem; text-decoration: underline;
+  text-underline-offset: 3px; text-decoration-color: var(--bord); cursor: pointer; }
+.lien-neutre:hover { color: var(--texte); text-decoration-color: currentColor; border: 0; }
+.lien-neutre:focus-visible, .lien-danger:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; border-radius: 3px; }
+a.bouton:hover { text-decoration: none; border-color: var(--texte-3); }
+
+.etat-tache { display: flex; gap: .85rem; align-items: flex-start; margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--bord); border-radius: var(--rayon-champ); }
+.etat-tache p { margin: 0; font-size: .9rem; color: var(--texte-2); line-height: 1.45; }
+.etat-tache .fort, .fort { font-weight: 600; color: var(--texte); }
+.etat-tache > .icone { width: 1.3rem; height: 1.3rem; color: var(--texte-3); margin-top: .1rem; }
+[hidden] { display: none !important; }
+.etat-tache.ok { border-color: var(--reussite); background: var(--ok-pale); }
+.etat-tache.ok > .icone { color: var(--reussite); }
+.spinner { flex: none; width: 1.2rem; height: 1.2rem; margin-top: .1rem; border-radius: 50%; border: 2px solid var(--bord); border-top-color: var(--vert);
+  animation: tourne .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+
+.formulaire-accueil { display: flex; flex-direction: column; gap: 1.5rem; margin-top: 1.5rem; }
+.formulaire-accueil fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.formulaire-accueil legend { font-weight: 600; font-size: .9rem; padding: 0; }
+.formulaire-accueil .aide-accueil { margin: .15rem 0 .6rem; }
+.formulaire-accueil .champ .aide, .cantons .aide { font-size: .82rem; color: var(--texte-3); margin-top: .35rem; }
+.cartes-choix { display: flex; flex-direction: column; gap: .5rem; }
+.carte-choix { display: flex; gap: .7rem; align-items: flex-start; padding: .8rem .9rem; border: 1px solid var(--bord); border-radius: var(--rayon-champ); cursor: pointer; }
+.carte-choix:hover { border-color: var(--texte-3); }
+.carte-choix:has(input:checked) { border-color: var(--vert); background: var(--vert-pale); box-shadow: inset 0 0 0 1px var(--vert); }
+.carte-choix input { margin: .2rem 0 0; accent-color: var(--vert); flex: none; }
+.carte-choix:has(input:focus-visible) { outline: 2px solid var(--vert); outline-offset: 2px; }
+.titre-choix { display: block; font-weight: 600; font-size: .92rem; }
+.description-choix { display: block; color: var(--texte-2); font-size: .85rem; margin-top: .1rem; }
+.puces-cantons { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; }
+.puce-canton { position: relative; }
+.puce-canton input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.puce-canton span { display: inline-block; padding: .38rem .8rem; border: 1px solid var(--contour-champ); border-radius: 999px; font-size: .88rem; }
+.puce-canton:hover span { border-color: var(--texte); }
+.puce-canton input:checked + span { border-color: var(--vert); background: var(--vert); color: var(--sur-vert); font-weight: 600; }
+.puce-canton input:focus-visible + span { outline: 2px solid var(--vert); outline-offset: 2px; }
+
+/* Champ à pilules (Nexus Choix, pilules à cocher) : un champ à choix simple ou multiple en pilules, avec au
+   besoin un champ pour ajouter des valeurs à une liste libre (macro champ_puces). */
+.champ-puces { border: 0; padding: 0; margin: 0; min-width: 0; }
+.champ-puces legend { font-weight: 600; font-size: .9rem; padding: 0; }
+.champ-puces .puces-cantons { margin-top: .4rem; }
+.champ .champ-puces .puce-canton { font-weight: 400; display: inline-flex; }
+.champ .champ-puces .ajout-puces { margin-top: .5rem; }
+/* Lignes répétables (Nexus TextField, répété en lignes) : un élément par ligne de deux champs, une croix pour
+   retirer la ligne, « Ajouter » pour en ouvrir une autre (macro champ_lignes, champs.js). */
+.champ-lignes { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; }
+.champ-lignes legend { font-weight: 600; font-size: .9rem; padding: 0; }
+.lignes { display: flex; flex-direction: column; gap: .5rem; margin-top: .4rem; }
+.ligne-entete, .ligne-champs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 42px; gap: .5rem; align-items: center; }
+.ligne-entete { font-size: .82rem; color: var(--texte-2); }
+.une-colonne .ligne-champs { grid-template-columns: minmax(0, 1fr) 42px; }       /* liste simple : une valeur par champ */
+.trois-colonnes .ligne-entete, .trois-colonnes .ligne-champs {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr) 42px; }
+.trois-colonnes.date-fin .ligne-entete, .trois-colonnes.date-fin .ligne-champs {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 7.5rem 42px; }       /* certifications : date étroite */
+.retirer-ligne { width: 42px; height: 42px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  border-color: transparent; background: transparent; color: var(--texte-3); }
+.retirer-ligne:hover { border-color: transparent; background: var(--surface-2); color: var(--texte); }
+.retirer-ligne:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+/* Liste déroulante avec recherche (Nexus SelectField, avec une saisie qui filtre) : le <select> du serveur reste
+   le champ envoyé, caché derrière une saisie ; le panneau liste les options qui correspondent (champs.js). */
+.liste-recherche { position: relative; min-width: 0; }
+.champ .liste-recherche input[type=text] { width: 100%; cursor: text; text-overflow: ellipsis; }
+.panneau-liste { position: absolute; z-index: 50; top: calc(100% + .25rem); left: 0; right: 0; max-height: 15rem; overflow-y: auto;
+  box-sizing: border-box; margin: 0; padding: .25rem; list-style: none; border-radius: var(--rayon-champ); background: var(--surface);
+  border: 1px solid var(--bord); box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+.panneau-liste li { padding: .45rem .6rem; border-radius: 6px; font-size: .9rem; cursor: pointer; }
+.panneau-liste li.actif { background: var(--surface-2); }
+.panneau-liste li[aria-selected=true] { background: var(--vert-pale); color: var(--vert-fonce); }
+.panneau-liste li.vide { color: var(--texte-2); cursor: default; }
+.ajouter-ligne { align-self: flex-start; display: inline-flex; align-items: center; gap: .35rem; margin-top: .5rem; }
+@media (max-width: 640px) {
+  .ligne-entete { display: none; }
+  .ligne-champs, .trois-colonnes .ligne-champs, .trois-colonnes.date-fin .ligne-champs {
+    grid-template-columns: minmax(0, 1fr) 42px; padding-bottom: .5rem; border-bottom: 1px solid var(--bord); }
+  .ligne-champs > input, .ligne-champs > select, .ligne-champs > .liste-recherche { grid-column: 1; }
+  .ligne-champs .retirer-ligne { grid-column: 2; grid-row: 1; }
+}
+.champ-intro { grid-column: 1 / -1; margin: 0; font-size: .85rem; color: var(--texte-2); }
+.grille-champs .grille-champs { grid-column: 1 / -1; margin-top: 0; }      /* critères dans une étape du profil */
+.grille-champs > .section-base { grid-column: 1 / -1; margin: .75rem 0 -.35rem; }   /* titre d'un groupe de champs */
+.grille-champs > .section-base:first-child { margin-top: 0; }
+.autres-cantons { margin-top: .55rem; }
+.autres-cantons summary { cursor: pointer; color: var(--texte-2); font-size: .88rem; }
+.apercu-accueil { border: 1px dashed var(--bord); border-radius: var(--rayon-champ); padding: .9rem 1rem; background: var(--surface-2); }
+.apercu-accueil .surtitre { margin: 0; font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--texte-3); }
+.ligne-apercu { display: flex; gap: .75rem; align-items: center; margin-top: .5rem; }
+.ligne-apercu p { margin: 0; font-size: .88rem; color: var(--texte-2); overflow-wrap: anywhere; }
+.ligne-apercu .pastille { width: 2.4rem; height: 2.4rem; border-radius: 10px; background: var(--vert-pale); color: var(--vert-fonce); }
+.ligne-apercu .pastille .icone { width: 1.15rem; height: 1.15rem; }
+
+.succes-accueil { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.pastille.ronde { width: 3.5rem; height: 3.5rem; border-radius: 50%; margin-bottom: 1rem; }
+.pastille.ronde .icone { width: 1.75rem; height: 1.75rem; }
+.pastille.ronde.neutre { background: var(--surface-2); color: var(--texte-2); }
+.bilan-accueil { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: .75rem 1rem; margin: 1.5rem 0 0; padding: 1rem;
+  border-radius: var(--rayon-champ); background: var(--surface-2); text-align: left; }
+.bilan-accueil dt { font-size: .78rem; color: var(--texte-3); }
+.bilan-accueil dd { margin: .1rem 0 0; font-weight: 600; font-size: .92rem; }
+.bilan-accueil dd .muet { font-weight: 400; font-size: .82rem; }
+.liste-offres { list-style: none; width: 100%; margin: 1rem 0 0; padding: 0; text-align: left; }
+.liste-offres li { display: flex; flex-direction: column; padding: .6rem 0; border-bottom: 1px solid var(--bord); font-size: .9rem; }
+.liste-offres li:last-child { border-bottom: 0; }
+
+/* Checklist du premier tableau de bord (Nexus Checklist) */
+.premiers-pas { margin-bottom: 1.25rem; padding: 1.1rem 1.2rem; }
+.premiers-pas h2 { margin: 0; }
+.premiers-pas .tete p { margin: .2rem 0 0; }
+.progression { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin: .85rem 0 .4rem; }
+.progression i { display: block; height: 100%; background: var(--vert); border-radius: inherit; }
+.checklist { list-style: none; margin: 0; padding: 0; }
+.checklist li { display: flex; gap: .75rem; align-items: center; padding: .7rem 0; border-bottom: 1px solid var(--bord); }
+.checklist li:last-child { border-bottom: 0; padding-bottom: 0; }
+.checklist .coche { flex: none; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 50%; border: 2px solid var(--texte-3); }
+.checklist li.fait .coche { border-color: var(--vert); background: var(--vert); color: var(--sur-vert); }
+.checklist .coche svg { width: .75rem; height: .75rem; }
+.checklist .texte { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.checklist .libelle { font-weight: 600; font-size: .92rem; }
+.checklist li.fait .libelle { color: var(--texte-3); text-decoration: line-through; font-weight: 500; }
+.checklist .pourquoi { color: var(--texte-2); font-size: .84rem; }
+.checklist li.fait .pourquoi { color: var(--texte-3); }
+.checklist .duree { color: var(--texte-3); font-size: .8rem; white-space: nowrap; }
+.bouton.petit, button.petit { font-size: .82rem; padding: .32rem .7rem; }
+.premiers-pas .lien-neutre.petit { font-size: .82rem; }
+
+/* Connexion à l'IA : un bouton par fournisseur */
+.fournisseurs { display: flex; flex-direction: column; gap: .6rem; margin-top: 1.5rem; }
+button.fournisseur { display: flex; align-items: center; gap: .85rem; width: 100%; text-align: left; padding: .85rem 1rem;
+  border: 1px solid var(--bord); border-radius: var(--rayon-champ); background: var(--surface); font-weight: 400; }
+button.fournisseur:hover { border-color: var(--vert); background: var(--vert-pale); }
+button.fournisseur:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+button.fournisseur .pastille { width: 2.4rem; height: 2.4rem; }
+button.fournisseur .pastille .icone { width: 1.2rem; height: 1.2rem; }
+.texte-fournisseur { flex: 1; display: flex; flex-direction: column; }
+.texte-fournisseur .fort { font-size: .95rem; }
+.texte-fournisseur .detail { color: var(--texte-2); font-size: .84rem; }
+button.fournisseur > .icone { width: 1.1rem; height: 1.1rem; color: var(--texte-3); }
+
+/* Modale (Nexus Modal) : connexion à l'IA */
+dialog.modale { width: min(28rem, calc(100vw - 2rem)); box-sizing: border-box; padding: 1.5rem; border: 1px solid var(--bord);
+  border-radius: var(--rayon); background: var(--surface); color: var(--texte); box-shadow: 0 20px 50px rgba(0, 0, 0, .35); }
+dialog.modale::backdrop { background: rgba(10, 14, 16, .55); }
+dialog.modale[open] { animation: modale-entree .16s ease-out; }
+@keyframes modale-entree { from { opacity: 0; transform: scale(.97); } }
+@media (prefers-reduced-motion: reduce) { dialog.modale[open] { animation: none; } }
+.modale-tete h2 { margin: 0 0 .25rem; font-size: 1.15rem; }
+dialog.modale .etat-tache { margin-top: 1rem; }
+.etat-tache.erreur { border-color: var(--alerte); background: var(--alerte-pale); }
+.etapes-modale { margin: 1rem 0 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 1.1rem; }
+.etapes-modale li::marker { color: var(--texte-3); font-weight: 600; }
+.etapes-modale p { margin: 0 0 .55rem; font-size: .92rem; color: var(--texte-2); line-height: 1.45; }
+.etapes-modale label { display: block; font-size: .92rem; color: var(--texte-2); margin-bottom: .45rem; }
+.ligne-code { display: flex; gap: .5rem; }
+.ligne-code input { flex: 1; min-width: 0; height: 42px; box-sizing: border-box; padding: 0 .85rem; font-family: ui-monospace, Menlo, monospace; }
+.ligne-code button { height: 42px; }
+.actions-modale { display: flex; justify-content: flex-end; align-items: center; gap: 1rem; margin-top: 1rem; }
+.pied-modale { display: flex; justify-content: flex-end; margin-top: .75rem; }
+dialog.modale .aide-accueil { margin-top: 1rem; }
+/* Modale d'ajout (Nexus Modal) : un formulaire « Ajouter… » dans une modale plus large (macro modale_ajout). */
+dialog.modale.large { width: min(46rem, calc(100vw - 2rem)); }
+dialog.modale.large .grille-champs { margin-top: .75rem; }
+dialog.modale.large .edition { margin-top: .75rem; }
+.bouton-ajout { display: inline-flex; align-items: center; gap: .35rem; align-self: flex-start; }
+
+/* Une tâche de « Bien démarrer » : un seul écran centré */
+.tache { max-width: 46rem; margin: 0 auto; }
+.retour { display: inline-flex; align-items: center; gap: .3rem; color: var(--texte-2); font-size: .9rem; margin-bottom: .9rem; }
+.retour .icone { width: 1rem; height: 1rem; }
+.tache-carte .titre-etape { align-items: flex-start; }
+.tache-carte .titre-etape .surtitre { margin: 0 0 .2rem; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--texte-3); }
+.tache-carte .grille-champs { margin-top: 1.5rem; }
+.plus-tard { border: 1px dashed var(--bord); border-radius: var(--rayon-champ); padding: .85rem 1rem; font-size: .88rem; color: var(--texte-2); }
+.plus-tard p { margin: 0 0 .35rem; }
+.plus-tard ul { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: .25rem; }
+
+/* Fonctions verrouillées et interrupteur (page « Fonctions ») */
+.verrou { margin: .45rem 0 0; font-size: .82rem; color: var(--texte-3); }
+.boutons-tete { display: flex; gap: .9rem; align-items: center; }
+.boutons-tete form { margin: 0; }
+button.interrupteur { position: relative; width: 2.75rem; height: 1.5rem; padding: 0; border-radius: 999px; border: 0; background: var(--bord); }
+button.interrupteur .curseur { position: absolute; top: .2rem; left: .2rem; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .16s ease-out; }
+button.interrupteur.actif { background: var(--vert); }
+button.interrupteur.actif .curseur { transform: translateX(1.25rem); }
+button.interrupteur:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.checklist .libelle.sans-barre { text-decoration: none !important; color: var(--texte) !important; font-weight: 600 !important; }
+
+/* Page Confidentialité : ce que l'IA reçoit */
+.confidentialite .carte .tete .icone { width: 1.1rem; height: 1.1rem; color: var(--texte-3); flex: none; }
+.confidentialite .demo { margin: .6rem 0 .75rem; padding: .6rem .75rem; background: var(--surface-2); border-radius: var(--rayon-champ);
+  font-size: .92rem; line-height: 1.5; overflow-wrap: anywhere; }
+.confidentialite .demo.balises { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; color: var(--vert-fonce); }
+.liste-confidentialite { margin: .5rem 0 0; padding-left: 1.1rem; color: var(--texte-2); font-size: .92rem; line-height: 1.5; }
+.liste-confidentialite li + li { margin-top: .3rem; }
+.liste-confidentialite b { color: var(--texte); }
+.extrait-masque { margin: .75rem 0; padding: .75rem; background: var(--surface-2); border-radius: var(--rayon-champ); font-size: .8rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow: auto; }
+.lien-confidentialite { display: inline-flex; align-items: center; gap: .35rem; }
+.lien-confidentialite .icone { width: .95rem; height: .95rem; }
+
+/* Menu latéral (Nexus ResponsiveNavLink) : à gauche sur toute la hauteur, la marque et les notifications en
+   tête, puis les espaces de travail ; le lien « Réglages » en bas ; le lien ouvert porte la bordure verte.
+   Sous 760 px, une barre en haut, en ligne. */
+body:has(> .menu-lateral) { display: grid; grid-template-columns: 15rem minmax(0, 1fr); align-items: start; }
+body:has(> .menu-lateral) > main { width: 100%; max-width: 1200px; padding: 1.75rem 2.5rem 4rem; }
+.menu-lateral { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column;
+  gap: 1rem; padding: 1rem .75rem 1.5rem 0; background: var(--surface); border-right: 1px solid var(--bord); }
+.tete-menu { display: flex; flex-direction: column; gap: .5rem; }
+.tete-menu .marque { padding: .2rem .75rem .2rem 1.05rem; }
+/* Fenêtre de l'application Mac, sans barre de titre : la page monte jusqu'en haut, sous les boutons de la fenêtre.
+   Une bande vide de la hauteur de la barre (`BandeDeTitre` dans App.swift) reste au fond de la page et sert à
+   déplacer la fenêtre ; le menu latéral y monte avec sa propre couleur, le contenu défile dessous. */
+body.fenetre-mac { --barre-fenetre: 28px; padding-top: var(--barre-fenetre); }
+body.fenetre-mac::before { content: ""; position: fixed; z-index: 6; inset: 0 0 auto 0; height: var(--barre-fenetre);
+  background: var(--fond); }
+body.fenetre-mac > .menu-lateral { z-index: 7; margin-top: calc(-1 * var(--barre-fenetre));
+  padding-top: calc(1rem + var(--barre-fenetre)); }
+body.fenetre-mac.entretien-fixe::before { background: var(--surface); }     /* l'entretien : la couleur de son entête */
+body.fenetre-mac .tete-salle { top: var(--barre-fenetre); }
+body.fenetre-mac .salle-entretien { min-height: calc(100dvh - var(--barre-fenetre)); }
+body.fenetre-mac dialog.volet { padding-top: var(--barre-fenetre); }
+.menu-lateral ul { list-style: none; margin: 0; padding: 0; }
+.menu-principal { flex: 1 1 auto; display: flex; flex-direction: column; }
+.menu-lateral ul.pied-menu { margin-top: auto; padding-top: .6rem; border-top: 1px solid var(--bord); }
+.actions-menu { display: contents; }
+.menu-lateral a.lien-reglages-etroit { display: none; }
+.menu-lateral a, .bouton-notifications {
+  display: flex; align-items: center; gap: .6rem; padding: .45rem .75rem .45rem .65rem; margin: 1px 0;
+  border-left: 3px solid transparent; border-radius: 0 8px 8px 0;
+  color: var(--texte-2); font-weight: 500; font-size: .92rem; line-height: 1.3;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.menu-lateral a .icone, .bouton-notifications .icone { width: 1.05rem; height: 1.05rem; flex: none; }
+.menu-lateral a:hover, .bouton-notifications:hover { text-decoration: none; background: var(--surface-2); color: var(--texte);
+  border-left-color: var(--texte-3); }
+.menu-lateral a.actif { background: var(--surface-2); color: var(--texte); border-left-color: var(--lien); font-weight: 600; }
+.menu-lateral a:focus-visible, .bouton-notifications:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .menu-lateral a, .bouton-notifications { transition: none; } }
+.menu-lateral .tete-menu a.marque { display: inline-flex; align-self: flex-start; gap: .26em; border-left: 0; color: var(--marque-texte);
+  font-size: 1.3rem; font-weight: 700; }
+.menu-lateral .tete-menu a.marque:hover { background: none; }
+/* Un point « à compléter » à droite d'un lien (profil incomplet) : dans le menu, collé au bord droit. */
+.a-remplir { display: inline-block; width: .45rem; height: .45rem; border-radius: 50%; background: var(--attention); flex: none;
+  vertical-align: middle; margin-left: .35rem; }
+.menu-lateral .a-remplir { margin-left: auto; }
+/* Le bouton des notifications : une ligne du menu ; le compte des nouvelles à droite, coloré comme la plus grave. */
+.bouton-notifications { width: 100%; background: none; border-top: 0; border-right: 0; border-bottom: 0; text-align: left;
+  cursor: pointer; }
+.compte-notifs { margin-left: auto; min-width: 1.35rem; height: 1.35rem; padding: 0 .4rem; border-radius: 999px; display: inline-flex;
+  align-items: center; justify-content: center; font-size: .75rem; font-weight: 700; font-variant-numeric: tabular-nums;
+  background: var(--vert); color: var(--sur-vert); }
+.compte-notifs.attention { background: var(--attention-pale); color: var(--attention); }
+.compte-notifs.alerte { background: var(--alerte); color: var(--sur-alerte); }
+.reglages-contenu { min-width: 0; max-width: 52rem; margin-inline: auto; }     /* centrée dans la colonne à droite du menu */
+.reglages-contenu .tache { max-width: none; margin: 0; }
+.reglages-contenu form.profil { max-width: none; }     /* une étape de Ma recherche : la largeur de la liste */
+.reglages-contenu .cartes.deux { grid-template-columns: minmax(0, 1fr); }     /* une seule colonne */
+@media (min-width: 960px) {     /* sauf la preuve de Confidentialité : le Mac et l'IA côte à côte */
+  .reglages-contenu .confidentialite .cartes.deux { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  body:has(> .menu-lateral) { display: block; }
+  body:has(> .menu-lateral) > main { padding: 1.25rem 16px 4rem; }
+  .menu-lateral { position: sticky; z-index: 5; height: auto; overflow: visible; flex-direction: column; gap: .35rem;
+    padding: .5rem 16px 0; border-right: 0; border-bottom: 1px solid var(--bord); }
+  body.fenetre-mac > .menu-lateral { padding-top: calc(.5rem + var(--barre-fenetre)); }
+  .tete-menu { flex-direction: row; align-items: center; justify-content: space-between; }
+  .tete-menu .marque { padding-left: 0; }
+  .bouton-notifications { width: auto; border-left: 0; border-radius: 8px; }
+  .bouton-notifications .libelle { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .actions-menu { display: flex; align-items: center; gap: .25rem; }
+  .menu-lateral a.lien-reglages-etroit { display: flex; border-bottom: 0; border-radius: 8px; padding: .45rem .65rem; }
+  .menu-lateral a.lien-reglages-etroit.actif { background: var(--surface-2); }
+  .menu-lateral ul.pied-menu { display: none; }
+  .menu-lateral nav { flex-direction: row; overflow-x: auto; gap: .25rem; scrollbar-width: none; }
+  .menu-lateral ul { display: flex; gap: .25rem; }
+  .menu-lateral a { white-space: nowrap; border-left: 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; }
+  .menu-lateral a.actif, .menu-lateral a:hover { border-left-color: transparent; }
+  .menu-lateral a.actif { border-bottom-color: var(--lien); }
+}
+p.fil { margin: 0 0 .5rem; }
+
+/* Lignes de réglage : titre et explication à gauche, état ou action à droite, un trait entre deux. */
+ul.reglages-liste { list-style: none; margin: 1rem 0 0; padding: 0; background: var(--surface);
+  border: 1px solid var(--bord); border-radius: var(--rayon); box-shadow: var(--ombre); overflow: hidden; }
+ul.reglages-liste > li + li { border-top: 1px solid var(--bord); }
+.reglage-ligne { display: flex; align-items: center; gap: 1rem; padding: .85rem 1.1rem; color: var(--texte); }
+.reglage-ligne .texte { display: flex; flex-direction: column; gap: .15rem; flex: 1 1 auto; min-width: 0; }
+.reglage-ligne .titre, .carte .tete .titre { font-weight: 600; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }   /* nom, puis son statut collé (Sources, fournisseur d'IA) */
+.reglage-ligne .description { font-size: .85rem; color: var(--texte-3); }
+.reglage-ligne > .bouton { flex: none; }
+.reglage-ligne > form { flex: none; margin: 0; }          /* un interrupteur à droite */
+/* Ligne qui ouvre une page (page Réglages) ou une modale : toute la ligne est l'action, icône à gauche,
+   chevron à droite. */
+a.reglage-ligne, button.reglage-ligne { transition: background-color 150ms ease; }
+button.reglage-ligne { width: 100%; border: 0; border-radius: 0; background: none; padding: .85rem 1.1rem;
+  font: inherit; font-weight: 400; line-height: inherit; text-align: left; }
+a.reglage-ligne:hover, button.reglage-ligne:hover { text-decoration: none; background: var(--surface-2); }
+a.reglage-ligne:focus-visible, button.reglage-ligne:focus-visible { outline: 2px solid var(--vert); outline-offset: -2px; }
+a.reglage-ligne > .icone, button.reglage-ligne > .icone { width: 1.15rem; height: 1.15rem; flex: none; color: var(--texte-2); }
+a.reglage-ligne > .icone:last-child, button.reglage-ligne > .icone:last-child { color: var(--texte-3); }
+@media (prefers-reduced-motion: reduce) { a.reglage-ligne, button.reglage-ligne { transition: none; } }
+.groupe-reglages .section-base { margin-top: 1.75rem; }
+.groupe-reglages .reglages-liste { margin-top: 0; }
+/* Postes proposés par l'IA (Nexus : lignes de réglage) : un bouton à icône par poste, à droite. */
+.reglage-ligne > button { flex: none; }
+.reglage-ligne > button, button.proposer-postes { display: inline-flex; align-items: center; gap: .35rem; }
+dialog.modale .depot { margin-top: 1rem; }
+@media (max-width: 560px) {
+  .reglage-ligne { flex-wrap: wrap; }
+  a.reglage-ligne, button.reglage-ligne { flex-wrap: nowrap; }   /* une ligne-lien reste sur une ligne : icône, texte, chevron */
+}
+
+/* Ton parcours et ce qui compte : entretiens guidés par l'IA (parcours.html, criteres_entretien.html) */
+.cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.parcours-page { max-width: 1120px; }
+.tete-parcours { align-items: flex-start; margin-bottom: 1.25rem; }
+.tete-parcours .surtitre { margin: 0 0 .2rem; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--texte-3); }
+.tete-parcours .intro { color: var(--texte-2); margin: .35rem 0 0; max-width: 68ch; line-height: 1.5; }
+.import-cv { max-width: 46rem; }
+.import-cv h2, .proposition h2 { margin: 0 0 .35rem; }
+.formulaire-import { display: flex; flex-direction: column; gap: 1rem; margin-top: 1.25rem; }
+.depot { display: flex; gap: .85rem; align-items: center; padding: 1.1rem 1.2rem; border: 2px dashed var(--bord); border-radius: var(--rayon-champ); cursor: pointer; }
+.depot:hover, .depot:focus-within { border-color: var(--vert); background: var(--vert-pale); }
+.depot input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.depot > .icone { width: 1.6rem; height: 1.6rem; color: var(--vert); flex: none; }
+.depot > span { display: flex; flex-direction: column; }
+.coller summary, .ajout-base summary { cursor: pointer; color: var(--texte-2); font-size: .92rem; }
+.coller textarea { width: 100%; margin-top: .6rem; }
+
+/* Ton parcours : l'entretien seul, au centre ; la base dans un volet à gauche pendant l'entretien, sur la page ensuite. */
+.parcours-page.centree { max-width: 48rem; margin: 0 auto; }
+.parcours-colonne { max-width: 48rem; }
+/* La base sur la page, une fois l'entretien terminé : seule, sous le titre. */
+.base-page .tete-entretien { align-items: baseline; }
+.base-page .noeud { scroll-margin: 5rem 0; }
+.tete-entretien { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.tete-entretien h2 { margin: 0 0 .35rem; }
+.bouton-volet { flex: none; display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .85rem; border-radius: 999px;
+  font-weight: 500; color: var(--texte-2); }
+.bouton-volet:hover { border-color: var(--texte-3); color: var(--texte); }
+.bouton-volet:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.bouton-volet .icone { width: 1rem; height: 1rem; }
+.compte-volet { font-size: .78rem; font-weight: 500; color: var(--texte-3); font-variant-numeric: tabular-nums; }
+/* Mode concentré (Ton parcours) : pas de barre de menu. Pendant l'entretien, toute la fenêtre : deux bandeaux
+   collés en haut (la page, puis le poste), le fil sur toute la largeur, la saisie collée en bas. Un seul
+   défilement, celui de la page : sa barre est au bord droit de la fenêtre. */
+body.entretien-fixe main { max-width: none; padding: 0; }
+body.entretien-fixe main > .bandeau { max-width: 48rem; margin: 1rem auto; }
+.salle-entretien { min-height: 100dvh; display: flex; flex-direction: column; }
+.dedans-salle { max-width: 48rem; margin: 0 auto; padding: 0 16px; }
+.tete-salle { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--bord); }
+.bande-page { display: flex; align-items: center; gap: 1rem; padding: .55rem 16px; border-bottom: 1px solid var(--bord); }
+.bande-page h1 { margin: 0; font-size: 1.05rem; }
+.retour-salle { display: inline-flex; align-items: center; gap: .3rem; padding: .3rem .6rem .3rem .4rem; border-radius: 999px;
+  color: var(--texte-2); font-size: .9rem; }
+.retour-salle:hover { text-decoration: none; background: var(--surface-2); color: var(--texte); }
+.retour-salle:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.retour-salle .icone { width: 1rem; height: 1rem; }
+.etape-salle { margin: 0 0 0 auto; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--texte-3); white-space: nowrap; }
+.bande-entretien { padding: .75rem 0 .1rem; }
+.bande-entretien .surtitre { margin: 0 0 .2rem; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--texte-3); }
+.bande-entretien h2 { margin: 0; }
+.bande-entretien .progression { margin: .6rem 0 .5rem; }
+.corps-salle { flex: 1 0 auto; padding: .5rem 0 1rem; }
+.corps-salle .fil { max-height: none; overflow: visible; margin: .75rem 0 0; padding: 0; }
+.pied-salle { position: sticky; bottom: 0; z-index: 4; padding: .75rem 0 .9rem; background: var(--fond);
+  border-top: 1px solid var(--bord); }
+.pied-salle .flash, .pied-salle .bandeau { margin: 0 0 .6rem; }
+.pied-salle .avert-ia { margin: .4rem 0 0; }
+/* Une seule ligne au départ ; la zone grandit avec le texte (compositeur.js), sans manger le fil. */
+.pied-salle .compositeur textarea { min-height: 0; max-height: min(12rem, 30dvh); }
+.fil .attente-fil { align-self: stretch; }
+.fil .attente-fil .statut-ia { margin: 0; }
+/* Envoi échoué : la réponse reste dans le fil, estompée, et l'erreur suit, avec de quoi réessayer. */
+.fil .moi.envoi-echoue { opacity: .65; }
+.fil .erreur-fil { align-self: stretch; padding: .65rem .85rem; border: 1px solid var(--alerte); border-radius: var(--rayon-champ);
+  background: var(--alerte-pale); }
+.fil .erreur-fil p { color: var(--alerte); }
+.actions-erreur { display: flex; align-items: center; gap: 1rem; margin-top: .55rem; }
+.pied-salle .actions-entretien { margin-top: .35rem; }
+.pied-salle form > .flash { margin: .6rem 0 0; }
+@media (max-width: 640px) {
+  .bande-page { gap: .5rem; }
+  .retour-salle span, .etape-salle { display: none; }
+  .bande-entretien h2 { font-size: .98rem; }
+  .bande-entretien .tete-entretien { gap: .6rem; }
+  .bande-entretien .compte-volet { display: none; }
+}
+
+/* Volet latéral (Nexus SlideOver) : pleine hauteur, entête fixe, corps qui défile, fond assombri. */
+dialog.volet { position: fixed; inset: 0 auto 0 0; width: min(34rem, calc(100vw - 2.5rem)); max-width: none; height: 100dvh;
+  max-height: none; margin: 0; padding: 0; border: 0; border-right: 1px solid var(--bord); background: var(--surface);
+  color: var(--texte); box-shadow: 0 20px 50px rgba(0, 0, 0, .3); display: none; flex-direction: column; }
+dialog.volet[open] { display: flex; animation: volet-entree .22s cubic-bezier(.2, .8, .2, 1); }
+dialog.volet.ferme { animation: volet-sortie .18s cubic-bezier(.4, 0, 1, 1) forwards; }
+dialog.volet::backdrop { background: rgba(10, 14, 16, .45); backdrop-filter: blur(1px); }
+@keyframes volet-entree { from { transform: translateX(-100%); } }
+@keyframes volet-sortie { to { transform: translateX(-100%); } }
+/* À droite (notifications) : même volet, qui entre par le bord droit. */
+dialog.volet.droite { inset: 0 0 0 auto; border-right: 0; border-left: 1px solid var(--bord); }
+dialog.volet.droite[open] { animation-name: volet-entree-droite; }
+dialog.volet.droite.ferme { animation-name: volet-sortie-droite; }
+@keyframes volet-entree-droite { from { transform: translateX(100%); } }
+@keyframes volet-sortie-droite { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  dialog.volet[open], dialog.volet.ferme, dialog.volet.droite[open], dialog.volet.droite.ferme { animation: none; }
+}
+.tete-volet { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--bord); }
+.tete-volet h2 { margin: 0 0 .25rem; font-size: 1.1rem; }
+.tete-volet p { margin: 0; }
+.fermer-volet { flex: none; display: inline-flex; padding: .35rem; margin: -.35rem -.35rem 0 0; border: 0; border-radius: 6px;
+  background: none; color: var(--texte-3); }
+.fermer-volet:hover { background: var(--surface-2); color: var(--texte); }
+.fermer-volet:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.fermer-volet .icone { width: 1.25rem; height: 1.25rem; }
+.corps-volet { flex: 1; overflow-y: auto; padding: .5rem 1.5rem 1.5rem; }
+.entretien .etat-tache { margin-top: 1rem; }
+
+/* Ce qui compte pour toi (criteres_entretien.html) : la même salle de discussion ; la proposition entière se
+   relit dans le volet, enregistrer en bas. */
+.ouverture-salle { margin: .9rem 0 0; color: var(--texte-2); font-size: .88rem; line-height: 1.5; }
+.corps-salle .bandeau { margin: .75rem 0 0; }
+.formulaire-volet { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; margin: 0; }
+.formulaire-volet .corps-volet { display: flex; flex-direction: column; gap: .75rem; }
+.formulaire-volet .section-base { margin: 1rem 0 0; }
+.pied-volet { display: flex; align-items: center; justify-content: flex-end; gap: 1rem; padding: .85rem 1.5rem;
+  border-top: 1px solid var(--bord); background: var(--surface); }
+/* Questionnaire (criteres_entretien.html) : la question dans le fil, les réponses à cliquer ou à écrire en bas ;
+   chaque réponse donnée se modifie d'un lien sous sa bulle. */
+.fil .aide-question { font-size: .78rem; color: var(--texte-3); line-height: 1.45; }
+.reponse-guidee { display: flex; flex-direction: column; gap: .7rem; }
+.fil .reponses-rapides { align-self: stretch; padding-left: 1rem; border-left: 2px solid var(--bord); }
+.fil .reponses-rapides .flash { margin: 0 0 .6rem; }
+.fil .reponses-rapides .champ label { font-size: .82rem; }
+.fil .reponses-rapides .actions-reponse { justify-content: flex-end; }
+/* Fin du questionnaire : écran de succès (pastille, titre), puis le résumé par sections ; chaque ligne a son
+   « Modifier », qui rouvre la question d'où elle vient. */
+.succes-criteres { padding: 2rem 0 3rem; }
+.succes-criteres .succes-accueil h2 { margin: 0; font-size: 1.45rem; }
+.succes-criteres .succes-accueil .intro { margin: .5rem 0 0; max-width: 34rem; color: var(--texte-2); line-height: 1.5; }
+/* Le résumé est une .carte ; ses titres de section, des .section-base (avec l'étiquette IA à côté). */
+.resume-criteres { display: flex; flex-direction: column; gap: 1.25rem; margin-top: 1.75rem; }
+.resume-criteres .section-base { display: flex; align-items: center; gap: .5rem; margin: 0 0 .45rem; }
+.resume-criteres section > .petit { margin: .35rem 0 0; }
+.lignes-resume { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.lignes-resume li { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .45rem 0;
+  border-bottom: 1px solid var(--bord); font-size: .92rem; line-height: 1.5; }
+.lignes-resume li:last-child { border-bottom: 0; }
+.lignes-resume .lien-neutre { flex: none; }
+.actions-succes { display: flex; align-items: center; justify-content: flex-end; gap: 1.25rem; margin-top: 1.25rem; }
+.succes-criteres .flash { margin: 1rem 0 0; }
+/* Réglages, étape Critères : toutes les questions du questionnaire, l'une sous l'autre. */
+.choix-reponse { border: 0; margin: 0; padding: 0; min-width: 0; }
+.choix-reponse .puces-cantons { margin-top: 0; }
+.choix-reponse .adaptee { margin: .45rem 0 0; }
+.champs-reponse { display: flex; flex-wrap: wrap; gap: .6rem; }
+.champs-reponse .champ { flex: 1 1 12rem; margin: 0; }
+.champs-reponse .champ.large { flex-basis: 100%; }
+.champs-reponse textarea { width: 100%; }
+.reponse-guidee .statut-ia { margin: 0; }
+.actions-reponse { display: flex; align-items: center; justify-content: flex-end; gap: 1rem; }
+.actions-reponse .icone { width: 1rem; height: 1rem; }
+
+/* Fil de l'entretien (Nexus, règles AI) : la question de l'IA est du texte étiqueté « Question de l'IA »
+   (pilule à contour, glyphe monochrome, jamais de violet ni d'étincelle) ; la réponse est une bulle neutre. */
+.fil { list-style: none; margin: 1rem 0; padding: 0 .25rem 0 0; display: flex; flex-direction: column; gap: .9rem;
+  max-height: 26rem; overflow-y: auto; scrollbar-width: thin; }
+.fil .message p { margin: 0; font-size: .92rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fil .ia { align-self: stretch; display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; }
+.fil .ia p { color: var(--texte); }
+.fil .ia.courante p { font-weight: 600; }
+.fil .moi { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: .2rem;
+  max-width: 85%; padding: .6rem .85rem; border-radius: var(--rayon-champ); border-bottom-right-radius: 6px;
+  background: var(--surface-2); }
+.fil .moi p { color: var(--texte); }
+.badge-ia { display: inline-flex; align-items: center; gap: .25rem; padding: .05rem .5rem; border: 1px solid var(--vert);
+  border-radius: 999px; color: var(--vert-fonce); font-size: .72rem; font-weight: 600; line-height: 1.5;
+  text-transform: none; letter-spacing: 0; }        /* même dans un titre en capitales */
+.badge-ia .icone { width: .85rem; height: .85rem; }
+
+.badge-fixe { display: inline-flex; align-items: center; padding: .05rem .5rem; border: 1px solid var(--bord); border-radius: 999px;
+  color: var(--texte-3); font-size: .72rem; font-weight: 600; line-height: 1.5; }
+
+/* Sur quoi s'appuie une question (Nexus ExplainDisclosure) : une ligne discrète, repliée ; les passages en citation. */
+.appuis { margin-top: .1rem; font-size: .78rem; color: var(--texte-3); }
+.appuis summary { display: inline-flex; align-items: center; gap: .3rem; padding: .15rem .1rem; border-radius: 6px; cursor: pointer;
+  list-style: none; min-height: 24px; }
+.appuis summary::-webkit-details-marker { display: none; }
+.appuis summary:hover { color: var(--texte-2); }
+.appuis summary:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.appuis summary .icone { width: .85rem; height: .85rem; }
+.appuis .chevron { transition: transform .2s ease; }
+.appuis[open] .chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .appuis .chevron { transition: none; } }
+.corps-appuis { margin: .3rem 0 .15rem; padding: .5rem .7rem; border-left: 2px solid var(--bord); }
+.fil .ia .corps-appuis p { font-size: .78rem; font-weight: 400; color: var(--texte-2); line-height: 1.45; }
+.corps-appuis .pourquoi { margin-bottom: .4rem; }
+.corps-appuis dl { margin: 0; display: flex; flex-direction: column; gap: .4rem; }
+.corps-appuis dt { font-weight: 600; color: var(--texte-2); }
+.corps-appuis dd { margin: .05rem 0 0; color: var(--texte-2); font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lien-source { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--vert-fonce); text-decoration: underline;
+  text-underline-offset: 2px; cursor: pointer; text-align: left; }
+.lien-source:hover { color: var(--vert); }
+.lien-source:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; border-radius: 3px; }
+.noeud.signale > details > summary { animation: signale 2.4s ease-out; }
+@keyframes signale { 0%, 40% { background: var(--vert-pale); box-shadow: inset 3px 0 0 var(--vert); } }
+@media (prefers-reduced-motion: reduce) { .noeud.signale > details > summary { animation: none; background: var(--vert-pale); } }
+
+/* Compositeur (Nexus AIComposer) : saisie et pied dans un seul contour, qui prend la couleur du focus. */
+.compositeur { border: 1px solid var(--contour-champ); border-radius: var(--rayon); background: var(--surface); padding: .75rem;
+  box-shadow: var(--ombre); transition: border-color .15s ease, box-shadow .15s ease; }
+.compositeur:hover { border-color: var(--texte); }
+.compositeur:focus-within { border-color: var(--vert); box-shadow: 0 0 0 1px var(--vert); }
+.compositeur.dictee { border-color: var(--vert); box-shadow: 0 0 0 1px var(--vert); }
+.compositeur textarea { display: block; width: 100%; min-height: 5.5rem; max-height: 18rem; margin: 0; padding: .25rem;
+  border: 0; outline: 0; background: transparent; color: var(--texte); font: inherit; font-size: .95rem; line-height: 1.5;
+  resize: none; box-shadow: none; }
+.compositeur textarea:focus, .compositeur textarea:focus-visible { border: 0; outline: 0; box-shadow: none; }
+.compositeur textarea::placeholder { color: var(--texte-3); }
+.pied-compositeur { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; margin-top: .5rem; }
+.pied-compositeur .gauche, .pied-compositeur .droite { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+.pied-compositeur .gauche { flex: 1 1 12rem; }
+.raccourci { display: inline-flex; align-items: center; gap: .2rem; font-size: .75rem; color: var(--texte-3); white-space: nowrap; }
+.raccourci kbd, kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 1.3rem; height: 1.3rem; padding: 0 .3rem;
+  border: 1px solid var(--bord); border-bottom-width: 2px; border-radius: 5px; background: var(--surface-2); color: var(--texte-2);
+  font: 600 .72rem/1 inherit; }
+@media (max-width: 640px) { .raccourci { display: none; } }
+button.go.envoyer { display: inline-flex; align-items: center; gap: .4rem; padding: .45rem .9rem; font-size: .88rem; border-radius: 999px; }
+button.go.envoyer .icone { width: .95rem; height: .95rem; }
+.compositeur.occupe button.go.envoyer { opacity: .6; }
+
+/* Dictée (Nexus AIComposer) : icône micro seule, ronde, à droite de l'envoi ; en écoute, l'état pressé vert
+   partagé avec les retours sur l'IA (AIFeedback). */
+.bouton-dictee { display: inline-grid; place-items: center; width: 2.1rem; height: 2.1rem; padding: 0; border: 1px solid var(--bord);
+  border-radius: 50%; background: var(--surface); color: var(--texte-2); cursor: pointer; flex: none; }
+.bouton-dictee:hover { border-color: var(--texte-3); color: var(--texte); }
+.bouton-dictee:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.bouton-dictee .icone { width: 1rem; height: 1rem; }
+.bouton-dictee[aria-pressed="true"] { border-color: var(--vert); background: var(--vert-pale); color: var(--vert-fonce); }
+.bouton-dictee:disabled { opacity: .5; cursor: not-allowed; }
+.etat-dictee { font-size: .8rem; color: var(--texte-2); min-width: 0; }
+.etat-dictee.indice { color: var(--texte-3); }
+.erreur-dictee { margin: .5rem 0 0; padding: .45rem .6rem; border-radius: var(--rayon-champ); background: var(--alerte-pale); color: var(--alerte); font-size: .8rem; line-height: 1.4; }
+.erreur-dictee[hidden] { display: none; }
+.erreur-dictee a { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+
+.avert-ia { margin: .5rem 0 0; font-size: .75rem; color: var(--texte-3); }
+.statut-ia { display: flex; gap: .75rem; align-items: flex-start; margin-top: .85rem; padding: .75rem .9rem; border: 1px solid var(--bord); border-radius: var(--rayon-champ); }
+.statut-ia[hidden] { display: none; }
+.statut-ia > div { flex: 1; }
+.statut-ia p { margin: 0; font-size: .88rem; color: var(--texte-2); line-height: 1.45; }
+.statut-ia .ecoule { font-size: .78rem; color: var(--texte-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.actions-entretien { display: flex; justify-content: flex-start; margin-top: .75rem; }
+.entretien .flash { margin: .75rem 0 0; }
+
+.section-base { margin: 1.25rem 0 .5rem; font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--texte-3); }
+.arbre, .arbre ul { list-style: none; margin: 0; padding: 0; }
+.arbre ul { margin-left: 1rem; padding-left: .75rem; border-left: 2px solid var(--bord); }
+.arbre > li { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); margin-bottom: .5rem; padding: .15rem .25rem; }
+.noeud summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .5rem; padding: .45rem .5rem; cursor: pointer; list-style: none; border-radius: 8px; }
+.noeud summary::-webkit-details-marker { display: none; }
+.noeud summary:hover { background: var(--surface-2); }
+.noeud .genre { font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--texte-3); }
+.noeud .titre-el { font-size: .92rem; line-height: 1.4; flex: 1 1 14rem; }
+.noeud.poste > details > summary .titre-el, .noeud.formation > details > summary .titre-el, .noeud.projet > details > summary .titre-el { font-weight: 600; }
+.noeud .meta { font-size: .8rem; color: var(--texte-3); }
+.origine { font-size: .7rem; padding: .05rem .45rem; border-radius: 999px; background: var(--surface-2); color: var(--texte-2); white-space: nowrap; }
+.origine.entretien { background: var(--vert-pale); color: var(--vert-fonce); }
+.approfondi .icone { width: .95rem; height: .95rem; color: var(--vert); vertical-align: -2px; }
+.corps-el { padding: .25rem .5rem .75rem; font-size: .9rem; }
+.corps-el p { margin: .25rem 0; color: var(--texte-2); white-space: pre-wrap; }
+.corps-el blockquote { margin: .4rem 0; padding: .35rem .7rem; border-left: 3px solid var(--vert); color: var(--texte-2); font-size: .85rem; }
+.edition { display: flex; flex-direction: column; gap: .6rem; margin-top: .6rem; }
+.edition .deux { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.edition textarea { width: 100%; }
+.actions-el { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.lien-danger { border: 0; background: none; padding: .3rem 0; color: var(--alerte); font-size: .92rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ajout-base { margin-top: 1rem; padding: .75rem 1rem; border: 1px dashed var(--bord); border-radius: var(--rayon); }
+.cv-origine { white-space: pre-wrap; font: .8rem/1.5 ui-monospace, Menlo, monospace; max-height: 20rem; overflow: auto; background: var(--surface-2); padding: .75rem; border-radius: var(--rayon-champ); }
+.proposition .edition { gap: 1rem; margin-top: 1rem; }
+
+/* Pile de tri (Nexus Card) : les annonces à trancher en pile, une carte à la fois, qui se tire à droite (Go)
+   ou à gauche (Pas go) ; les suivantes dépassent dessous. La salle (en-tête, pied collé en bas) est celle des
+   entretiens ; les boutons de décision sont en bas à gauche (trier.html, tri.js). */
+.salle-tri .progression { margin: .6rem 0 .7rem; }
+.salle-tri .progression i { width: 0; transition: width .22s ease-out; }
+.pile-tri { position: relative; max-width: 40rem; margin: 1.25rem 0 2.5rem; }
+.carte-tri { position: relative; z-index: 3; padding: 1.25rem 1.5rem; border-radius: var(--rayon); cursor: grab; touch-action: pan-y;
+  transform-origin: 50% 100%; transition: transform .22s ease-out, opacity .22s ease-out; }
+.carte-tri.tiree { transition: none; cursor: grabbing; user-select: none; }
+.carte-tri + .carte-tri { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none;
+  transform: translateY(.6rem) scale(.97); }
+.carte-tri + .carte-tri + .carte-tri { z-index: 1; transform: translateY(1.2rem) scale(.94); }
+.carte-tri + .carte-tri > * { visibility: hidden; }
+.carte-tri + .carte-tri + .carte-tri + .carte-tri { display: none; }
+/* La carte qui s'envole sort du rang : la suivante monte aussitôt, sans attendre la réponse du serveur. */
+.carte-tri.sortante { position: absolute; inset: 0 0 auto; z-index: 5; pointer-events: none; }
+.carte-tri.sortante + .carte-tri { position: relative; z-index: 3; overflow: visible; pointer-events: auto; transform: none; }
+.carte-tri.sortante + .carte-tri > * { visibility: visible; }
+.carte-tri.sortante + .carte-tri + .carte-tri { z-index: 2; transform: translateY(.6rem) scale(.97); }
+.carte-tri.sortante + .carte-tri + .carte-tri + .carte-tri { display: block; z-index: 1; transform: translateY(1.2rem) scale(.94); }
+.carte-tri h2 { display: block; margin: 0; font-size: 1.3rem; line-height: 1.25; }
+.carte-tri .entreprise-tri { margin: .25rem 0 0; font-weight: 600; color: var(--texte-2); }
+.carte-tri .delais { margin-top: .6rem; }
+.tampon-tri { position: absolute; top: 1rem; z-index: 4; padding: .15rem .65rem; border: 2px solid currentColor; border-radius: 8px;
+  background: var(--surface); font-size: 1.3rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
+  opacity: 0; pointer-events: none; }
+.tampon-tri.go { left: 1rem; color: var(--vert); transform: rotate(-10deg); }
+.tampon-tri.non { right: 1rem; color: var(--alerte); transform: rotate(10deg); }
+.pied-carte-tri { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem;
+  margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--bord); }
+.pied-carte-tri details.raisons { flex: 1 1 16rem; }
+.boutons-tri { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.boutons-tri button { display: inline-flex; align-items: center; gap: .45rem; min-height: 42px; padding: .6rem 1.2rem; font-size: 1rem;
+  transition: transform .15s ease-out; }
+.boutons-tri button .icone { width: 1.15rem; height: 1.15rem; }
+.boutons-tri button.non { border-color: var(--alerte); }
+.boutons-tri button.non:hover { background: var(--alerte-pale); }
+.boutons-tri button.discret { padding-inline: .7rem; font-size: .92rem; }
+.boutons-tri button:active:not(:disabled) { transform: scale(.96); }
+.boutons-tri button:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.boutons-tri .raccourcis-tri { margin-left: auto; }
+.pied-salle .verrou { margin: .5rem 0 0; }
+@media (prefers-reduced-motion: reduce) {
+  .carte-tri, .salle-tri .progression i, .boutons-tri button { transition: none; }
+}
+
+/* Notifications (dans un volet, Nexus SlideOver) : les passages, le plus récent d'abord, séparés par un trait ;
+   le point coloré du bandeau (Nexus Banner) dit comment chacun s'est terminé ; une nouvelle sur fond neutre. */
+ul.notifications { list-style: none; margin: -.5rem -1.5rem 0; padding: 0; }
+.notification { display: flex; gap: .75rem; padding: .9rem 1.5rem; border-bottom: 1px solid var(--bord); }
+.notification.nouvelle { background: var(--surface-2); }
+.notification > .point { width: .55rem; height: .55rem; margin-top: .45rem; border-radius: 50%; flex: none; background: var(--vert); }
+.notification.attention > .point { background: var(--attention); }
+.notification.alerte > .point { background: var(--alerte); }
+.notification > .spinner { width: .9rem; height: .9rem; margin-top: .3rem; }
+.notification .texte { flex: 1 1 auto; min-width: 0; }
+.notification p { margin: 0 0 .2rem; font-size: .88rem; color: var(--texte-2); }
+.notification p.titre { font-size: .95rem; font-weight: 600; color: var(--texte); }
+.notification.alerte p.titre { color: var(--alerte); }
+.notification p.meta { margin-bottom: .4rem; font-size: .82rem; color: var(--texte-3); }
+.notification .appuis { margin-top: .3rem; }
+.notification .tableau { margin-top: .5rem; }
+.notification .erreur-etape { color: var(--alerte); }
+
+/* Écran de la machine virtuelle (page Navigateur) : le Chrome de la VM dans un cadre, sur la hauteur de la fenêtre. */
+.navigateur-vm .ecran-vm { width: 100%; height: calc(100vh - 220px); min-height: 520px; border: 1px solid var(--bord);
+  border-radius: var(--rayon); background: var(--surface-2); }
+
+/* Bouton avec icône (Nexus Button) : l'icône Lucide à gauche du libellé, alignée sur la ligne. */
+.avec-icone, a.bouton.avec-icone { display: inline-flex; align-items: center; gap: .4rem; }
+.avec-icone .icone { width: 1rem; height: 1rem; }
+form[data-postuler] { display: inline; margin: 0; }
+
+/* En-tête de page (Nexus PageHeader) : retour, titre et sous-titre à gauche ; à droite les opérations de la page
+   puis le menu d'actions, qui passent sous le titre quand la place manque ; dessous la méta et les délais. */
+.entete-page { margin-bottom: 1rem; }
+.ligne-entete-page { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: .75rem 1.5rem; }
+.titre-entete-page { flex: 1 1 24rem; min-width: 0; }
+.titre-entete-page .titre-entete { overflow-wrap: anywhere; }
+.titre-entete-page h2.titre-entete { display: block; margin: 0 0 .25rem; font-size: 1.3rem; }
+.sous-titre-entete { margin: 0; font-size: 1.05rem; font-weight: 600; color: var(--texte-2); }
+.actions-entete { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; flex: none; }
+.meta-entete { margin: .35rem 0 0; font-size: .85rem; color: var(--texte-3); }
+.entete-page .delais { margin-top: .5rem; }
+.entete-page form.decision { max-width: 52rem; }
+/* Sur Aujourd'hui : le rythme des postulations entre le titre et l'action, sur la même ligne. */
+.entete-accueil { margin-bottom: 0; }
+.entete-accueil .ligne-entete-page { align-items: center; }
+.entete-accueil .titre-entete-page { flex: none; }
+.entete-accueil h1 { margin: 0; }
+.entete-accueil .chiffres.rythme { margin: 0; }
+
+/* Menu d'actions (Nexus DropdownMenu) : bouton rond à trois points ; la liste s'ouvre dessous, alignée à droite,
+   en surface flottante. Une action destructrice est en --alerte (macro menu_actions). */
+.menu-actions { position: relative; }
+.menu-actions > summary { list-style: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 999px;
+  border: 1px solid transparent; color: var(--texte-2); cursor: pointer; }
+.menu-actions > summary::-webkit-details-marker { display: none; }
+.menu-actions > summary:hover { background: var(--surface-2); color: var(--texte); }
+.menu-actions[open] > summary { background: var(--surface-2); border-color: var(--bord); color: var(--texte); }
+.menu-actions > summary:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.menu-actions > summary .icone { width: 1.15rem; height: 1.15rem; }
+.panneau-menu { position: absolute; right: 0; top: calc(100% + .35rem); z-index: 20; min-width: 15rem; padding: .3rem;
+  background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-champ);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .12); animation: menu-entree .15s ease-out; }
+.panneau-menu form { margin: 0; }
+.element-menu { display: flex; align-items: center; gap: .55rem; width: 100%; padding: .5rem .6rem; border: 0; border-radius: 8px;
+  background: none; color: var(--texte); font-weight: 500; text-align: left; }
+.element-menu:hover { background: var(--surface-2); }
+.element-menu:focus-visible { outline: 2px solid var(--vert); outline-offset: 0; }
+.element-menu .icone { width: 1rem; height: 1rem; color: var(--texte-3); }
+.element-menu.danger, .element-menu.danger .icone { color: var(--alerte); }
+.element-menu.danger:hover { background: var(--alerte-pale); }
+@keyframes menu-entree { from { opacity: 0; transform: translateY(-.25rem); } }
+@media (prefers-reduced-motion: reduce) { .panneau-menu { animation: none; } }
+/* Sur une carte (Go donné, à envoyer) : le statut et son menu côte à côte, en haut à droite. */
+.statut-carte { display: flex; align-items: center; gap: .35rem; flex: none; }
+/* Carte d'un oui à envoyer, carte d'un entretien (Nexus Card) : l'en-tête, les repères, puis un pied collé au bas
+   de la carte, aligné d'une carte à l'autre. Sur un oui : le délai en repère, au besoin une ligne « à vérifier » ;
+   dans le pied, la note et le salaire à gauche, l'action à droite. */
+.carte-oui, .entretien-prochain { display: flex; flex-direction: column; }
+.carte-oui h3 { margin: 0; font-size: 1rem; line-height: 1.35; }
+.reperes-carte { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin-top: .75rem; }
+.reperes-carte .delais { margin-top: 0; }
+.a-verifier { display: inline-flex; align-items: center; gap: .35rem; align-self: flex-start; margin-top: .6rem;
+  font-size: .85rem; font-weight: 500; color: var(--attention); }
+.a-verifier .icone { width: 1rem; height: 1rem; flex: none; }
+.a-verifier:hover { color: var(--texte); }
+.a-verifier:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; border-radius: 3px; }
+.pied-carte { margin-top: auto; padding-top: .9rem; justify-content: flex-end; }
+.pied-carte > form { margin: 0; }
+.reperes-pied { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; margin-right: auto; }
+
+/* Page d'une annonce : le contenu de l'onglet sous les onglets ; titres de carte, sections de la modale de suivi. */
+.corps-onglet { margin-top: 1rem; }
+.carte .titre-carte { margin: 0; font-size: 1rem; }
+.resume-evaluation { margin: .5rem 0; }
+.detail-criteres { margin-top: .6rem; }
+.detail-criteres .tableau { margin-top: .5rem; }
+.section-suivi + .section-suivi { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--bord); }
+.section-suivi .boutons { margin-top: .4rem; }
+.bandeau .action-bandeau { margin: 0 0 0 auto; }
+
+/* Fichiers à joindre (Nexus Card) : après « Postuler sur le site », les documents du dossier, un par ligne,
+   chacun téléchargeable ; « Tout télécharger » en haut à droite. */
+.fichiers-a-joindre { border-color: var(--vert); }
+.liste-fichiers { list-style: none; margin: .75rem 0 0; padding: 0; }
+.liste-fichiers li { display: flex; align-items: center; gap: .75rem; padding: .55rem 0; border-top: 1px solid var(--bord); }
+.liste-fichiers li > .icone { width: 1.15rem; height: 1.15rem; color: var(--texte-3); }
+.nom-fichier { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .5rem; }
+.nom-fichier .muet { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .liste-fichiers li { flex-wrap: wrap; } .nom-fichier { flex-basis: calc(100% - 2rem); } }
+
+/* Onglet Dossier : les espacements de l'ancienne page du dossier. */
+.bandeau-dossier { margin-top: 0; }
+.intro-documents { margin: -.4rem 0 .6rem; }
+.taux-mots-cles { margin: .45rem 0 .8rem; }
+.consigne-mots-cles { margin: 0 0 .35rem; }
+.aide-mots-cles { margin: .35rem 0 0; }
+.detail-mots-cles { margin-top: .7rem; }
+
+/* Vue liste-détail (maquette Figma « Aujourd'hui — fenêtre Mac, trois volets ») : la liste à gauche, le détail de la
+   ligne choisie à droite, chacun défile seul ; macros titre_liste / ligne_liste, partiel _volet_detail.html. Sous
+   960 px, une seule colonne : la liste, ou le détail de la ligne choisie avec un retour vers elle. */
+body:has(> .menu-lateral) > main:has(> .liste-detail) { max-width: none; padding: 0; }
+main:has(> .liste-detail) > .bandeau { margin: .75rem 1.5rem; }
+.volet-liste { background: var(--surface); border-right: 1px solid var(--bord); padding-bottom: .75rem; }
+.volet-detail { min-width: 0; padding: 1.4rem 1.75rem 1.5rem; }
+/* Au-dessus de 960 px, la vue tient dans la fenêtre : la page ne défile jamais (le menu reste en place), les
+   bandeaux éventuels prennent leur hauteur et les deux volets le reste, chacun avec sa barre de défilement. */
+@media (min-width: 961px) {
+  body:has(> .menu-lateral) > main:has(> .liste-detail) { display: flex; flex-direction: column;
+    height: calc(100dvh - var(--barre-fenetre, 0px)); }
+  main:has(> .liste-detail) > .bandeau { flex: none; }
+  main:has(> .liste-detail) > .bandeau + .bandeau { margin-top: 0; }
+  .liste-detail { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(20rem, 25rem) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr); }
+  /* Positionnés : ce qui s'y place en absolu (textes `.cache` pour le lecteur d'écran, menus) reste dans le volet et
+     défile avec lui, au lieu d'allonger la page, qui avait alors sa propre barre de défilement en plus. */
+  .volet-liste, .volet-detail { position: relative; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  /* Fenêtre Mac : chaque volet monte jusqu'en haut avec sa couleur, la bande de la barre de titre comprise (sa
+     bordure du haut, qui ne défile pas), au lieu d'une bande de la couleur du fond au-dessus des deux. */
+  body.fenetre-mac:has(> main > .liste-detail)::before { display: none; }
+  body.fenetre-mac > main:has(> .liste-detail) { margin-top: calc(-1 * var(--barre-fenetre)); height: 100dvh; }
+  body.fenetre-mac main > .liste-detail > .volet-liste { border-top: var(--barre-fenetre) solid var(--surface); }
+  body.fenetre-mac main > .liste-detail > .volet-detail { border-top: var(--barre-fenetre) solid var(--fond); }
+  body.fenetre-mac main:has(> .liste-detail) > .bandeau:first-of-type { margin-top: calc(var(--barre-fenetre) + .75rem); }
+  body.fenetre-mac main > .bandeau ~ .liste-detail > .volet-liste,
+  body.fenetre-mac main > .bandeau ~ .liste-detail > .volet-detail { border-top-width: 0; }
+}
+/* Fenêtre Mac : pas de rebond de la page au bout du défilement, qui montrait une bande noire ou blanche. */
+html:has(> body.fenetre-mac) { overscroll-behavior: none; }
+.tete-liste { display: flex; flex-direction: column; gap: .5rem; padding: 1.4rem 1rem .9rem 1.25rem; border-bottom: 1px solid var(--bord); }
+.tete-liste > p, .tete-liste .bandeau, .tete-liste .filtres { margin: 0; }
+.tete-liste .bandeau { font-size: .78rem; color: var(--texte-2); }
+.ligne-tete-liste { display: flex; align-items: center; gap: .5rem; }
+.ligne-tete-liste h1 { flex: 1; margin: 0; font-size: 1.3rem; }
+.filtres-liste input[name=q] { flex: 1 1 100%; }
+.filtres-liste select { flex: 1 1 8rem; min-width: 0; }
+.rythme-liste { display: flex; align-items: center; gap: .5rem; margin: 0; font-size: .78rem; color: var(--texte-2); }
+.rythme-liste b { font-family: var(--police-titres); font-size: .85rem; color: var(--texte); }
+.rythme-liste .jauge { flex: none; width: 3rem; margin: 0; }
+.rythme-liste.atteint .jauge i { background: var(--reussite); }
+.titre-liste { margin: 0; padding: 1rem 1rem .4rem 1.25rem; font-size: .72rem; font-weight: 700; gap: .4rem; }
+.compte-liste { font-family: var(--police-titres); letter-spacing: 0; }
+.compte-liste.retard { color: var(--alerte); }
+.liste-volet { margin: 0; padding: 0; list-style: none; }
+.ligne-liste { display: flex; align-items: center; border-top: 1px solid var(--bord); }
+.ligne-liste > a { flex: 1; min-width: 0; display: flex; align-items: center; gap: .75rem; color: var(--texte);
+  padding: .7rem .9rem .7rem calc(1.25rem - 3px); border-left: 3px solid transparent; }
+.ligne-liste > a:hover { text-decoration: none; background: var(--surface-2); }
+.ligne-liste > a:focus-visible { outline: 2px solid var(--vert); outline-offset: -2px; }
+.ligne-liste.actif { background: var(--surface-2); }
+.ligne-liste.actif > a { border-left-color: var(--lien); }
+.ligne-sans-detail { gap: .75rem; padding: .75rem 1rem .75rem 1.25rem; }
+.action-ligne { flex: none; padding-right: .9rem; }
+.ligne-sans-detail .action-ligne { padding: 0; }
+.action-ligne form { margin: 0; }
+.repere { flex: none; width: 2.75rem; display: flex; flex-direction: column; align-items: center; line-height: 1.3; color: var(--texte); }
+.repere-haut { font-size: .72rem; font-weight: 700; letter-spacing: .04em; color: var(--texte-2); }
+.repere-bas { font-family: var(--police-titres); font-weight: 700; font-size: .95rem; }
+.repere.proche, .repere.proche .repere-haut { color: var(--vert); }
+.repere.retard, .repere.retard .repere-haut { color: var(--alerte); }
+.texte-ligne { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 1.35; }
+.titre-ligne { font-size: .85rem; font-weight: 600; color: var(--lien); overflow-wrap: anywhere; }
+.ligne-sans-detail .titre-ligne { color: var(--texte); }
+.sous-titre-ligne { font-size: .75rem; color: var(--texte-3); overflow-wrap: anywhere; }
+.ligne-liste .puce { flex: none; }
+.chevron-ligne { flex: none; width: .95rem; height: .95rem; color: var(--texte-3); }
+.pied-liste { margin: .5rem 1rem 0 1.25rem; }
+.volet-liste .premiers-pas { margin: 1rem; }
+.volet-detail .titre-entete-page { flex-basis: 14rem; }
+@media (max-width: 960px) {
+  .volet-liste { border-right: 0; }
+  .liste-detail:not(.selection) .volet-detail, .liste-detail.selection .volet-liste { display: none; }
+}

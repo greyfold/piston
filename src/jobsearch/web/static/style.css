@@ -298,6 +298,11 @@ select { max-width: 100%; text-overflow: ellipsis; }
 .apercu { border: 1px solid var(--bord); border-radius: var(--rayon); overflow: hidden; background: #e9ecea; }
 .apercu iframe { display: block; width: 100%; height: min(85vh, 1150px); border: 0; }
 @media (max-width: 640px) { .apercu iframe { height: 75vh; } }
+/* Aperçu page par page (Nexus Pagination) : un PDF montre une page entière à la fois, sans défilement à lui ; deux
+   boutons et « Page n sur m » passent d'une page à l'autre. Un Word converti prend toute sa hauteur. */
+.apercu-pages img { display: block; width: 100%; height: auto; }
+.pagination-apercu { display: flex; align-items: center; justify-content: center; gap: .75rem; margin-top: .6rem; }
+.pagination-apercu [data-numero-page] { font-variant-numeric: tabular-nums; }
 
 .jauge { height: .55rem; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .jauge-barre { height: 100%; border-radius: 999px; background: var(--alerte); }
@@ -349,6 +354,17 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
   align-items: center; gap: .6rem; padding: .6rem .6rem .6rem .9rem; border-radius: var(--rayon); background: var(--surface);
   border: 1px solid var(--bord); color: var(--texte); font-size: .9rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
   animation: flash-entree 180ms ease-out; }
+/* Bandeaux de la page (Nexus Banner, flottant) : l'information et l'alerte passent par-dessus l'interface, en haut à
+   droite sous la barre de titre, empilés ; chacun a sa croix (base.html, champs.js). */
+.bandeaux-page { position: fixed; z-index: 55; top: calc(var(--barre-fenetre, 0px) + .75rem); right: 1.5rem;
+  width: min(28rem, calc(100vw - 2rem)); display: flex; flex-direction: column; gap: .5rem; }
+.bandeaux-page:not(:has(> .bandeau:not([hidden]))) { display: none; }
+.bandeaux-page > .bandeau { margin: 0; padding: .6rem .6rem .6rem .9rem; border-radius: var(--rayon-champ); background: var(--surface);
+  border: 1px solid var(--bord); color: var(--texte); font-size: .9rem; box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
+  animation: flash-entree 180ms ease-out; }
+.bandeaux-page > .bandeau > span:not(.point) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bandeaux-page > .bandeau.alerte { background: var(--alerte-pale); border-color: var(--alerte); }
+.bandeaux-page > .bandeau.attention { border-color: var(--attention); }
 .flash-message > .icone { flex: none; width: 1.15rem; height: 1.15rem; color: var(--vert); }
 .flash-message.ko { border-color: var(--alerte); }
 .flash-message.ko > .icone { color: var(--alerte); }
@@ -1279,28 +1295,24 @@ form[data-postuler] { display: inline; margin: 0; }
    ligne choisie à droite, chacun défile seul ; macros titre_liste / ligne_liste, partiel _volet_detail.html. Sous
    960 px, une seule colonne : la liste, ou le détail de la ligne choisie avec un retour vers elle. */
 body:has(> .menu-lateral) > main:has(> .liste-detail) { max-width: none; padding: 0; }
-main:has(> .liste-detail) > .bandeau { margin: .75rem 1.5rem; }
 .volet-liste { background: var(--surface); border-right: 1px solid var(--bord); padding-bottom: .75rem; }
 .volet-detail { min-width: 0; padding: 1.4rem 1.75rem 1.5rem; }
-/* Au-dessus de 960 px, la vue tient dans la fenêtre : la page ne défile jamais (le menu reste en place), les
-   bandeaux éventuels prennent leur hauteur et les deux volets le reste, chacun avec sa barre de défilement. */
+/* Au-dessus de 960 px, la vue tient dans la fenêtre : la page ne défile jamais (le menu reste en place), les deux
+   volets prennent toute la hauteur, chacun avec sa barre de défilement (les bandeaux flottent par-dessus). */
 @media (min-width: 961px) {
   body:has(> .menu-lateral) > main:has(> .liste-detail) { display: flex; flex-direction: column;
     height: calc(100dvh - var(--barre-fenetre, 0px)); }
-  main:has(> .liste-detail) > .bandeau { flex: none; }
-  main:has(> .liste-detail) > .bandeau + .bandeau { margin-top: 0; }
   .liste-detail { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(20rem, 25rem) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr); }
-  .volet-liste, .volet-detail { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  /* Positionnés : ce qui s'y place en absolu (textes `.cache` pour le lecteur d'écran, menus) reste dans le volet et
+     défile avec lui, au lieu d'allonger la page, qui avait alors sa propre barre de défilement en plus. */
+  .volet-liste, .volet-detail { position: relative; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   /* Fenêtre Mac : chaque volet monte jusqu'en haut avec sa couleur, la bande de la barre de titre comprise (sa
      bordure du haut, qui ne défile pas), au lieu d'une bande de la couleur du fond au-dessus des deux. */
   body.fenetre-mac:has(> main > .liste-detail)::before { display: none; }
   body.fenetre-mac > main:has(> .liste-detail) { margin-top: calc(-1 * var(--barre-fenetre)); height: 100dvh; }
   body.fenetre-mac main > .liste-detail > .volet-liste { border-top: var(--barre-fenetre) solid var(--surface); }
   body.fenetre-mac main > .liste-detail > .volet-detail { border-top: var(--barre-fenetre) solid var(--fond); }
-  body.fenetre-mac main:has(> .liste-detail) > .bandeau:first-of-type { margin-top: calc(var(--barre-fenetre) + .75rem); }
-  body.fenetre-mac main > .bandeau ~ .liste-detail > .volet-liste,
-  body.fenetre-mac main > .bandeau ~ .liste-detail > .volet-detail { border-top-width: 0; }
 }
 /* Fenêtre Mac : pas de rebond de la page au bout du défilement, qui montrait une bande noire ou blanche. */
 html:has(> body.fenetre-mac) { overscroll-behavior: none; }

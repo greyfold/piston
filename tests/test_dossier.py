@@ -121,6 +121,20 @@ def test_cv_toujours_trop_long_signale(reg, isole, monkeypatch):
     assert not cq["ok"] and cq["detail"] == "3 pages"
 
 
+def test_aucune_ecriture_ouverte_pendant_les_appels_au_moteur(reg, isole, monkeypatch):
+    # Deux dossiers en parallèle : le premier gardait la base verrouillée pendant son second
+    # raccourci (journal écrit sans commit), le second échouait sur « database is locked ».
+    e = annonce(reg, statut="retenue", texte="We are looking for an AI Product Manager. " * 5, langue="en")
+    reg.commit()
+    monkeypatch.setattr("jobsearch.apercu.en_pdf", lambda docx, langue="fr": docx)
+    monkeypatch.setattr(dossier, "nombre_pages", lambda pdf: 3)
+    ouvertes = []
+    appel = dossier._appel
+    monkeypatch.setattr(dossier, "_appel", lambda *a: ouvertes.append(reg.cx.in_transaction) or appel(*a))
+    dossier.produire(reg, e, c=FluxFaux([ANALYSE, CV, LETTRE, ENVOI, CV, CV]))
+    assert len(ouvertes) == 4 + dossier.RACCOURCIS_MAX and not any(ouvertes)
+
+
 def test_harvard_dans_chaque_ecriture_du_cv():
     v = dossier._valeurs()
     for consigne in (dossier.pieces_a_ecrire()["cv"], dossier.RACCOURCIR % dict(v, pages=3, mots=1000, cible=800, debord=""),
@@ -213,6 +227,24 @@ def test_apercu_word_en_page_a4(isole):
     h = apercu.docx_en_html(cible, "en")
     assert 'class="feuille"' in h and "AI Product Manager" in h and "<li>" in h and "• " not in h
     assert '<html lang="en">' in h
+
+
+def test_apercu_pdf_page_par_page(isole):
+    """Un PDF s'affiche une page à la fois, en image : la taille de chaque page, puis chacune en PNG."""
+    import pypdf
+    from jobsearch import apercu
+    w = pypdf.PdfWriter()
+    w.add_blank_page(595, 842)
+    w.add_blank_page(595, 842)
+    cible = isole / "cv.pdf"
+    with open(cible, "wb") as fh:
+        w.write(fh)
+    assert apercu.pages_pdf(cible) == ((595, 842), (595, 842))
+    png = apercu.page_png(cible, 1)
+    assert png.startswith(b"\x89PNG\r\n\x1a\n") and b"IEND" in png[-12:]
+    largeur, hauteur = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
+    assert abs(largeur - apercu.LARGEUR_PAGE) <= 1 and abs(hauteur / largeur - 842 / 595) < .01
+    assert apercu.page_png(cible, 2) is None
 
 
 def test_motscles_ignore_marque_et_pronoms():

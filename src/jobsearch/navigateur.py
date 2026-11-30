@@ -834,6 +834,18 @@ def preremplir_jobroom(v, jetons_doublon, journal=_journal, apres_sauvegarde=Non
         verrou.close()
 
 
+def lien_jobroom(url):
+    """Le lien tel que Job-Room l'accepte : avec https://, sans paramètres de suivi ni ancre.
+    (« www.jobs.ch/…?utm_…|… » est refusé : « Veuillez saisir le lien dans le format correct ».)"""
+    from .ajout import nettoyer
+    url = (url or "").strip()
+    if not url:
+        return ""
+    if not re.match(r"^https?://", url, re.I):
+        url = "https://" + url.lstrip("/")
+    return nettoyer(url).split("#")[0]
+
+
 def valeurs_jobroom(f, envoi_md):
     """Champs de la preuve : date d'envoi réelle (registre), entreprise, adresse si l'annonce
     la donne (jamais inventée), poste exact, lien du formulaire."""
@@ -842,7 +854,7 @@ def valeurs_jobroom(f, envoi_md):
     v = {"date": dt.date.fromisoformat(f["postulee_le"][:10]).strftime("%d.%m.%Y"),
          "entreprise": rep.get("raison sociale") or f["entreprise"],
          "poste": rep.get("désignation exacte du poste") or f["titre"],
-         "lien": f.get("url_postuler") or f.get("url") or ""}
+         "lien": lien_jobroom(f.get("url_postuler") or f.get("url") or "")}
     connue = (f.get("extra") or {}).get("adresse_employeur")
     if connue:                       # cherchée à la production du dossier (registre du commerce, annonce)
         v.update(rue=connue.get("rue"), numero=connue.get("numero"), npa=connue.get("npa"), ville=connue.get("ville"))
