@@ -3,7 +3,7 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
-## Prochaine version (en préparation)
+## 0.6.0 — 2026-12-01 (version d'essai)
 
 ### Ajouté
 
@@ -35,6 +35,8 @@ l'application est en essai et peut changer d'une version à l'autre.
 
 - **Preuve Job-Room** : le lien de l'annonce est mis au format accepté par Job-Room (https, sans paramètres de
   suivi ni ancre) ; il était refusé avec « Veuillez saisir le lien dans le format correct ».
+- **Date des lettres en décembre, février et août** : la ligne « …, le 1er décembre 2026 » n'était pas
+  reconnue (mois accentué), et la lettre n'était plus redatée.
 - **Deux dossiers en même temps** : le second n'échoue plus sur « database is locked » (la base n'est plus
   tenue pendant les appels à l'IA ni pendant le raccourcissement du CV).
 
