@@ -77,6 +77,11 @@ npx --yes @tauri-apps/cli@2 icon (Join-Path $Racine "ressources\icone.png") -o i
 # 5. L'enveloppe et l'installateur (NSIS, par utilisateur, sans droits d'administrateur).
 $config = @{ version = $Version; bundle = @{ createUpdaterArtifacts = [bool]$env:TAURI_SIGNING_PRIVATE_KEY } }
 if ($env:PISTON_SIGNATURE) { $config.bundle.windows = @{ signCommand = $env:PISTON_SIGNATURE } }
+# createUpdaterArtifacts exige la section plugins > updater (sinon « plugins > updater doesn't exist ») : la même
+# clé publique et le même flux que l'application (majs.rs).
+if ($env:TAURI_SIGNING_PRIVATE_KEY) {
+  $config.plugins = @{ updater = @{ pubkey = $env:PISTON_CLE_MAJ; endpoints = @("$AdresseMaj/latest.json") } }
+}
 $fichierConfig = Join-Path $env:TEMP "piston-tauri.json"
 $config | ConvertTo-Json -Depth 5 | Set-Content -Path $fichierConfig -Encoding utf8
 $options = @("build", "--bundles", "nsis", "--config", $fichierConfig)
