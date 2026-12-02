@@ -289,3 +289,16 @@ def test_lettres_datees_d_avance_et_pdf_rate_refait(reg, isole, monkeypatch):
     assert faits == [docx]
     dossier.dater_lettres(reg)
     assert faits == [docx]                                               # à jour : rien à refaire
+
+
+def test_date_avec_mois_accentue_reconnue_et_non_doublee():
+    # 1.12 : « Lausanne, le 1er décembre 2026 » n'était pas reconnu, une seconde date s'ajoutait.
+    import datetime as dt
+    from jobsearch.lettre import dater_markdown, est_ligne_date
+    for l in ("Lausanne, le 1er décembre 2026", "Genève, le 3 février 2027", "Lausanne, le 14 août 2026",
+              "Zürich, 3. März 2027", "Lausanne, le 1er decembre 2026"):
+        assert est_ligne_date(l), l
+    texte = "Note.\n---\nExpéditeur\n\nLausanne, le 1er décembre 2026\n\nObjet\n"
+    sortie = dater_markdown(texte, dt.date(2027, 2, 3))
+    assert sortie.count("Lausanne, le") == 1
+    assert "Lausanne, le 3 février 2027" in sortie

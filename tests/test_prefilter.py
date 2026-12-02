@@ -98,6 +98,10 @@ def test_contrat_taux_canton():
     assert regle({"titre": "UX Lead", "texte": "Contract Duration - 2 years. This post is a limited-term "
                   "fixed-term post. Initial fixed-term appointment of two years."}) is None      # OMPI, 28.10
     assert regle({"titre": "UX Lead", "texte": "Fixed-term contract of 6 months. At least 3 years of experience."}) == "contrat-cdd"
+    # « indépendant·es » désigne des clients, pas le contrat.
+    assert regle({"titre": "Product Manager", "texte": FR + " Nous accompagnons entreprises, indépendant·es "
+                  "et particuliers."}) is None
+    assert regle({"titre": "Product Manager", "texte": FR + " Mandat en tant qu'indépendant·e."}) == "contrat-freelance"
     assert regle({"titre": "Product Manager", "taux_max": 80}) == "taux"
     assert regle({"titre": "Product Manager", "taux_max": 100}) is None
     assert regle({"titre": "Product Manager", "canton": "ZH"}) == "canton"

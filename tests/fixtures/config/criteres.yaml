@@ -201,7 +201,7 @@ regles:
     passe: 1
     champ: titre_texte
     motif: "Contrat : freelance, portage ou temps partiel"
-    regex: \b(freelance|free-lance|portage salarial|independant|temps partiel|part[- ]time)\b
+    regex: \b(freelance|free-lance|portage salarial|independant(?![·.\-]?e?s\b)|temps partiel|part[- ]time)\b
   - id: taux
     passe: 1
     champ: taux_max
