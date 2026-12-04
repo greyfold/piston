@@ -28,7 +28,9 @@ class FauxProcessus:
         return self.returncode
 
     def wait(self, timeout=None):
-        if not self._fini.wait(timeout if timeout is not None else 5):
+        # Comme Popen.wait : sans délai, attendre la fin. Un délai inventé faisait lever TimeoutExpired dans le
+        # fil de surveillance d'un test déjà fini, signalé ensuite contre un autre test.
+        if not self._fini.wait(timeout):
             import subprocess
             raise subprocess.TimeoutExpired(self.args, timeout)
         return self.returncode
@@ -139,8 +141,9 @@ def test_tableau_tombe_relance(tmp_path):
     premier = b.lances[0]
     b.sur_le_port = None                   # mort : le port se libère
     premier.kill()
-    assert attendre(lambda: len(b.lances) == 2)
-    assert b.s.relances == 1 and b.s.tableau_pret
+    # Le second lancement précède le sondage qui le déclare prêt : attendre l'état final, pas le lancement.
+    assert attendre(lambda: b.s.tableau_pret and len(b.lances) == 2)
+    assert b.s.relances == 1 and b.s.web is b.lances[1]
 
 
 def test_demarrage_de_la_vm_relaie_ses_etapes(tmp_path):
