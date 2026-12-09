@@ -1,0 +1,340 @@
+{
+  "builtTestProducts" : [
+
+  ],
+  "copyCommands" : {
+    "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/Sparkle.framework" : {
+      "inputs" : [
+        {
+          "kind" : "directory",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
+        }
+      ],
+      "outputs" : [
+        {
+          "kind" : "directory",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/Sparkle.framework"
+        }
+      ]
+    }
+  },
+  "explicitTargetDependencyImportCheckingMode" : {
+    "none" : {
+
+    }
+  },
+  "generatedSourceTargetSet" : [
+
+  ],
+  "pluginDescriptions" : [
+
+  ],
+  "swiftCommands" : {
+    "C.RechercheEmploi-arm64-apple-macosx-release.module" : {
+      "executable" : "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc",
+      "fileList" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/sources",
+      "importPath" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/Modules",
+      "inputs" : [
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/App.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/Dictee.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/Etat.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/MisesAJour.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/PageWeb.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/swift-version--58304C5D6DBC2206.txt"
+        },
+        {
+          "kind" : "directory",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/Sparkle.framework"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/sources"
+        }
+      ],
+      "isLibrary" : false,
+      "moduleName" : "RechercheEmploi",
+      "moduleOutputPath" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/Modules/RechercheEmploi.swiftmodule",
+      "objects" : [
+        "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/App.swift.o",
+        "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/Dictee.swift.o",
+        "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/Etat.swift.o",
+        "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/MisesAJour.swift.o",
+        "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/PageWeb.swift.o"
+      ],
+      "otherArguments" : [
+        "-target",
+        "arm64-apple-macosx14.0",
+        "-whole-module-optimization",
+        "-num-threads",
+        "10",
+        "-serialize-diagnostics",
+        "-O",
+        "-j10",
+        "-DSWIFT_PACKAGE",
+        "-DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE",
+        "-I",
+        "/Users/jeremymatter/ai-job-search-app/app/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64",
+        "-Xcc",
+        "-I",
+        "-Xcc",
+        "/Users/jeremymatter/ai-job-search-app/app/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64",
+        "-module-cache-path",
+        "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/ModuleCache",
+        "-parseable-output",
+        "-Xfrontend",
+        "-entry-point-function-name",
+        "-Xfrontend",
+        "RechercheEmploi_main",
+        "-F",
+        "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release",
+        "-swift-version",
+        "5",
+        "-plugin-path",
+        "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing",
+        "-sdk",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+        "-F",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+        "-I",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+        "-L",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+        "-g",
+        "-Xcc",
+        "-isysroot",
+        "-Xcc",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+        "-Xcc",
+        "-F",
+        "-Xcc",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+        "-Xcc",
+        "-fPIC",
+        "-Xcc",
+        "-g",
+        "-package-name",
+        "app"
+      ],
+      "outputFileMapPath" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/output-file-map.json",
+      "outputs" : [
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/App.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/Dictee.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/Etat.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/MisesAJour.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/PageWeb.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/Modules/RechercheEmploi.swiftmodule"
+        }
+      ],
+      "prepareForIndexing" : false,
+      "sources" : [
+        "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/App.swift",
+        "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/Dictee.swift",
+        "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/Etat.swift",
+        "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/MisesAJour.swift",
+        "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/PageWeb.swift"
+      ],
+      "tempsPath" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build",
+      "wholeModuleOptimization" : true
+    }
+  },
+  "swiftFrontendCommands" : {
+
+  },
+  "swiftTargetScanArgs" : {
+    "RechercheEmploi" : [
+      "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc",
+      "-module-name",
+      "RechercheEmploi",
+      "-package-name",
+      "app",
+      "-c",
+      "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/App.swift",
+      "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/Dictee.swift",
+      "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/Etat.swift",
+      "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/MisesAJour.swift",
+      "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/PageWeb.swift",
+      "-I",
+      "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/Modules",
+      "-target",
+      "arm64-apple-macosx14.0",
+      "-whole-module-optimization",
+      "-num-threads",
+      "10",
+      "-serialize-diagnostics",
+      "-O",
+      "-j10",
+      "-DSWIFT_PACKAGE",
+      "-DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE",
+      "-I",
+      "/Users/jeremymatter/ai-job-search-app/app/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64",
+      "-Xcc",
+      "-I",
+      "-Xcc",
+      "/Users/jeremymatter/ai-job-search-app/app/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64",
+      "-module-cache-path",
+      "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/ModuleCache",
+      "-parseable-output",
+      "-Xfrontend",
+      "-entry-point-function-name",
+      "-Xfrontend",
+      "RechercheEmploi_main",
+      "-F",
+      "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release",
+      "-swift-version",
+      "5",
+      "-plugin-path",
+      "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing",
+      "-sdk",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+      "-F",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+      "-I",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+      "-L",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+      "-g",
+      "-Xcc",
+      "-isysroot",
+      "-Xcc",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+      "-Xcc",
+      "-F",
+      "-Xcc",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+      "-Xcc",
+      "-fPIC",
+      "-Xcc",
+      "-g",
+      "-package-name",
+      "app",
+      "-driver-use-frontend-path",
+      "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
+    ]
+  },
+  "targetDependencyMap" : {
+    "RechercheEmploi" : [
+      "Sparkle"
+    ]
+  },
+  "testDiscoveryCommands" : {
+
+  },
+  "testEntryPointCommands" : {
+
+  },
+  "traitConfiguration" : {
+    "default" : {
+
+    }
+  },
+  "writeCommands" : {
+    "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/sources" : {
+      "alwaysOutOfDate" : false,
+      "inputs" : [
+        {
+          "kind" : "virtual",
+          "name" : "<sources-file-list>"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/App.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/Dictee.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/Etat.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/MisesAJour.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/PageWeb.swift"
+        }
+      ],
+      "outputFilePath" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/sources"
+    },
+    "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.product/Objects.LinkFileList" : {
+      "alwaysOutOfDate" : false,
+      "inputs" : [
+        {
+          "kind" : "virtual",
+          "name" : "<link-file-list>"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/App.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/Dictee.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/Etat.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/MisesAJour.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/PageWeb.swift.o"
+        }
+      ],
+      "outputFilePath" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.product/Objects.LinkFileList"
+    },
+    "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/swift-version--58304C5D6DBC2206.txt" : {
+      "alwaysOutOfDate" : true,
+      "inputs" : [
+        {
+          "kind" : "virtual",
+          "name" : "<swift-get-version>"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
+        }
+      ],
+      "outputFilePath" : "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/swift-version--58304C5D6DBC2206.txt"
+    }
+  }
+}

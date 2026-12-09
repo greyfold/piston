@@ -1,0 +1,37 @@
+{
+  "": {
+    "dependencies": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/RechercheEmploi.d",
+    "object": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/RechercheEmploi.o",
+    "swift-dependencies": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/primary.swiftdeps"
+  },
+  "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/App.swift": {
+    "object": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/App.swift.o",
+    "swiftmodule": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/App~partial.swiftmodule",
+    "swift-dependencies": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/App.swiftdeps",
+    "diagnostics": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/App.dia"
+  },
+  "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/Dictee.swift": {
+    "object": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/Dictee.swift.o",
+    "swiftmodule": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/Dictee~partial.swiftmodule",
+    "swift-dependencies": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/Dictee.swiftdeps",
+    "diagnostics": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/Dictee.dia"
+  },
+  "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/Etat.swift": {
+    "object": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/Etat.swift.o",
+    "swiftmodule": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/Etat~partial.swiftmodule",
+    "swift-dependencies": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/Etat.swiftdeps",
+    "diagnostics": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/Etat.dia"
+  },
+  "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/MisesAJour.swift": {
+    "object": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/MisesAJour.swift.o",
+    "swiftmodule": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/MisesAJour~partial.swiftmodule",
+    "swift-dependencies": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/MisesAJour.swiftdeps",
+    "diagnostics": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/MisesAJour.dia"
+  },
+  "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/PageWeb.swift": {
+    "object": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/PageWeb.swift.o",
+    "swiftmodule": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/PageWeb~partial.swiftmodule",
+    "swift-dependencies": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/PageWeb.swiftdeps",
+    "diagnostics": "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/release/RechercheEmploi.build/PageWeb.dia"
+  }
+}

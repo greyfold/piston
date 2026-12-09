@@ -1,0 +1,81 @@
+client:
+  name: basic
+  file-system: device-agnostic
+tools: {}
+targets:
+  "PackageStructure": ["<PackageStructure>"]
+  "RechercheEmploi-arm64-apple-macosx-debug.exe": ["<RechercheEmploi-arm64-apple-macosx-debug.exe>"]
+  "RechercheEmploi-arm64-apple-macosx-debug.module": ["<RechercheEmploi-arm64-apple-macosx-debug.module>"]
+  "main": ["<RechercheEmploi-arm64-apple-macosx-debug.exe>","<RechercheEmploi-arm64-apple-macosx-debug.module>"]
+  "test": ["<RechercheEmploi-arm64-apple-macosx-debug.exe>","<RechercheEmploi-arm64-apple-macosx-debug.module>"]
+default: "main"
+nodes:
+  "/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/":
+    is-directory-structure: true
+    content-exclusion-patterns: [".git",".build"]
+  "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi":
+    is-mutated: true
+commands:
+  "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi-entitlement.plist":
+    tool: write-auxiliary-file
+    inputs: ["<entitlement-plist>","<com.apple.security.get-task-allow>"]
+    outputs: ["/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi-entitlement.plist"]
+    description: "Write auxiliary file /Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi-entitlement.plist"
+
+  "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/sources":
+    tool: write-auxiliary-file
+    inputs: ["<sources-file-list>","/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/App.swift","/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/Dictee.swift","/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/Etat.swift","/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/PageWeb.swift"]
+    outputs: ["/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/sources"]
+    description: "Write auxiliary file /Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/sources"
+
+  "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.product/Objects.LinkFileList":
+    tool: write-auxiliary-file
+    inputs: ["<link-file-list>","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/App.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/Dictee.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/Etat.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/PageWeb.swift.o"]
+    outputs: ["/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.product/Objects.LinkFileList"]
+    description: "Write auxiliary file /Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.product/Objects.LinkFileList"
+
+  "/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/swift-version--58304C5D6DBC2206.txt":
+    tool: write-auxiliary-file
+    inputs: ["<swift-get-version>","/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"]
+    outputs: ["/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/swift-version--58304C5D6DBC2206.txt"]
+    always-out-of-date: "true"
+    description: "Write auxiliary file /Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/swift-version--58304C5D6DBC2206.txt"
+
+  "<RechercheEmploi-arm64-apple-macosx-debug.exe>":
+    tool: phony
+    inputs: ["<RechercheEmploi-arm64-apple-macosx-debug.exe-CodeSigning>"]
+    outputs: ["<RechercheEmploi-arm64-apple-macosx-debug.exe>"]
+
+  "<RechercheEmploi-arm64-apple-macosx-debug.module>":
+    tool: phony
+    inputs: ["/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/App.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/Dictee.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/Etat.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/PageWeb.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/Modules/RechercheEmploi.swiftmodule"]
+    outputs: ["<RechercheEmploi-arm64-apple-macosx-debug.module>"]
+
+  "C.RechercheEmploi-arm64-apple-macosx-debug.exe":
+    tool: shell
+    inputs: ["/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/App.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/Dictee.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/Etat.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/PageWeb.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.product/Objects.LinkFileList"]
+    outputs: ["/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi"]
+    description: "Linking ./.build/arm64-apple-macosx/debug/RechercheEmploi"
+    args: ["/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc","-L","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug","-o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi","-module-name","RechercheEmploi","-Xlinker","-no_warn_duplicate_libraries","-emit-executable","-Xlinker","-alias","-Xlinker","_RechercheEmploi_main","-Xlinker","_main","-Xlinker","-rpath","-Xlinker","@loader_path","@/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.product/Objects.LinkFileList","-Xlinker","-rpath","-Xlinker","/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-6.2/macosx","-target","arm64-apple-macosx14.0","-Xlinker","-add_ast_path","-Xlinker","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/Modules/RechercheEmploi.swiftmodule","-plugin-path","/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing","-sdk","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk","-F","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks","-I","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib","-L","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib","-g"]
+
+  "C.RechercheEmploi-arm64-apple-macosx-debug.exe-entitlements":
+    tool: shell
+    inputs: ["/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi-entitlement.plist"]
+    outputs: ["<RechercheEmploi-arm64-apple-macosx-debug.exe-CodeSigning>"]
+    description: "Applying debug entitlements to ./.build/arm64-apple-macosx/debug/RechercheEmploi"
+    args: ["codesign","--force","--sign","-","--entitlements","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi-entitlement.plist","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi"]
+
+  "C.RechercheEmploi-arm64-apple-macosx-debug.module":
+    tool: shell
+    inputs: ["/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/App.swift","/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/Dictee.swift","/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/Etat.swift","/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/PageWeb.swift","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/swift-version--58304C5D6DBC2206.txt","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/sources"]
+    outputs: ["/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/App.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/Dictee.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/Etat.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/PageWeb.swift.o","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/Modules/RechercheEmploi.swiftmodule"]
+    description: "Compiling Swift Module 'RechercheEmploi' (4 sources)"
+    args: ["/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc","-module-name","RechercheEmploi","-emit-dependencies","-emit-module","-emit-module-path","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/Modules/RechercheEmploi.swiftmodule","-output-file-map","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/output-file-map.json","-incremental","-c","@/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/RechercheEmploi.build/sources","-I","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/Modules","-target","arm64-apple-macosx14.0","-incremental","-enable-batch-mode","-serialize-diagnostics","-index-store-path","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/index/store","-Onone","-enable-testing","-j10","-DSWIFT_PACKAGE","-DDEBUG","-DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE","-module-cache-path","/Users/jeremymatter/ai-job-search-app/app/.build/arm64-apple-macosx/debug/ModuleCache","-parseable-output","-Xfrontend","-entry-point-function-name","-Xfrontend","RechercheEmploi_main","-swift-version","5","-plugin-path","/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing","-sdk","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk","-F","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks","-I","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib","-L","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib","-g","-Xcc","-isysroot","-Xcc","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk","-Xcc","-F","-Xcc","/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks","-Xcc","-fPIC","-Xcc","-g","-package-name","app"]
+
+  "PackageStructure":
+    tool: package-structure-tool
+    inputs: ["/Users/jeremymatter/ai-job-search-app/app/Sources/RechercheEmploi/","/Users/jeremymatter/ai-job-search-app/app/Package.swift","/Users/jeremymatter/ai-job-search-app/app/Package.resolved"]
+    outputs: ["<PackageStructure>"]
+    description: "Planning build"
+    allow-missing-inputs: true
+
