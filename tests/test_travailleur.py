@@ -205,3 +205,12 @@ def test_etat_ne_duplique_pas_l_appel_moteur(jeton_, monkeypatch):
     monkeypatch.setattr(moteur, "etat", lambda *a, **k: appels.append("etat") or ok)
     e = TestClient(serveur.app).get("/etat", headers={"Authorization": "Bearer " + jeton_}).json()
     assert e["moteur"] == ok and appels == ["etats"]
+
+
+def test_verifie_dit_que_l_abonnement_ne_suffit_pas(jeton_, monkeypatch):
+    insuffisant = {"installe": True, "connecte": False, "abonnement": "free", "abonnement_insuffisant": True,
+                   "message": moteur.fournisseur("claude").abonnement_insuffisant()}
+    monkeypatch.setattr(cl.Distant, "etat", lambda self: {"moteurs": {"claude": insuffisant}})
+    with pytest.raises(moteur.MoteurImpossible, match="abonnement ne suffit pas") as e:
+        cl.Distant("http://testserver", jeton_).verifie("claude")
+    assert e.value.bloquant

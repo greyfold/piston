@@ -189,7 +189,7 @@ def test_menu_lateral_et_reglages(web, reg):
     assert r.status_code == 200
     reglages = r.text
     contenu = reglages.split("<main>")[1]
-    for href in ("/profil", "/reglages/parcours", "/sources", "/ia", "/connecteurs",
+    for href in ("/profil", "/reglages/parcours", "/reglages/modele-cv", "/sources", "/ia", "/connecteurs",
                  "/confidentialite", "/sante"):
         assert 'class="reglage-ligne" href="%s"' % href in contenu
     assert 'href="/fonctions"' not in contenu                           # pas dans la version 1
@@ -778,6 +778,55 @@ def test_passage_sans_ia_le_dit_et_le_rattrapage_resserre_le_pre_tri(reg, monkey
     assert r["statut"] == "partiel" and "1 annonce(s) sans note ni pré-sélection de l'IA" in r["resume"]
     assert reg.get(ancienne)["statut"] == "C" and "1 annonce(s) d'avant" in r["resume"]
     assert reg.stats()["par_statut"] == {"nouvelle": 1, "C": 1}
+
+
+def test_ia_non_connectee_une_seule_notification_persistante(web, reg, monkeypatch, sans_notification):
+    """Sans IA connectée, chaque passage du matin finissait en échec et en notification : l'absence d'IA
+    est un réglage à faire, pas une panne. Une seule notification, qui reste tant que l'IA n'est pas
+    connectée, et que le premier passage qui la retrouve fait disparaître."""
+    from jobsearch import dossier, evaluation, moteur
+    from jobsearch.moteur import FauxMoteur
+    from test_evaluation import _ev
+    monkeypatch.setattr(evaluation, "profil", lambda: "P")
+    def non_connectee():
+        raise moteur.MoteurNonConnecte("Claude n'est pas connecté dans la machine virtuelle (test)")
+    monkeypatch.setattr(moteur, "ouvrir", non_connectee)
+    from jobsearch.web import app as appli
+    etat_ia = {"connecte": False}
+    monkeypatch.setattr(appli, "ia_connectee", lambda: etat_ia["connecte"])
+    produits = []
+    monkeypatch.setattr(dossier, "a_produire", lambda r: [{"empreinte": "e1", "entreprise": "Exemple SA"}])
+    monkeypatch.setattr(dossier, "produire", lambda r, emp: produits.append(emp) or "pret")
+    monkeypatch.setattr(dossier, "prevenir", lambda *a, **k: None)
+    jr = lambda: FausseSource("job-room", [Annonce("job-room", "1", "Exemple SA", "AI Product Manager")])
+    ids = []
+    for _ in range(2):
+        r = pipeline.Passage(reg, sources={"job-room": jr()}).lancer()
+        assert r["statut"] == "complet" and "sans note" not in r["resume"], r
+        ids.append(r["id"])
+    assert produits == []                                   # aucun dossier tenté sans IA
+    ia = [a for a in sans_notification if "IA" in a[0]]
+    assert len(ia) == 1                                     # une seule fois, pas chaque matin
+    assert pipeline.ia_non_connectee(reg)["passage"] == ids[0]
+
+    def volet():
+        html = unescape(web.get("/sante").text)
+        return html[html.index('id="notifications"'):html.index("</dialog>", html.index('id="notifications"'))]
+    v = volet()
+    assert v.count("Ton IA n'est pas connectée") == 1 and 'href="/ia"' in v
+    assert "une étape a échoué" not in v
+    web.cookies.set("notifs_vues", str(ids[-1]))
+    v = volet()
+    assert "Ton IA n'est pas connectée" in v and " nouvelle\"" not in v   # vue, mais toujours là
+    etat_ia["connecte"] = True                              # connectée entre deux passages : l'entrée s'en va
+    assert "Ton IA n'est pas connectée" not in volet() and pipeline.ia_non_connectee(reg)
+
+    monkeypatch.setattr(moteur, "ouvrir", lambda: FauxMoteur([_ev()]))
+    p = pipeline.Passage(reg, sources={"job-room": jr()})
+    r = p.lancer()
+    assert r["statut"] == "complet", r
+    assert pipeline.ia_non_connectee(reg) is None and produits == ["e1"]
+    assert "Ton IA n'est pas connectée" not in volet()
 
 
 def test_passage_avec_ia_pre_selectionne(reg, monkeypatch):

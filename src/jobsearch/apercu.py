@@ -5,7 +5,8 @@ passent d'une page à l'autre. Un Word est converti en HTML
 (mammoth) avec les styles des modèles livrés (Title, Body Text, Compact) et
 présenté comme une page A4 aux couleurs sobres de l'application : c'est un aperçu
 fidèle au contenu et à la structure, pas au pixel près. Le PDF est imprimé par le
-Chrome de la machine virtuelle à partir de ce même HTML.
+Chrome de la machine virtuelle à partir de ce même HTML. Un Word fait sur un modèle personnel
+(Réglages › Modèle de CV) y garde sa police, ses tailles, ses couleurs et ses marges (`css_du_modele`).
 """
 
 import html
@@ -50,7 +51,7 @@ PAGE = """<!doctype html>
   @page {{ size: A4; margin: 16mm 18mm; }}  /* sur chaque page : une marge sur la feuille n'en mettait qu'en haut de la 1re */
   @media print {{ html {{ background: #fff; }} body {{ padding: 0; }}
     .feuille {{ max-width: none; min-height: auto; box-shadow: none; padding: 0; }}
-    h1, h2, h3 {{ break-after: avoid; }} li, p {{ break-inside: avoid; }} }}
+    h1, h2, h3 {{ break-after: avoid; }} li, p {{ break-inside: avoid; }} }}{supplement}
 </style></head>
 <body><main class="feuille">{contenu}</main></body></html>"""
 
@@ -65,7 +66,82 @@ def docx_en_html(chemin, langue="fr"):
     contenu = re.sub(r"(?:<p>\s*[•·]\s*.*?</p>)+", lambda m: "<ul>" + re.sub(
         r"<p>\s*[•·]\s*(.*?)</p>", r"<li>\1</li>", m.group(0)) + "</ul>", contenu)
     contenu = contenu.replace("</ul><ul>", "")                       # paragraphes consécutifs
-    return PAGE.format(langue=html.escape(langue or "fr"), titre=html.escape(Path(chemin).stem), contenu=contenu)
+    return PAGE.format(langue=html.escape(langue or "fr"), titre=html.escape(Path(chemin).stem), contenu=contenu,
+                       supplement=css_du_modele(chemin))
+
+
+# --- Mise en page d'un modèle personnel ------------------------------------------------------------------
+# Un Word fait sur un modèle personnel (Réglages › Modèle de CV) garde dans l'aperçu et le PDF la police, les
+# tailles, les couleurs et les marges de ses styles ; le reste (puces, espacements) suit la page ci-dessus.
+
+STYLES_CSS = (("Body Text", "body"), ("Title", "h1.titre"), ("Heading 1", "h1"), ("Heading 2", "h2"))
+
+
+def _propriete(style, lire):
+    """Une propriété de police du style, ou de ceux dont il hérite (style de base, puis Normal)."""
+    vus = set()
+    while style is not None and style.style_id not in vus:
+        vus.add(style.style_id)
+        valeur = lire(style.font)
+        if valeur is not None:
+            return valeur
+        style = style.base_style
+    return None
+
+
+def _police_css(nom):
+    nom = re.sub(r"[^\w \-]", "", nom or "").strip()[:60]           # rien qui sorte de la règle CSS
+    return '"%s", Roboto, -apple-system, sans-serif' % nom if nom else None
+
+
+def _couleur(font):
+    """La couleur explicite (RVB) d'une police ; None pour une couleur de thème ou automatique."""
+    from docx.enum.dml import MSO_COLOR_TYPE
+    try:
+        rgb = font.color.rgb if font.color.type == MSO_COLOR_TYPE.RGB else None
+    except (ValueError, AttributeError):
+        return None
+    return str(rgb) if rgb is not None and re.fullmatch(r"[0-9A-Fa-f]{6}", str(rgb)) else None
+
+
+def css_du_modele(chemin):
+    """Les règles CSS tirées des styles d'un Word fait sur un modèle personnel ; vide pour les autres."""
+    from docx import Document
+    from .modeles import MARQUE_PERSONNEL
+    try:
+        doc = Document(str(chemin))
+        if doc.core_properties.identifier != MARQUE_PERSONNEL:
+            return ""
+        styles = {st.name: st for st in doc.styles}
+        regles = []
+        for nom, selecteur in STYLES_CSS:
+            st = styles.get(nom) or (styles.get("Normal") if nom == "Body Text" else None)
+            if st is None:
+                continue
+            decl = []
+            police = _police_css(_propriete(st, lambda f: f.name))
+            taille = _propriete(st, lambda f: f.size)
+            couleur = _propriete(st, _couleur)
+            gras = _propriete(st, lambda f: f.bold)
+            if police:
+                decl.append("font-family: %s" % police)
+            if taille:
+                decl.append("font-size: %gpt" % round(taille.pt, 1))
+            if couleur:
+                decl.append("color: #%s" % couleur)
+            if gras is not None and selecteur != "body":
+                decl.append("font-weight: %d" % (700 if gras else 400))
+            if decl:
+                regles.append("%s { %s; }" % (selecteur, "; ".join(decl)))
+        s = doc.sections[0]
+        marges = (s.top_margin, s.right_margin, s.bottom_margin, s.left_margin)
+        if all(m is not None for m in marges):
+            mm = " ".join("%gmm" % round(m.mm, 1) for m in marges)
+            regles.append("@page { margin: %s; }" % mm)
+            regles.append("@media screen and (min-width: 601px) { .feuille { padding: %s; } }" % mm)
+        return "".join("\n  " + r for r in regles)
+    except Exception:                       # un modèle illisible garde la mise en page de l'application
+        return ""
 
 
 def en_pdf_chrome(docx, langue="fr"):

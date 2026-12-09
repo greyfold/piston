@@ -241,6 +241,14 @@ def test_antigravity_non_connecte(dans_la_vm):
     assert e.value.bloquant
 
 
+def test_antigravity_abonnement_insuffisant(dans_la_vm):
+    sortie = json.dumps({"event": "result", "result": {"status": "ERROR",
+                                                         "error": "Antigravity CLI requires a subscription to Google AI Pro"}})
+    with pytest.raises(moteur.MoteurImpossible, match="abonnement ne suffit pas pour Antigravity") as e:
+        moteur.executer(tache(fournisseur="antigravity"), "x", faux(sortie, [], code=1))
+    assert e.value.bloquant and "Google AI Pro ou Ultra" in str(e.value)
+
+
 def test_antigravity_erreur_de_quota(dans_la_vm):
     sortie = json.dumps({"event": "result", "result": {"status": "ERROR", "error": "RESOURCE_EXHAUSTED: quota"}})
     with pytest.raises(moteur.MoteurImpossible, match="limite d'usage de l'abonnement Google") as e:

@@ -400,6 +400,15 @@ def test_vm_en_demarrage_ecran_bandeau_et_protections(neuve, monkeypatch, reg):
     assert web.get("/api/demarrage").json()["pourcentage"] == 42
     r = web.post("/ia/connexion/claude/demarrer")
     assert r.status_code == 409 and "démarre encore (42 %)" in r.json()["message"]
+    a["en_cours"] = False                                    # VM arrêtée en route : la modale la rallume
+    lances = []
+    monkeypatch.setattr(appmod, "_vm_eteinte", lambda: True)
+    monkeypatch.setattr(vm, "demarrer_en_arriere_plan", lambda: lances.append(1))
+    r = web.post("/ia/connexion/claude/demarrer")
+    assert r.status_code == 409 and "elle redémarre" in r.json()["message"] and lances == [1]
+    assert "jobsearch vm" not in r.json()["message"]
+    monkeypatch.setattr(appmod, "_vm_eteinte", lambda: False)
+    a["en_cours"] = True
 
     profil.terminer_accueil()                                # ouvertures suivantes : l'avancement seul
     page = web.get("/demarrage").text

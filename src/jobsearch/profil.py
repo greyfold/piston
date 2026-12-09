@@ -578,7 +578,7 @@ def _taches_checklist(p, ia_connectee):
         ("ia", "Connecter ton IA", "Pour noter les annonces et écrire tes dossiers", "1 min", "/ia", ia_connectee),
         ("recherche", "Définir ta recherche", "Ce que l'application cherche chaque matin", "1 min", "/profil/recherche", recherche),
         ("identite", "Tes coordonnées", "En tête de tes CV et lettres, et pour les formulaires", "2 min", "/premiers-pas/identite", saisie("identite")),
-        ("dossier", "Ton parcours", "Ton CV, puis un entretien avec l'IA sur chaque poste : des CV et des lettres "
+        ("dossier", "Ton parcours", "Ton CV (ou, sans CV, une conversation), puis un entretien avec l'IA sur chaque poste : des CV et des lettres "
          "fidèles à ton expérience", "15 min", "/premiers-pas/dossier", _parcours_termine()),
         ("criteres", "Ce qui compte pour toi", "Quelques questions à cliquer, pour que l'IA note les annonces "
          "comme tu le ferais", "5 min", "/premiers-pas/criteres", saisie("criteres")),

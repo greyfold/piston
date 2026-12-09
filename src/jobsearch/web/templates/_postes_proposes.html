@@ -20,7 +20,7 @@
   <p class="aide">Les postes proposés par l'IA sont tous dans ta liste.</p>
   {% endif %}
   {% if not pp.parcours %}
-  <p class="aide">Importe ton CV dans <a href="/parcours">Ton parcours</a> : l'IA te proposera des postes d'après ton expérience.</p>
+  <p class="aide">Importe ton CV dans <a href="/parcours">Ton parcours</a>, ou construis-y ta base en conversation si tu n'en as pas : l'IA te proposera des postes d'après ton expérience.</p>
   {% elif ia %}
   <div class="boutons">
     <button type="button" class="discret petit proposer-postes" data-proposer-postes>{{ icone("plus") }}<span>{{ "Proposer d'autres postes d'après mon CV" if pp.propose else "Proposer des postes d'après mon CV" }}</span></button>

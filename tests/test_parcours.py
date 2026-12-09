@@ -147,6 +147,29 @@ def test_ajout_dans_la_salle_puis_entretien(base, monkeypatch):
     assert not parcours._echanges(base, parcours.SUJET_PARCOURS, allemand["id"])
 
 
+def test_sans_cv_en_conversation(base, monkeypatch):
+    """Sans CV, la page vide propose de construire la base en conversation : la salle de l'ajout, avec sa
+    question de départ sans CV, que le premier poste garde comme premier échange de son entretien."""
+    from jobsearch.web import app as appmod
+    monkeypatch.setattr(appmod, "ia_connectee", lambda: True)
+    web = TestClient(appmod.app)
+    page = web.get("/parcours").text
+    assert "Importe ton CV" in page and "Pas de CV" in page and 'href="/parcours/ajout#entretien"' in page
+    page = web.get("/parcours/ajout").text
+    assert escape(parcours.QUESTION_SANS_CV) in page and escape(parcours.QUESTION_AJOUT) not in page
+    assert 'name="genre" value="poste"' in page and "Ta base, sans CV" in page
+    assert 'href="/parcours#base"' not in page                       # base vide : pas d'ancre vers elle
+
+    r = web.post("/parcours/ajouter", data={"genre": "poste", "titre": "Designer", "organisation": "Exemple SA"},
+                 follow_redirects=False)
+    assert r.headers["location"] == "/parcours#entretien"
+    ajout, depart = parcours.etat_entretien(base)["echanges"]
+    assert ajout["question"] == parcours.QUESTION_SANS_CV and depart["question"].startswith("Parle-moi de ton poste")
+    # La base n'est plus vide : la salle reprend la question d'ajout ordinaire.
+    page = web.get("/parcours/ajout").text
+    assert escape(parcours.QUESTION_AJOUT) in page and escape(parcours.QUESTION_SANS_CV) not in page
+
+
 def test_reprendre_passe_devant(base):
     """Rouvrir un élément le met en tête de l'entretien, même si un autre attendait."""
     parcours.importer_cv(base, CV, c=moteur.FauxMoteur([_import()]))

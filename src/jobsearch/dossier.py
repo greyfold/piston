@@ -659,24 +659,35 @@ def controler(f, dossier, pieces, couverture, fixe, pages=None):
 
 
 def modele_word(piece):
-    """Le modèle Word de la pièce, livré avec l'application."""
+    """Le modèle Word de la pièce : le modèle personnel importé dans les réglages, sinon celui livré."""
     from . import modeles
     return modeles.chemin(piece)
 
 
-def rendre_docx(markdown, cible, piece):
-    """Word à partir du modèle (styles conservés, contenu remplacé)."""
+# Un modèle personnel peut manquer d'un style attendu : le plus proche qu'il a prend le relais.
+REPLIS_STYLES = {"Title": ("Heading 1",), "Heading 2": ("Heading 1",), "Compact": ("Body Text",),
+                 "Body Text": ()}
+
+
+def rendre_docx(markdown, cible, piece, modele=None):
+    """Word à partir du modèle (styles, mise en page, en-tête et pied conservés, contenu remplacé)."""
     from docx import Document
-    doc = Document(str(modele_word(piece)))
+    from docx.enum.style import WD_STYLE_TYPE
+    from . import modeles
+    modele = Path(modele or modele_word(piece))
+    doc = Document(str(modele))
     corps = doc.element.body
     for el in list(corps):
         if not el.tag.endswith("sectPr"):
             corps.remove(el)
+    # Marque lue par l'aperçu et le PDF : seul un Word fait sur un modèle personnel en reprend la mise en page.
+    doc.core_properties.identifier = modeles.MARQUE_PERSONNEL if modele != modeles.livre(piece) else ""
     texte = markdown.split("\n---", 1)[-1] if piece == "lettre" else markdown
     # Les modèles pandoc nomment leurs styles « Heading 1 » ; python-docx traduit ce nom
     # avant de chercher. On passe donc l'objet style lui-même.
-    styles = {st.name: st for st in doc.styles}
-    style = lambda nom, repli="Normal": styles.get(nom) or styles.get(repli)
+    styles = {st.name: st for st in doc.styles if st.type == WD_STYLE_TYPE.PARAGRAPH}
+    style = lambda nom: next((styles[n] for n in (nom,) + REPLIS_STYLES.get(nom, ()) + ("Normal",) if n in styles),
+                             None)
     for ligne in texte.splitlines():
         l = ligne.rstrip()
         if not l.strip():
@@ -699,6 +710,14 @@ def rendre_docx(markdown, cible, piece):
             if morceau:
                 p.add_run(morceau).bold = bool(i % 2)
     doc.save(str(cible))
+
+
+def exemple_docx(cible, piece="cv"):
+    """Le modèle en usage, rempli du CV d'exemple qui montre chaque style : l'export des réglages, et
+    l'aperçu de la page Modèle de CV."""
+    from . import modeles
+    rendre_docx(modeles.EXEMPLE_CV, cible, piece)
+    return cible
 
 
 def _interrompu(d):

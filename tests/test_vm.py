@@ -94,8 +94,41 @@ def test_copie_du_code_sans_donnees(tmp_path):
 
 
 def test_connexion_exige_une_vm_demarree(lima):
-    with pytest.raises(vm.VMImpossible, match="démarrer d'abord"):
+    with pytest.raises(vm.VMImpossible, match="arrêtée : rouvre la connexion"):
         vm.connexion()
+
+
+def test_demarrer_relance_une_vm_dite_allumee_qui_ne_repond_plus(lima, monkeypatch):
+    """Fermer puis rouvrir l'application en une minute : Lima dit encore « Running » (son agent s'éteint),
+    mais la VM ne répond plus. Le démarrage termine l'agent et rallume la VM au lieu d'échouer."""
+    etat, commandes = lima
+    etat["instance"] = {"name": "jobsearch", "status": "Running"}
+    sourde = vm.EXECUTER
+
+    def executer(cmd, **kw):
+        if cmd[1] == "shell" and cmd[-1] == "true" and etat["instance"]["status"] == "Running":
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="instance is stopped")
+        return sourde(cmd, **kw)
+    monkeypatch.setattr(vm, "EXECUTER", executer)
+    monkeypatch.setattr(vm, "_tuer_agents", lambda: etat["instance"].update(status="Stopped"))
+    monkeypatch.setattr(vm, "etat_a_jour", lambda: None)
+    monkeypatch.setattr(vm, "ports_a_jour", lambda i: True)
+    monkeypatch.setattr(vm, "travailleur_etat", lambda: {"version": "1"})
+    assert vm.demarrer(attente_s=1)["version"] == "1"
+    assert ["start", "--tty=false", "jobsearch"] in commandes
+
+
+def test_vm_eteinte_et_demarrage_en_arriere_plan(lima, monkeypatch, tmp_path):
+    etat, _ = lima
+    monkeypatch.setattr(vm, "en_demarrage", lambda: False)
+    assert not vm.eteinte()                                   # pas de VM : rien à rallumer ici
+    etat["instance"] = {"name": "jobsearch", "status": "Stopped"}
+    assert vm.eteinte()
+    monkeypatch.setattr(vm, "en_demarrage", lambda: True)
+    assert not vm.eteinte()                                   # un démarrage est déjà en route
+    lances = []
+    vm.demarrer_en_arriere_plan(popen=lambda cmd, **kw: lances.append((cmd, kw)))
+    assert "'vm', 'demarrer'" in lances[0][0][-1] and lances[0][1]["start_new_session"]
 
 
 def test_deconnexion_dans_la_vm(lima):

@@ -320,6 +320,15 @@ def notifications(reg, vu=None):
                       "lignes": [etat["texte"], "Ouvre l'application le matin, ou lance un passage depuis la "
                                                 "barre des menus."], "quand": "", "detail": "", "etapes": [],
                       "nouvelle": True})
+    ia = _ia_non_connectee(reg)
+    if ia:
+        # Une seule entrée, tant que l'IA n'est pas connectée, au lieu d'un échec à chaque passage ;
+        # « nouvelle » seulement jusqu'à ce que la personne l'ait vue.
+        liste.append({"id": None, "niveau": "attention", "titre": "Ton IA n'est pas connectée",
+                      "lignes": ["Les annonces restent à trancher sans note ni pré-sélection, et les dossiers "
+                                 "ne s'écrivent pas."],
+                      "lien": {"href": "/ia", "texte": "Connecter ton IA"}, "quand": ia.get("le") or "",
+                      "detail": "", "etapes": [], "nouvelle": int(ia.get("passage") or 0) > vu})
     for r in runs:
         if r["statut"] == "complet":
             niveau, titre = "ok", "Passage terminé"
@@ -338,6 +347,18 @@ def notifications(reg, vu=None):
     nouvelles = [n for n in liste if n["nouvelle"]]
     niveau = max((n["niveau"] for n in nouvelles), key=_GRAVITE.get, default="ok")
     return {"liste": liste, "nouvelles": len(nouvelles), "niveau": niveau, "dernier": dernier}
+
+
+def _ia_non_connectee(reg):
+    """L'IA vue non connectée par un passage, sauf si elle l'est depuis (connexion faite entre deux passages)."""
+    from ..pipeline import ia_non_connectee
+    ia = ia_non_connectee(reg)
+    if not ia:
+        return None
+    try:
+        return None if ia_connectee() else ia
+    except Exception:
+        return ia
 
 
 def _notifications(request):
@@ -1305,6 +1326,8 @@ def etat_ia(fid=None, etats_vm=None):
     e = dict((etats_vm if etats_vm is not None else _etats_vm()).get(f.id) or {"installe": False, "connecte": False, "message": "état inconnu"})
     if e.get("connecte"):
         e["message"] = (e.get("message") or "Connecté") + " (machine virtuelle)"
+    elif e.get("abonnement_insuffisant"):
+        e["message"] = e.get("message") or f.abonnement_insuffisant()
     elif e.get("installe", True):
         e["message"] = "%s n'est pas connecté dans la machine virtuelle : « Se connecter » sur la page IA" % f.nom
     return e
@@ -1428,6 +1451,7 @@ GROUPES_REGLAGES = (
     ("Toi", (
         ("/profil", "Ma recherche", "identite", "Identité, poste recherché, pré-tri, critères, formation, langues et objectifs."),
         ("/reglages/parcours", "Ton parcours", "base", "Expériences, formations et compétences ; export et import d'un fichier."),
+        ("/reglages/modele-cv", "Modèle de CV", "dossier", "La mise en page Word de tes CV ; export et import d'un modèle."),
     )),
     ("Services connectés", (
         ("/sources", "Sources", "globe", "Les sites et pages carrière interrogés à chaque passage."),
@@ -1526,6 +1550,72 @@ def _reglages_parcours_importer(contenu, remplacer):
 
 def _retour_parcours(msg, ok):
     return RedirectResponse("/reglages/parcours?msg=%s&ok=%d" % (quote(msg), int(ok)), status_code=303)
+
+
+# --- Modèle de CV : export, import, retour au modèle livré -------------------------------------------
+
+
+@app.get("/reglages/modele-cv", response_class=HTMLResponse)
+def reglages_modele_cv_page(request: Request):
+    """Le modèle Word des CV : personnel ou livré, l'export, l'import et un aperçu d'exemple."""
+    from .. import modeles
+    return page(request, "reglages_modele_cv.html", modele=modeles.etat("cv"),
+                styles_attendus=modeles.STYLES_ATTENDUS, taille_max=modeles.TAILLE_MAX // (1024 * 1024))
+
+
+def _exemple_cv(dossier_tmp):
+    return dossier.exemple_docx(Path(dossier_tmp) / "Modele-CV.docx", "cv")
+
+
+@app.get("/reglages/modele-cv/exporter")
+def reglages_modele_cv_exporter():
+    """Le modèle en usage, rempli d'un CV d'exemple qui montre chaque style, à modifier dans Word."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        contenu = _exemple_cv(tmp).read_bytes()
+    return Response(contenu, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": 'attachment; filename="Modele-CV.docx"'})
+
+
+@app.get("/reglages/modele-cv/apercu", response_class=HTMLResponse)
+def reglages_modele_cv_apercu():
+    """Le CV d'exemple mis en page comme le seront l'aperçu et le PDF de chaque CV."""
+    import tempfile
+    from .. import apercu
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            return HTMLResponse(apercu.docx_en_html(_exemple_cv(tmp), "fr"))
+        except Exception as e:
+            return HTMLResponse("Aperçu impossible : %s" % type(e).__name__, status_code=500)
+
+
+@app.post("/reglages/modele-cv/importer")
+async def reglages_modele_cv_importer(request: Request):
+    from .. import modeles
+    form = await request.form()
+    fichier = form.get("fichier")
+    if fichier is None or not getattr(fichier, "filename", ""):
+        return _retour_modele_cv("Choisis un document Word (.docx).", False)
+    contenu = await fichier.read(modeles.TAILLE_MAX + 1)
+    try:
+        absents = await run_in_threadpool(modeles.importer, "cv", contenu)
+    except modeles.ModeleInvalide as e:
+        return _retour_modele_cv("Modèle non importé : %s." % e, False)
+    if absents:
+        return _retour_modele_cv("Modèle importé. Il lui manque %s : un style voisin les remplace." % ", ".join(
+            "« %s »" % s for s in absents), True)
+    return _retour_modele_cv("Modèle importé : tes prochains CV le suivront.", True)
+
+
+@app.post("/reglages/modele-cv/retablir")
+def reglages_modele_cv_retablir():
+    from .. import modeles
+    modeles.retablir("cv")
+    return _retour_modele_cv("Modèle livré rétabli : tes prochains CV le suivront.", True)
+
+
+def _retour_modele_cv(msg, ok):
+    return RedirectResponse("/reglages/modele-cv?msg=%s&ok=%d" % (quote(msg), int(ok)), status_code=303)
 
 
 @app.post("/cles/{nom}/{action}")
@@ -1676,6 +1766,18 @@ def _demarrage_vm():
         return vm.avancement()
     except Exception:
         return None
+
+
+def _vm_eteinte():
+    """Vrai si, en mode distant, la VM existe mais est arrêtée et que rien ne la démarre."""
+    from .. import vm
+    from ..travailleur import client as travailleur
+    if not travailleur.distant():
+        return False
+    try:
+        return vm.eteinte()
+    except Exception:
+        return False
 
 
 @app.get("/api/demarrage")
@@ -1873,6 +1975,11 @@ def ia_connexion_demarrer(fournisseur: str):
     if a and a["en_cours"]:                       # la connexion se fait dans la VM : elle doit être prête
         return JSONResponse({"etat": "echec", "message": "la machine virtuelle démarre encore (%d %%) : tu pourras "
                              "te connecter dans environ %d min" % (a["pourcentage"], a["reste_min"])}, status_code=409)
+    if _vm_eteinte():                             # arrêtée entre-temps : l'application la rallume elle-même
+        from .. import vm
+        vm.demarrer_en_arriere_plan()
+        return JSONResponse({"etat": "echec", "message": "la machine virtuelle était arrêtée : elle redémarre "
+                             "(une à deux minutes), puis « Réessayer »"}, status_code=409)
     autre = next((f for f in etats_fournisseurs() if f["id"] != fournisseur and f["etat"].get("connecte")), None)
     if autre:                                     # un seul fournisseur actif à la fois
         return JSONResponse({"etat": "echec", "message": "déconnecte d'abord %s : un seul fournisseur à la fois"
@@ -1886,6 +1993,13 @@ def ia_connexion_etat():
     e = connexion_ia.etat()
     if e.get("etat") == "connecte":
         oublier_etat_ia()                         # l'interface se rouvre tout de suite
+        # Connecté, mais l'offre du compte n'ouvre pas la commande (offre gratuite) : la modale le dit.
+        try:
+            ia = etat_ia(e.get("fournisseur"))
+        except Exception:
+            ia = {}
+        if ia.get("abonnement_insuffisant"):
+            return dict(e, etat="echec", message=ia.get("message"))
     return e
 
 
@@ -2080,9 +2194,12 @@ def page_parcours_ajout(request: Request):
         genre = request.query_params.get("genre", "")
         genre = genre if genre in parcours.GENRES else ""
         de = _venu_de(request)
+        # Base vide : pas de CV importé, la base se construit ici en conversation (question de départ à part).
+        vide = parcours.vide(reg)
         return page(request, "parcours_ajout.html", genre=genre, genres=parcours.GENRES, cadres=parcours.CADRES,
-                    sous=parcours.SOUS, champs=parcours.champs_ajout(genre), arbre=parcours.arbre(reg),
-                    question=parcours.QUESTION_AJOUT, question_champs=parcours.QUESTIONS_CHAMPS.get(genre, ""),
+                    sous=parcours.SOUS, champs=parcours.champs_ajout(genre), arbre=parcours.arbre(reg), vide=vide,
+                    question=parcours.QUESTION_SANS_CV if vide else parcours.QUESTION_AJOUT,
+                    question_champs=parcours.QUESTIONS_CHAMPS.get(genre, ""),
                     de=de, suite="?de=" + de if de else "")
     finally:
         reg.cx.close()

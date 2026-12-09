@@ -174,6 +174,12 @@
         <button class="go grand" {% if not ia %}disabled{% endif %}>Importer mon CV</button>
       </div>
     </form>
+    {# Sans CV : la base se construit en conversation, dans la salle de l'ajout (base vide : question sans CV). #}
+    <div class="plus-tard">
+      <p class="fort">Pas de CV ?</p>
+      <p>Construis ta base en conversation : tu ajoutes tes expériences une à une, et l'IA te pose ses questions sur chacune.</p>
+      <p><a class="bouton" href="/parcours/ajout{{ suite }}#entretien">Construire ma base en conversation</a></p>
+    </div>
   </section>
   {% else %}
   <div class="parcours-colonne">

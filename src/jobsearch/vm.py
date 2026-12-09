@@ -587,6 +587,9 @@ def _demarrer(attente_s, annoncer):
         e = etat_a_jour()
         if e is not None:
             return e
+        if not _repond():                         # éteinte, mais son agent Lima vit encore
+            _tuer_agents()
+            i = instance()
     if not i:
         a = Avancement(["creation", "systeme", "installation", "lancement"], True, annoncer)
     elif i.get("status") != "Running":
@@ -600,6 +603,33 @@ def _demarrer(attente_s, annoncer):
         raise
     a.finir()
     return e
+
+
+def _repond():
+    """La VM répond-elle vraiment ? Lima la dit « Running » tant que son agent vit, y compris pendant
+    qu'il s'éteint après un arrêt : fermer puis rouvrir l'application en une minute (09.12) laissait
+    le démarrage la croire allumée, puis échouer sur « instance is stopped »."""
+    try:
+        return _lima("shell", "--workdir", "/", nom(), "--", "true", timeout=30).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def eteinte():
+    """Vrai si la VM existe, est arrêtée et qu'aucun démarrage n'est en route."""
+    return not en_demarrage() and (instance() or {}).get("status") not in (None, "Running")
+
+
+def demarrer_en_arriere_plan(popen=subprocess.Popen):
+    """`jobsearch vm demarrer` dans un processus à part, comme au lancement de l'application : la VM
+    éteinte en cours de route (fermeture manquée, arrêt du menu) se rallume sans passer par le terminal.
+    Son avancement se suit comme celui du lancement (`avancement`, bandeau des pages)."""
+    import sys
+    (DATA / "logs").mkdir(parents=True, exist_ok=True)
+    with open(DATA / "logs" / "vm-demarrage.log", "ab") as journal:
+        popen([sys.executable, "-c", "import sys; from jobsearch.cli import main; sys.exit(main(['vm', 'demarrer']))"],
+              stdin=subprocess.DEVNULL, stdout=journal, stderr=subprocess.STDOUT, start_new_session=True,
+              cwd=os.path.expanduser("~"))
 
 
 def _demarrer_suivi(a, i, attente_s):
@@ -686,7 +716,7 @@ def connexion(fournisseur="claude"):
     from .moteur import fournisseurs
     f = fournisseurs.get(fournisseur)
     if (instance() or {}).get("status") != "Running":
-        raise VMImpossible("démarrer d'abord la machine virtuelle : jobsearch vm demarrer")
+        raise VMImpossible("la machine virtuelle est arrêtée : rouvre la connexion, l'application la redémarre")
     exiger_espace(LIBRE_MIN_GO["demarrer"])
     _lima("shell", "--workdir", "/", nom(), "--", "pkill", "-f", MOTIFS_CONNEXION[f.id], timeout=30)
     return subprocess.call([limactl(), "shell", "--workdir", "/", nom(), "--", "bash", "-lc", f.connexion()],

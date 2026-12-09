@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_macros.html" import confirmation, entete_reglage, icone %}
+{% block contenu %}
+{% call entete_reglage(reglage) %}Exporte le modèle, change ses styles dans Word, puis importe-le : tes prochains CV le suivront.{% endcall %}
+
+{# Lignes de réglage comme sur « Ton parcours » : le modèle en usage (et le retour au modèle livré), l'export,
+   l'import en modale. L'aperçu montre le CV d'exemple tel que l'aperçu et le PDF des CV le reprennent. #}
+<ul class="reglages-liste" id="modele-cv">
+  <li><div class="reglage-ligne">
+    {{ icone("dossier") }}
+    <span class="texte"><span class="titre">Modèle en usage
+        {% if modele.personnel %}<span class="puce B">personnel</span>{% else %}<span class="puce">livré</span>{% endif %}</span>
+      <span class="description">{% if modele.personnel %}Importé le {{ modele.date.strftime("%d.%m.%Y") }}.
+        {% else %}Le modèle sobre de l'application : A4, Arial, titres bleu nuit.{% endif %}</span></span>
+    {% if modele.personnel %}
+    <form method="post" action="/reglages/modele-cv/retablir" id="form-retablir">
+      <button type="button" class="discret petit" data-confirmer-modale="confirmer-retablir">Revenir au modèle livré</button>
+    </form>
+    {% endif %}
+  </div></li>
+  <li><a class="reglage-ligne" href="/reglages/modele-cv/exporter" download>
+    {{ icone("exporter") }}
+    <span class="texte"><span class="titre">Exporter</span>
+      <span class="description">Le modèle en usage, rempli d'un CV d'exemple qui montre chaque style.</span></span>
+    {{ icone("suivant") }}
+  </a></li>
+  <li><button type="button" class="reglage-ligne" data-ouvrir-modale="importer-modele" aria-haspopup="dialog" aria-controls="importer-modele">
+    {{ icone("importer") }}
+    <span class="texte"><span class="titre">Importer un modèle</span>
+      <span class="description">Un document Word (.docx) dont l'application reprend les styles et la mise en page.</span></span>
+    {{ icone("suivant") }}
+  </button></li>
+</ul>
+
+{% if modele.absents %}
+<p class="bandeau attention"><span class="point"></span>Il manque à ton modèle {% for s in modele.absents %}« {{ s }} »{{ ", " if not loop.last }}{% endfor %} : un style voisin {{ "les remplace" if modele.absents | length > 1 else "le remplace" }}.</p>
+{% endif %}
+
+<h2 class="section-base">Aperçu</h2>
+<div class="apercu">
+  <iframe src="/reglages/modele-cv/apercu" title="Aperçu d'un CV d'exemple avec ce modèle" loading="lazy" scrolling="no" data-hauteur-contenu></iframe>
+</div>
+<p class="petit muet">Le PDF reprend la police, les tailles, les couleurs et les marges du modèle ; le fichier Word garde aussi son en-tête et son pied de page.</p>
+
+<dialog class="modale large" id="importer-modele" aria-labelledby="importer-modele-titre" aria-describedby="importer-modele-texte">
+  <div class="modale-tete"><h2 id="importer-modele-titre">Importer un modèle</h2>
+    <p class="petit muet" id="importer-modele-texte">Les styles {% for s in styles_attendus %}« {{ s }} »{{ ", " if not loop.last }}{% endfor %} mettent en forme chaque CV ; le texte du document est remplacé.</p></div>
+  <form method="post" action="/reglages/modele-cv/importer" enctype="multipart/form-data">
+    <label class="depot">
+      <input type="file" name="fichier" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required data-fichier>
+      {{ icone("dossier") }}
+      <span><b data-nom-fichier>Choisir le fichier</b><span class="muet petit">Document Word .docx, {{ taille_max }} Mo au plus</span></span>
+    </label>
+    <div class="actions-modale">
+      <button type="button" class="lien-neutre" data-fermer-modale>Annuler</button>
+      <button class="go">Importer</button>
+    </div>
+  </form>
+</dialog>
+{% if modele.personnel %}
+{{ confirmation("confirmer-retablir", "Revenir au modèle livré ?",
+     "Ton modèle personnel sera effacé ; exporte-le d'abord pour le garder. Les CV déjà faits ne changent pas.",
+     "Revenir au modèle livré", "form-retablir", "retablir", "1") }}
+{% endif %}
+{% endblock %}

@@ -190,8 +190,16 @@ class Fournisseur:
         if any(x in bas for x in ("usage limit", "limit reached", "rate limit", "quota", "429", "resource_exhausted")):
             return m.MoteurImpossible("limite d'usage de l'abonnement %s atteinte (%s)" % (self.editeur, (texte or "").strip()[:120]),
                                       bloquant=True)
+        if m.sans_acces(texte):
+            return m.MoteurImpossible(self.abonnement_insuffisant(), bloquant=True)
         return m.MoteurImpossible("%s : %s" % (t.nom, (texte or "sans message").strip()[:300]
                                                + (" (code %s)" % code if code not in (None, 0) else "")))
+
+    def abonnement_insuffisant(self):
+        """Le message montré quand le compte est connecté mais que son offre n'ouvre pas la commande."""
+        return ("Ton abonnement ne suffit pas pour %s : il faut %s. Change d'offre sur %s, ou connecte un autre "
+                "fournisseur sur la page IA" % (self.nom, self.infos.get("abonnement") or "un abonnement payant",
+                                                 self.infos.get("site") or self.editeur))
 
     def refuser_mcp(self, t):
         if t.mcp:

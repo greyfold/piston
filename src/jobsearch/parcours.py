@@ -966,6 +966,9 @@ def reprendre(reg, ident):
 # engagement enchaîne sur l'entretien, dans la même salle : l'ajout y reste comme premier échange.
 
 QUESTION_AJOUT = "Qu'ajoutes-tu à ta base ?"
+# Sans CV, la base se construit dans cette même salle : la question de départ le dit, puis l'ajout suit son cours.
+QUESTION_SANS_CV = ("Pas de CV : on construit ta base ensemble, une expérience après l'autre. Par quoi commences-tu ? "
+                    "Ton poste actuel ou le dernier est un bon départ.")
 QUESTIONS_CHAMPS = {
     "poste": "L'essentiel du poste : l'intitulé, l'employeur, les dates. Ensuite, quelques questions pour faire "
              "ressortir ce que tu y as accompli.",
@@ -1014,11 +1017,13 @@ def resume(e):
 
 def ajouter_en_entretien(reg, genre, titre, parent=None, **champs):
     """Ajoute un élément saisi dans la salle de l'entretien. Un poste ou un engagement y garde l'ajout comme
-    premier échange et reçoit aussitôt sa question de départ : il devient l'élément en entretien."""
+    premier échange et reçoit aussitôt sa question de départ : il devient l'élément en entretien. Dans une base
+    vide (sans CV), ce premier échange garde la question de départ sans CV."""
+    question = QUESTION_SANS_CV if vide(reg) else QUESTION_AJOUT
     ident = ajouter(reg, genre, titre, parent=parent, origine="saisie", citation=titre, **champs)
     if genre in CADRES:
         e = element(reg, ident)
-        _poser_question(reg, SUJET_PARCOURS, ident, QUESTION_AJOUT,
+        _poser_question(reg, SUJET_PARCOURS, ident, question,
                         dict(appui_fixe("Question écrite d'avance : ce que tu ajoutes à ta base, en quelques champs."),
                              ajout=True))
         reg.cx.execute("UPDATE parcours_echanges SET reponse=?, repondu_le=? WHERE id=(SELECT MAX(id) FROM "

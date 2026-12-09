@@ -94,9 +94,11 @@ class Distant:
         f = moteur.fournisseur(fournisseur)
         e = self.etat()
         etat_ = (e.get("moteurs") or {}).get(f.id) or (e.get("moteur") if f.id == "claude" else None) or {}
+        if etat_.get("abonnement_insuffisant"):
+            raise moteur.MoteurNonConnecte(etat_.get("message") or f.abonnement_insuffisant())
         if not etat_.get("connecte"):
-            raise moteur.MoteurImpossible("%s n'est pas connecté dans la machine virtuelle : « Se connecter » "
-                                          "sur la page IA de l'application" % f.nom, bloquant=True)
+            raise moteur.MoteurNonConnecte("%s n'est pas connecté dans la machine virtuelle : « Se connecter » "
+                                           "sur la page IA de l'application" % f.nom)
         self.fournisseur = f.id
         return self
 

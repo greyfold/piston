@@ -27,6 +27,20 @@ class Delai(Exception):
     pass
 
 
+# Méta de la base : l'IA n'est pas connectée. Posée par le premier passage qui le voit (son id), levée
+# par le premier qui la retrouve. Le volet des notifications en garde une seule entrée, tant qu'elle dure.
+IA_NON_CONNECTEE = "ia_non_connectee"
+
+
+def ia_non_connectee(reg):
+    """{"passage": id, "le": date} si un passage a vu l'IA non connectée et qu'aucun ne l'a retrouvée depuis."""
+    v = reg.meta(IA_NON_CONNECTEE)
+    try:
+        return json.loads(v) if v else None
+    except ValueError:
+        return None
+
+
 def clore_interrompus(reg):
     """Clôt en « interrompu » les passages restés « démarré » dont le processus est mort.
 
@@ -89,6 +103,7 @@ class Passage:
         self._sources = sources
         self.echecs = []
         self.a_configurer = []       # (source, message, nouveau) : un réglage à faire, pas une panne
+        self.sans_ia = False         # le moteur d'IA n'est pas connecté (vu à l'évaluation)
         self.resume = {}
 
     # --- Mécanique des étages ---------------------------------------------
@@ -360,6 +375,11 @@ class Passage:
                 n["a_evaluer"] = len(lot)
                 try:
                     c = self._moteur if hasattr(self, "_moteur") else moteur.ouvrir()
+                except moteur.MoteurNonConnecte as e:
+                    # Aucune IA connectée : un réglage à faire, pas une panne. Le passage reste complet et
+                    # la personne n'en a qu'une notification, qui reste tant que l'IA n'est pas connectée.
+                    n["ignoree"] = str(e)
+                    self._noter_ia(False)
                 except evaluation.EvaluationImpossible as e:
                     # Sans l'IA, les annonces restent à trancher sans note ni pré-sélection : la
                     # personne doit le savoir (13.11 : 31 annonces hors métier faute de VM démarrée).
@@ -368,6 +388,7 @@ class Passage:
                         self.echecs.append(("évaluation", "%d annonce(s) sans note ni pré-sélection de l'IA : %s"
                                             % (len(lot), e)))
                 else:
+                    self._noter_ia(True)
                     try:
                         n.update(evaluation.evaluer_lot(self.reg, lot, c=c, texte_profil=texte_profil,
                                                         budget=self._budget))
@@ -379,6 +400,9 @@ class Passage:
         with self.etape("dossiers") as n:
             # Rattrapage : un Go dont le dossier n'a pas pu se faire au moment du clic.
             lot = dossier.a_produire(self.reg)[:int(self.p.get("dossiers_par_passage", 3))]
+            if lot and self.sans_ia:
+                # Sans IA, chaque dossier échouerait et préviendrait la personne, chaque matin.
+                n["ignoree"], n["en_attente"], lot = "IA non connectée", len(lot), []
             n["a_produire"], n["prets"], n["a_revoir"], n["echecs"] = len(lot), 0, 0, 0
             for f in lot:
                 try:
@@ -406,6 +430,25 @@ class Passage:
         for lieu in c.get("jobup_lieux") or [CANTONS[x] for x in c.get("cantons") or [] if x in CANTONS]:
             out += src.chercher(mots, lieu, jours, requete=etiquette)
         return out
+
+    def _noter_ia(self, connectee):
+        """Pose ou lève IA_NON_CONNECTEE. Seul le premier passage qui voit l'IA non connectée prévient
+        sur le Mac ; les suivants n'ajoutent rien, et l'entrée du volet s'en va dès qu'elle est connectée."""
+        self.sans_ia = not connectee
+        deja = self.reg.meta(IA_NON_CONNECTEE)
+        if connectee:
+            if deja:
+                self.reg.cx.execute("DELETE FROM meta WHERE cle=?", (IA_NON_CONNECTEE,))
+                self.reg.commit()
+            return
+        if deja:
+            return
+        self.reg.poser_meta(IA_NON_CONNECTEE, json.dumps({"passage": self.id, "le": maintenant()}))
+        self.reg.commit()
+        if self.notifier_fin:
+            notifier("Piston · IA à connecter",
+                     "Sans IA, les annonces restent à trancher sans note ni pré-sélection et les dossiers "
+                     "ne s'écrivent pas. Connecte ton IA dans l'application.", lien="/ia")
 
     def _noter_a_configurer(self, nom, e):
         """Une source qui attend un réglage de la personne (connecteur à activer sur claude.ai) :

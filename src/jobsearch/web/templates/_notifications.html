@@ -21,6 +21,7 @@
           <p class="titre">{{ n.titre }}{% if n.nouvelle %}<span class="cache"> (nouveau)</span>{% endif %}</p>
           {% if n.quand %}<p class="meta">{{ n.quand | moment_fr }}{% if n.detail %} · {{ n.detail }}{% endif %}</p>{% endif %}
           {% for l in n.lignes %}<p>{{ l }}</p>{% endfor %}
+          {% if n.lien %}<p><a class="bouton petit" href="{{ n.lien.href }}">{{ n.lien.texte }}</a></p>{% endif %}
           {% if n.etapes %}
           <details class="appuis">
             <summary><span>Détail des étapes</span>{{ icone("chevron", "icone chevron") }}</summary>
