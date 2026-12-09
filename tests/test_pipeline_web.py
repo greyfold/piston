@@ -524,6 +524,26 @@ def test_apercu_et_mots_cles_dans_la_page(web, reg, tmp_path, monkeypatch):
     assert lances == [(e, ["discovery"], "vrai")] and "ok=1" in r.headers["location"]
 
 
+def test_mots_cles_d_une_ancienne_mesure_refaits_a_l_affichage(web, reg, tmp_path):
+    """Un motscles.json d'une version plus ancienne de la mesure (« nbsp » parmi les termes) est refait à
+    la volée ; le fichier n'est pas réécrit."""
+    import json as _json
+    from jobsearch import dossier as dmod
+    e = annonce(reg, statut="retenue", texte=FR, langue="fr")
+    d = tmp_path / "dossiers" / "y"
+    d.mkdir(parents=True)
+    (d / "CV.md").write_text("# Camille Exemple\nGestion de projet agile.\n", encoding="utf-8")
+    (d / "Annonce.md").write_text("# Exemple SA — PM\n\nGestion de projet agile&nbsp;; gestion de projet agile, "
+                                  "roadmap produit, roadmap produit.\n", encoding="utf-8")
+    ancien = _json.dumps({"taux": 10, "presents": [], "absents": [["nbsp", 13]], "format": []})
+    (d / "motscles.json").write_text(ancien, encoding="utf-8")
+    reg.cx.executescript(dmod.SCHEMA)
+    reg.cx.execute("INSERT INTO dossiers (empreinte, etat, chemin, couverture) VALUES (?,?,?,?)", (e, "pret", str(d), 10))
+    reg.commit()
+    page = web.get("/dossier/" + e).text
+    assert 'value="nbsp"' not in page and 'value="roadmap produit"' in page
+    assert (d / "motscles.json").read_text(encoding="utf-8") == ancien
+
 def test_carte_go_courte_le_detail_sur_l_annonce(web, reg):
     """La ligne d'un oui reste courte : la note, l'intitulé, l'employeur et l'état du dossier ; un clic ouvre le
     détail à droite, avec l'adéquation complète (critères non tenus, signaux)."""
@@ -542,6 +562,20 @@ def test_carte_go_courte_le_detail_sur_l_annonce(web, reg):
     detail = page.split('id="detail"')[1]                               # le premier oui est ouvert par défaut
     assert "Bon alignement produit et IA." in detail and "Allemand B2–C1 exigé." in detail
     assert 'aria-current="page">Adéquation' in detail                   # pas de dossier : l'adéquation
+
+
+def test_ligne_oui_dossier_en_preparation_tourne(web, reg):
+    """Un dossier en préparation se voit dans la liste : sa pilule porte un petit .spinner, qui disparaît une fois
+    le dossier fini."""
+    from jobsearch import dossier as dmod
+    e = annonce(reg, statut="retenue", texte=FR)
+    dmod.demarrer(reg, e)
+    ligne = web.get("/").text.split('id="retenues"')[1].split('id="detail"')[0]
+    assert '<span class="puce  en-cours"><span class="spinner" aria-hidden="true"></span>en préparation</span>' in ligne
+    reg.cx.execute("UPDATE dossiers SET etat='pret' WHERE empreinte=?", (e,))
+    reg.commit()
+    ligne = web.get("/").text.split('id="retenues"')[1].split('id="detail"')[0]
+    assert "dossier prêt" in ligne and "spinner" not in ligne
 
 
 def test_carte_go_marquer_envoyee_remplace_postuler(web, reg, tmp_path):
@@ -713,7 +747,8 @@ def test_courrier_a_trancher_propose_et_se_cherche(web, reg, jobroom_en_service)
     page = web.get("/").text
     assert 'href="/?sel=courrier-c1"' in page[page.index('id="courrier"'):page.index('id="detail"')]
     bloc = web.get("/?sel=courrier-c1").text.split('id="detail"')[1]   # le courrier choisi s'ouvre à droite
-    assert 'data-filtre="cand-c1"' in bloc and 'optgroup label="Les plus probables"' in bloc
+    assert 'id="cand-c1" name="empreinte" aria-label="Candidature" required data-liste-recherche' in bloc
+    assert 'optgroup label="Les plus probables"' in bloc and "data-filtre" not in bloc
     assert ('<option value="%s" selected' % e) in bloc                  # l'ancien rattachement à Losinger est oublié
     assert '<option value="accuse" selected>Accusé de réception</option>' in bloc
     assert bloc.count('value="%s"' % e) == 1 and 'Ignorer</button>' in bloc and "formnovalidate" in bloc

@@ -106,6 +106,22 @@ def cmd_sauvegarder(a):
     print("Sauvegarde : %s" % sauvegarder(Registre()))
 
 
+def cmd_reprendre(a):
+    """Reprend un export de l'ancienne recherche (annonces, pièces, parcours, profil), après une sauvegarde."""
+    from . import reprise
+    from .pipeline import sauvegarder
+    reg = Registre()
+    try:
+        print("Sauvegarde : %s" % sauvegarder(reg))
+        b = reprise.reprendre(a.dossier, reg, parcours_mode=a.parcours, avec_profil=not a.sans_profil)
+    except reprise.RepriseInvalide as e:
+        print("Rien n'a été repris : %s" % e, file=sys.stderr)
+        return 1
+    finally:
+        reg.fermer()
+    print(json.dumps(b, ensure_ascii=False, indent=2, default=str))
+
+
 def cmd_web(a):
     import uvicorn
     w = reglages().get("web") or {}
@@ -526,6 +542,14 @@ def main(argv=None):
     s.add_argument("--acces", default="en session", choices=ACCES)
     s.add_argument("--remarques")
     s.set_defaults(f=cmd_source)
+    s = sp.add_parser("reprendre", help="reprend l'export d'une ancienne recherche (annonces.json, parcours.json, "
+                                        "profil.json, fichiers/) sans rien écraser")
+    s.add_argument("dossier", help="le dossier de l'export")
+    s.add_argument("--parcours", choices=["rattacher", "ajouter", "remplacer", "non"], default="rattacher",
+                   help="rattacher (défaut) : sous les expériences déjà saisies ; ajouter : à côté ; "
+                        "remplacer : à la place ; non : pas de parcours")
+    s.add_argument("--sans-profil", action="store_true", help="ne touche pas au profil")
+    s.set_defaults(f=cmd_reprendre)
     s = sp.add_parser("annonce", help="ajoute une annonce à la main (lien ou texte), puis l'évalue")
     s.add_argument("action", choices=["ajouter"])
     s.add_argument("--url", help="lien de l'annonce (Job-Room, jobup, jobs.ch ou page de l'employeur)")

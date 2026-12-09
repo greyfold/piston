@@ -36,6 +36,27 @@ class ServeurTest:
     donnees: dict[str, Any]
 
 
+
+def pdf_texte(lignes):
+    """Un PDF d'une page A4 aux lignes de texte données (Helvetica), pour l'aperçu page par page et son calque de
+    texte sélectionnable."""
+    flux = "BT /F1 14 Tf 60 780 Td 20 TL " + " ".join("(%s) '" % l.replace("\\", "").replace("(", "").replace(")", "")
+                                                      for l in lignes) + " ET"
+    objets = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+              "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R "
+              "/Resources << /Font << /F1 5 0 R >> >> >>",
+              "<< /Length %d >>\nstream\n%s\nendstream" % (len(flux), flux),
+              "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    sortie, places = "%PDF-1.4\n", []
+    for i, o in enumerate(objets, 1):
+        places.append(len(sortie))
+        sortie += "%d 0 obj\n%s\nendobj\n" % (i, o)
+    xref = len(sortie)
+    sortie += "xref\n0 %d\n0000000000 65535 f \n" % (len(objets) + 1)
+    sortie += "".join("%010d 00000 n \n" % p for p in places)
+    sortie += "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objets) + 1, xref)
+    return sortie.encode("latin-1")
+
 def _port_libre() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -55,6 +76,10 @@ def serveur_piston(reg, tmp_path: Path, monkeypatch, peupler: bool = True):
     monkeypatch.setattr(dossier, "DATA", tmp_path)
     monkeypatch.setattr(entretiens, "DATA", tmp_path)
     monkeypatch.setattr("jobsearch.pipeline.DATA", tmp_path)
+    # La file des retouches ne part pas : les commentaires du scénario restent en attente, figés pour l'écran.
+    from jobsearch import retouches
+    monkeypatch.setattr(retouches, "lancer_file", lambda emp: None)
+    monkeypatch.setattr(retouches, "reprendre", lambda reg_: [])
 
     donnees = peupler_scenario_complet(reg, tmp_path) if peupler else {}
     port = _port_libre()
@@ -206,7 +231,8 @@ def peupler_scenario_complet(reg, tmp_path: Path) -> dict[str, Any]:
     dos_dir = tmp_path / "dossiers" / "arc-lemanique-tech"
     dos_dir.mkdir(parents=True, exist_ok=True)
     modeles_dir = Path(__file__).resolve().parents[1] / "src" / "jobsearch" / "modeles"
-    (dos_dir / "CV.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+    (dos_dir / "CV.pdf").write_bytes(pdf_texte(["Camille Exemple", "Directrice Produit", "Experience",
+                                                 "Pilote la strategie produit d'une equipe de six personnes"]))
     (dos_dir / "CV.docx").write_bytes((modeles_dir / "CV.docx").read_bytes())
     (dos_dir / "Lettre.docx").write_bytes((modeles_dir / "Lettre.docx").read_bytes())
     (dos_dir / "analyse.md").write_text("# Analyse\n\nTrès bonne adéquation avec le poste.\n", encoding="utf-8")
@@ -215,6 +241,31 @@ def peupler_scenario_complet(reg, tmp_path: Path) -> dict[str, Any]:
         "INSERT INTO dossiers (empreinte, etat, debut, fin, chemin) VALUES (?, 'pret', ?, ?, ?)",
         (emp_ret, aujourd_hui.isoformat(), aujourd_hui.isoformat(), str(dos_dir)),
     )
+    # Une retouche du CV à valider (carte, tableau Avant / Après, bandeaux) et une préférence retenue
+    # (Réglages › Préférences d'écriture). Pas de Lettre.md : sa date déclencherait un rendu PDF.
+    (dos_dir / "CV.md").write_text("# Camille Exemple\n## Directrice Produit\n## Expérience\n"
+                                   "- Piloté la stratégie produit d'une équipe de six personnes\n", encoding="utf-8")
+    from jobsearch import retouches
+    retouches._schema(reg)
+    reg.cx.execute(
+        "INSERT INTO retouches (empreinte, piece, demande, pourquoi, etat, cree_le, decide_le, resume, lecon, portee, "
+        "lecon_active) VALUES (?, 'cv', ?, ?, 'gardee', ?, ?, ?, ?, 'generale', 1)",
+        (emp_ret, "Chiffre la taille de l'équipe", "Les recruteurs veulent voir que je dirige", aujourd_hui.isoformat(),
+         aujourd_hui.isoformat(), "La puce dit la taille de l'équipe.", "Toujours chiffrer la taille des équipes dirigées"))
+    reg.cx.execute(
+        "INSERT INTO retouches (empreinte, piece, demande, passage, etat, cree_le, resume, changements, ecart, alertes, "
+        "refus, faits_nouveaux, lecon, portee, couverture_avant, couverture_apres) "
+        "VALUES (?, 'cv', ?, ?, 'a_valider', ?, ?, ?, ?, ?, ?, ?, ?, 'generale', 72, 78)",
+        (emp_ret, "Mets la stratégie produit en avant dans le profil", "Piloté la stratégie produit",
+         aujourd_hui.isoformat(), "Le profil commence par la stratégie produit ; le reste est inchangé.",
+         '[{"avant": "Piloté la stratégie produit", "apres": "Défini et piloté la stratégie produit", '
+         '"raison": "La demande vise la stratégie produit.", "verifie": true}]',
+         '[{"avant": ["- Piloté la stratégie produit"], "apres": ["- Défini et piloté la stratégie produit"]}]',
+         '["La retouche fait échouer : CQ-02 aucun tiret cadratin."]', "Aucun chiffre de chiffre d'affaires dans ton parcours.",
+         '["Lancement de deux produits en 2024"]', "Ouvrir le profil sur la compétence clé de l'annonce"))
+    # Deux commentaires dans la file du dossier, l'un sur un passage, l'autre sur la pièce entière.
+    retouches.commenter(reg, emp_ret, "cv", "Dis plutôt que je l'ai définie", "Piloté la stratégie produit")
+    retouches.commenter(reg, emp_ret, "cv", "Plus court : les recruteurs lisent vite")
 
     # 3. Une annonce en entretien avec fiche d'entretien demain
     emp_ent = annonce(

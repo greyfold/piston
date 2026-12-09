@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_macros.html" import entete_reglage, etat_vide %}
+{% block contenu %}
+{% call entete_reglage(reglage) %}Ce que l'IA a retenu de tes retouches : chaque préférence retenue s'applique à tes prochains CV ou lettres.{% endcall %}
+
+{% for cle, nom, liste in groupes %}
+<h2 class="section-base" id="{{ cle }}">{{ nom }}</h2>
+{% if liste %}
+{# Lignes de réglage : la préférence et d'où elle vient à gauche, l'interrupteur à droite (Nexus Switch). #}
+<ul class="reglages-liste">
+  {% for x in liste %}{% set actif = x.lecon_active %}
+  <li class="reglage-ligne" id="preference-{{ x.id }}">
+    <span class="texte"><span class="titre" id="pref-{{ x.id }}">{{ x.lecon }}</span>
+      <span class="description">De ta retouche du {{ x.cree_le | date_fr }}{% if x.entreprise %} ({{ x.entreprise }}){% endif %} : « {{ x.demande }} »{% if x.pourquoi %}, parce que « {{ x.pourquoi }} »{% endif %}{% if x.etat == "annulee" %} · retouche annulée{% endif %}</span></span>
+    <form method="post" action="/reglages/preferences/{{ x.id }}">
+      <input type="hidden" name="actif" value="{{ '0' if actif else '1' }}">
+      <button class="interrupteur{{ ' actif' if actif }}" role="switch" aria-checked="{{ 'true' if actif else 'false' }}" aria-labelledby="pref-{{ x.id }}">
+        <span class="curseur" aria-hidden="true"></span></button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+{{ etat_vide("modele", "Aucune préférence pour " ~ ("le CV" if cle == "cv" else "la lettre"), "Demande une retouche dans l'onglet Dossier d'une annonce : l'IA en tirera une préférence, que tu choisis de retenir.", compact=true, id="vide-" ~ cle) }}
+{% endif %}
+{% endfor %}
+{% endblock %}

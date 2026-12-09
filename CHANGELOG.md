@@ -13,6 +13,42 @@ l'application est en essai et peut changer d'une version à l'autre.
   en reprend la police, les tailles, les couleurs, le filet des sections et les marges. Un fichier qui ne peut
   pas servir est refusé sans rien changer ; un style absent est remplacé par un voisin. Le modèle est effacé
   avec tes données.
+- **Retouches du CV et de la lettre** (onglet Dossier) : tu sélectionnes un passage dans l'aperçu, PDF ou
+  Word, et tu le commentes, ou tu fais un commentaire général. Chaque commentaire part aussitôt dans la colonne
+  de droite : l'IA les traite un par un, les autres attendent leur tour, et tu vois celui en cours travailler ;
+  un résultat qui arrive remonte en tête, non lu, et la page se met à jour seule (jamais pendant une saisie).
+  L'IA ne touche qu'à ce que tu as commenté, sans rien inventer, et dit ce qu'elle a changé et ce qu'elle a
+  refusé. Revenir sur une retouche ne défait qu'elle, même si d'autres sont passées depuis ailleurs dans le
+  document.
+  L'application vérifie l'écart réel, les passages cités et les contrôles du dossier avant et après ; tu
+  gardes la retouche ou reviens à la version d'avant. Chaque retouche est journalisée, et la préférence qu'elle
+  révèle, si tu la retiens, s'applique à tes dossiers suivants (Réglages › Préférences d'écriture).
+- **Mots-clés du poste en gras dans le CV** : dans le profil et les puces d'expérience, l'IA met en gras les
+  termes qui répondent le plus directement à l'annonce, sous sa forme exacte (au plus deux par puce, trois dans
+  le profil, jamais une phrase entière) ; un recruteur qui ne lit que le gras voit pourquoi le profil convient.
+  Le Word retire le gras en trop. La mesure des mots-clés n'en dépend pas.
+- **Intitulés accordés** : le titre du CV et les postes occupés s'écrivent au féminin, au masculin ou en forme
+  neutre selon la civilité du profil, désormais demandée à l'accueil (« Cheffe de projet », « Projektleiterin ») ;
+  la lettre s'accorde de même. Sans civilité, rien ne change.
+
+### Corrigé
+
+- **Un dossier en préparation reprend à la réouverture** : quitter l'application pendant qu'un dossier se
+  prépare ne le laisse plus « interrompu ». À la réouverture, il attend que l'IA soit prête (la machine
+  virtuelle redémarre) puis repart là où il s'était arrêté : les pièces déjà écrites sont gardées, seules les
+  suivantes s'écrivent, et une notification dit quand il est prêt. Une révision du CV interrompue est rendue et
+  contrôlée telle qu'elle était. Un dossier que le passage du matin prépare déjà n'est pas lancé deux fois.
+- **Mots-clés de l'annonce plus précis** (onglet Dossier) : les termes ne contiennent plus de « nbsp » ni
+  d'autres entités HTML, et l'apostrophe changée en tiret (« l-Unité ») ou la ligature (« œuvre ») ne donne plus
+  de mots tronqués. Ne comptent plus : les noms de personnes à contacter, les sigles et noms des services qui
+  recrutent, la présentation de l'employeur, ses avantages, le calendrier et la façon de postuler, ni les mots
+  vagues (« équivalent », « vie », « expérience professionnelle »). Un même terme au singulier et au pluriel ne
+  compte qu'une fois, et les termes de plusieurs mots passent devant les mots seuls. Les dossiers existants sont
+  remesurés à l'affichage.
+- **Courrier des employeurs : la candidature se cherche dans la liste** : le choix de la candidature à laquelle
+  répond un courrier est une liste déroulante avec recherche intégrée, comme dans le profil ; on tape quelques
+  lettres (dans n'importe quel ordre) et la liste garde ses groupes « Les plus probables » et « Autres
+  candidatures ». Elle remplace le champ de recherche séparé et la liste native, illisible dans l'application Mac.
 
 ## 0.6.0 — 2026-12-01 (version d'essai)
 

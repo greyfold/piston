@@ -234,6 +234,59 @@ def page_png(chemin, n):
     return _page_png(str(chemin), Path(chemin).stat().st_mtime_ns, n)
 
 
+def texte_pdf(chemin):
+    """Le texte de chaque page d'un PDF, ligne par ligne, avec sa place en fractions de la page : [[(gauche, haut,
+    largeur, hauteur, texte)]]. Sert de calque sélectionnable sur l'image de la page (_dossier.html), pour
+    commenter un passage ; vide pour une page sans texte."""
+    return _texte_pdf(str(chemin), Path(chemin).stat().st_mtime_ns)
+
+
+@lru_cache(maxsize=16)
+def _texte_pdf(chemin, _version):
+    import pypdfium2 as pdfium
+    pdf = pdfium.PdfDocument(chemin)
+    try:
+        return tuple(_lignes_page(pdf[i]) for i in range(len(pdf)))
+    finally:
+        pdf.close()
+
+
+def _lignes_page(page):
+    """Les caractères de la page regroupés en lignes : même hauteur (ils se recouvrent verticalement) et à la
+    suite l'un de l'autre (une ligature recule un peu, une colonne voisine est loin)."""
+    largeur, hauteur = page.get_size()
+    tp = page.get_textpage()
+    try:
+        n = tp.count_chars()
+        texte = tp.get_text_range(0, n) if n else ""
+        lignes, cur = [], None
+        for i in range(min(n, len(texte))):
+            ch = texte[i]
+            if ch in "\r\n":
+                cur = None
+                continue
+            if ch in "\x02\ufffe":                  # trait d'union de fin de ligne
+                ch = "-"
+            g, b, d, h = tp.get_charbox(i, loose=True)
+            haut = h - b
+            if d <= g or haut <= 0:
+                if cur and ch == " ":
+                    cur[4] += " "
+                continue
+            recouvre = min(cur[3], h) - max(cur[1], b) if cur else 0
+            if cur and recouvre > .5 * min(haut, cur[3] - cur[1]) and g > cur[0] and -haut <= g - cur[2] < .9 * haut:
+                cur[1], cur[2], cur[3] = min(cur[1], b), max(cur[2], d), max(cur[3], h)
+                cur[4] += ch
+            else:
+                cur = [g, b, d, h, ch]
+                lignes.append(cur)
+        return tuple((round(g / largeur, 4), round(1 - h / hauteur, 4), round((d - g) / largeur, 4),
+                      round((h - b) / hauteur, 4), t.rstrip())
+                     for g, b, d, h, t in lignes if t.strip())
+    finally:
+        tp.close()
+
+
 @lru_cache(maxsize=32)
 def _pages(chemin, _version):
     import pypdfium2 as pdfium

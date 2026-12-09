@@ -54,7 +54,10 @@ def test_consigne_du_dossier_ne_change_qu_aux_endroits_voulus():
     # 27.10 : deux pages pour le CV et guides de Harvard, ajoutés à la fin des consignes.
     ordre = (" (profil, compétences, expérience, formation, certifications, langues), une seule colonne",
              ", dans cet ordre : profil, expérience, compétences, formation, certifications, langues ; une seule colonne")
-    assert pieces["cv"].startswith(AVANT_["cv"].replace(*ordre) + " Le CV tient sur 2 pages A4 au plus")
+    # 09.12 : le titre du CV s'accorde à la civilité du profil (dossier.ACCORDS).
+    accord = ("« ## <titre exact de l'annonce> »",
+              "« ## <titre exact de l'annonce, accordé selon la règle d'accord s'il y en a une> »")
+    assert pieces["cv"].startswith(AVANT_["cv"].replace(*ordre).replace(*accord) + " Le CV tient sur 2 pages A4 au plus")
     assert pieces["lettre"].startswith(AVANT["pieces"]["lettre"] + "\n\nRègles des guides de Harvard")
     # 09.11 : la ligne ORP et la rubrique Job-Room s'écrivent sans Claude (dossier.completer_envoi).
     envoi = AVANT["pieces"]["envoi"].replace(", assignation ORP non)", ")").split(", « ## 5. Job-Room »")[0]
@@ -65,7 +68,11 @@ def test_consigne_du_dossier_ne_change_qu_aux_endroits_voulus():
     assert regles in AVANT["dossier"]
     attendu = (avec_parcours(AVANT["dossier"]).replace("à laquelle il a dit Go", "à laquelle Camille a dit Go")
                .replace(regles, ""))
+    v = dossier._valeurs()
+    attendu = (attendu.replace("le titre exact de l'annonce.\n", "le titre exact de l'annonce%s.\n" % v["accord_titre"])
+               .replace("\nRéponds uniquement", v["accord"] + "\nRéponds uniquement"))
     assert dossier.consigne() == attendu
+    assert dossier.regles_absolues() + "\nRéponds uniquement par le contenu Markdown demandé, sans préambule." == attendu
     assert "Camille a relu" in dossier.REVISION % dossier._valeurs()
 
 

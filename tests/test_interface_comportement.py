@@ -14,7 +14,7 @@ import json
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
-from interface_helpers import ouvrir_contexte, serveur_piston
+from interface_helpers import dossier_captures, ouvrir_contexte, serveur_piston
 
 pytestmark = pytest.mark.interface
 
@@ -400,6 +400,26 @@ def test_tableau_de_bord_detail_et_onglets_annonce(navigateur, reg, tmp_path, mo
                 page.locator('.liste-volet a', has_text="Responsable Plateforme").first.click()
             assert "sel=" in page.url and "Préparation" in page.content()
 
+            # La liste garde sa position : une ligne choisie en bas de la liste ne la fait pas remonter en haut,
+            # et la ligne ouverte est marquée active
+            page.set_viewport_size({"width": 1280, "height": 420})
+            page.goto(f"{srv.url}/?ensuite=1", wait_until="networkidle")
+            liste = page.locator(".volet-liste")
+            assert liste.evaluate("l => l.scrollHeight > l.clientHeight"), "La liste devrait défiler à cette hauteur"
+            liste.evaluate("l => { l.scrollTop = l.scrollHeight; }")
+            avant = liste.evaluate("l => l.scrollTop")
+            assert avant > 0
+            derniere = page.locator(".liste-volet .ligne-liste > a").last
+            with page.expect_navigation():
+                derniere.click()
+            expect(page.locator(".ligne-liste.actif > a[aria-current='true']")).to_have_count(1)
+            apres = page.locator(".volet-liste").evaluate("l => l.scrollTop")
+            assert abs(apres - avant) <= 2, f"La liste est remontée : {avant} -> {apres}"
+            # Une arrivée sans clic (adresse tapée, retour du menu) repart du haut
+            page.goto(f"{srv.url}/?ensuite=1", wait_until="networkidle")
+            assert page.locator(".volet-liste").evaluate("l => l.scrollTop") == 0
+            page.set_viewport_size({"width": 1280, "height": 800})
+
             # Onglets de la page annonce
             emp_ret = srv.donnees["retenue"]
             page.goto(f"{srv.url}/annonce/{emp_ret}", wait_until="networkidle")
@@ -429,7 +449,7 @@ def test_tableau_de_bord_detail_et_onglets_annonce(navigateur, reg, tmp_path, mo
 
 
 def test_menu_actions_et_filtre_optgroup(navigateur, reg, tmp_path, monkeypatch):
-    """Éprouve `details.menu-actions` (ouverture, Échap, clic extérieur) et `input[data-filtre]` sur le courrier."""
+    """Éprouve `details.menu-actions` (ouverture, Échap, clic extérieur) et la liste avec recherche du courrier."""
     with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
         context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
         try:
@@ -449,18 +469,29 @@ def test_menu_actions_et_filtre_optgroup(navigateur, reg, tmp_path, monkeypatch)
             page.locator("h1").first.click()
             assert menu.get_attribute("open") is None
 
-            # 2. Filtre optgroup dans le volet courrier sur /?ensuite=1
+            # 2. Choix de la candidature d'un courrier : liste déroulante avec recherche, groupes gardés
             page.goto(f"{srv.url}/?ensuite=1", wait_until="networkidle")
             with page.expect_navigation():
                 page.locator('.liste-volet a', has_text="Suite à votre candidature").first.click()
-            filtre = page.locator("input[data-filtre]").first
-            if filtre.count():
-                liste_id = filtre.get_attribute("data-filtre")
-                filtre.fill("vaudoise")
-                val = page.locator(f"#{liste_id}").input_value()
-                assert val == srv.donnees["candidature"]
-                filtre.fill("introuvable-zzzz")
-                assert page.locator(f"#{liste_id}").input_value() == ""
+            choix = page.locator(".choix-candidature .liste-recherche").first
+            combo = choix.locator('input[role="combobox"]')
+            select = choix.locator('select[name="empreinte"]')
+            expect(select).to_be_hidden()
+            assert combo.get_attribute("required") is not None and select.get_attribute("required") is None
+            combo.click()
+            panneau = choix.locator("ul.panneau-liste")
+            expect(panneau).to_be_visible()
+            assert panneau.locator("li.groupe").count() >= 1           # titres des optgroup repris
+            combo.fill("vaudoise")
+            expect(panneau.locator('[role="option"]')).to_have_count(1)
+            page.keyboard.press("Enter")
+            assert select.input_value() == srv.donnees["candidature"]
+            assert "Vaudoise" in combo.input_value()
+            combo.fill("introuvable-zzzz")
+            expect(panneau.locator("li.vide")).to_have_text("Aucun résultat")
+            page.keyboard.press("Escape")
+            assert select.input_value() == srv.donnees["candidature"]  # le choix d'avant revient
+            expect(panneau).to_be_hidden()
             assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
         finally:
             context.close()
@@ -593,5 +624,108 @@ def test_zone_depot_fichier_et_postes_proposes(navigateur, reg, tmp_path, monkey
                 )
                 assert "Head of Product" in valeurs
             assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()
+
+
+SELECTIONNER_JS = """([selecteur, debut, fin]) => {
+  const el = document.querySelector(selecteur);
+  const doc = el.ownerDocument, r = doc.createRange(), t = el.firstChild;
+  r.setStart(t, debut); r.setEnd(t, Math.min(fin, t.length));
+  const sel = doc.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  el.dispatchEvent(new MouseEvent("mouseup", {bubbles: true}));
+}"""
+
+
+def test_commenter_un_passage_selectionne_dans_l_apercu(navigateur, reg, tmp_path, monkeypatch):
+    """Sélectionner du texte dans l'aperçu PDF (calque de texte) ou Word (cadre) fait paraître « Commenter » ;
+    la modale reprend le passage, et le commentaire rejoint le brouillon de la pièce."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            emp = srv.donnees["retenue"]
+            page.goto(f"{srv.url}/annonce/{emp}?onglet=dossier&doc=CV.pdf", wait_until="networkidle")
+            # Le calque de texte est posé sur l'image, ligne par ligne, à la largeur de la ligne
+            ligne = page.locator(".calque-texte span", has_text="Directrice Produit")
+            expect(ligne).to_have_count(1)
+            boite = ligne.bounding_box()
+            image = page.locator(".page-apercu img").first.bounding_box()
+            assert boite and image and image["x"] < boite["x"] < image["x"] + image["width"] / 2
+            assert 0.1 < boite["width"] / image["width"] < 0.3                   # étirée à la largeur de la ligne
+            bouton = page.locator("[data-bouton-commenter]")
+            expect(bouton).to_be_hidden()
+            page.evaluate(SELECTIONNER_JS, ['.calque-texte span:nth-child(2)', 0, 18])
+            expect(bouton).to_be_visible()
+            captures = dossier_captures()
+            if captures:
+                page.screenshot(path=str(captures / "commenter_selection_pdf.png"))
+            bouton.click()
+            modale = page.locator("#modale-commentaire")
+            expect(modale).to_be_visible()
+            expect(modale.locator("[data-commentaire-citation]")).to_have_text("Directrice Produit")
+            expect(modale.locator("textarea")).to_be_focused()
+            modale.locator("textarea").fill("Mets plutôt l'intitulé de l'annonce")
+            with page.expect_navigation():
+                modale.locator("button.go").click()
+            assert "#apercu" in page.url
+            attente = page.locator(".carte-retouche.en-attente")
+            expect(attente).to_have_count(3)
+            expect(attente.last.locator(".puce")).to_have_text("en attente · 3e")
+            expect(attente.last.locator(".citation-commentaire")).to_have_text("Directrice Produit")
+            expect(page.locator("[data-suivi-retouches]")).to_have_count(1)        # la page suit la file
+
+            # Cliquer ailleurs ou Échap cache le bouton
+            page.evaluate(SELECTIONNER_JS, ['.calque-texte span:nth-child(1)', 0, 7])
+            expect(bouton).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(bouton).to_be_hidden()
+
+            # La file avance : le premier commentaire part (indicateur), puis son résultat remonte en tête, non lu
+            from jobsearch import retouches
+            premier = retouches.file_affichee(retouches.du_dossier(reg, emp))["attente"][0]["id"]
+            retouches.suivante(reg, emp)
+            expect(page.locator(".carte-retouche[aria-busy=true] .spinner")).to_be_visible(timeout=12000)
+            expect(page.locator(".carte-retouche.en-attente")).to_have_count(2)
+            reg.cx.execute("UPDATE retouches SET etat='a_valider', fini_le=?, resume='Fait.', version_avant='x' WHERE id=?",
+                           (retouches.maintenant(), premier))
+            reg.cx.execute("UPDATE dossiers SET etat='pret', etape=NULL WHERE empreinte=?", (emp,))
+            reg.commit()
+            tete = page.locator(".file-retouches > .carte-retouche").first
+            expect(tete).to_have_id(f"retouche-{premier}", timeout=12000)
+            expect(tete.locator("[data-non-lu]")).to_be_visible()
+            expect(tete).to_have_class("carte carte-retouche non-lue")
+            tete.locator("summary").click()
+            expect(tete.locator("[data-non-lu]")).to_have_count(0)
+            for _ in range(20):                                            # la lecture part en arrière-plan
+                if retouches.lire(reg, premier)["lu_le"]:
+                    break
+                page.wait_for_timeout(100)
+            assert retouches.lire(reg, premier)["lu_le"]
+
+            # Pendant une saisie dans une modale, la page ne se recharge pas : elle attend qu'on la ferme
+            page.locator('[data-ouvrir-modale="modale-commentaire-general"]').click()
+            general = page.locator("#modale-commentaire-general")
+            general.locator("textarea").fill("Plus sobre")
+            retouches.suivante(reg, emp)
+            page.wait_for_timeout(5000)
+            expect(general).to_be_visible()
+            expect(general.locator("textarea")).to_have_value("Plus sobre")
+            general.locator("[data-fermer-modale]").click()
+            expect(page.locator(".carte-retouche[aria-busy=true] .spinner")).to_be_visible(timeout=12000)
+
+            # Le Word converti, dans son cadre : la sélection s'y mesure aussi
+            page.goto(f"{srv.url}/annonce/{emp}?onglet=dossier&doc=CV.docx", wait_until="networkidle")
+            cadre = page.frame_locator("iframe[data-commenter]")
+            cadre.locator("main.feuille").evaluate(                 # le modèle livré est vide : un paragraphe
+                "m => { const p = m.ownerDocument.createElement('p'); p.textContent = 'Directrice Produit'; m.append(p); }")
+            premier = cadre.locator("main.feuille p").first
+            premier.evaluate("""el => { const r = el.ownerDocument.createRange(); r.selectNodeContents(el);
+              const s = el.ownerDocument.getSelection(); s.removeAllRanges(); s.addRange(r);
+              el.dispatchEvent(new MouseEvent("mouseup", {bubbles: true})); }""")
+            expect(bouton).to_be_visible()
+            bouton.click()
+            expect(page.locator("#modale-commentaire [data-commentaire-citation]")).to_have_text("Directrice Produit")
+            assert page.locator("#modale-commentaire [data-commentaire-piece]").input_value() == "cv"
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"], erreurs
         finally:
             context.close()

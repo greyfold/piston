@@ -102,7 +102,7 @@
   {% for f in retenues %}{% set e = evals.get(f.empreinte) %}{% set st = statuts_postulation[f.empreinte] %}{% set t = taches_postulation.get(f.empreinte) %}
     {% set sous = f.entreprise ~ (" · " ~ f.lieu if f.lieu else "") ~ (" · " ~ st.detail[:80] if st.detail else "") %}
     {% set note %}{% if e %}<span class="note-glob {{ 'haute' if e.note_globale >= 80 else 'moyenne' if e.note_globale >= 50 else 'basse' }}" title="Adéquation globale : profil, annonce et critères">{{ e.note_globale }}<small>/100</small></span>{% endif %}{% endset %}
-    {% set puce %}{{ puce_statut(st.puce, st.classe) }}{% if st.active and t %}<span class="cache" data-suivi-tache="{{ t.id }}">{{ t.libelle }}</span>{% endif %}{% endset %}
+    {% set puce %}{{ puce_statut(st.puce, st.classe, en_cours=st.active) }}{% if st.active and t %}<span class="cache" data-suivi-tache="{{ t.id }}">{{ t.libelle }}</span>{% endif %}{% endset %}
     {{ ligne_liste(ici ~ f.empreinte, f.titre, sous,
          actif=f.empreinte == choisie, ton="retard" if st.classe == "retard" else "", repere=note, puce=puce) }}
   {% endfor %}

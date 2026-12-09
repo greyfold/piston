@@ -161,6 +161,69 @@ def test_format_du_cv_fige():
     assert "toutes lettres suivies du sigle si elle l'écrit en toutes lettres" in cv
 
 
+def test_mots_cles_en_gras_demandes_a_chaque_ecriture():
+    v = dossier._valeurs()
+    for consigne in (dossier.pieces_a_ecrire()["cv"], dossier.RACCOURCIR % dict(v, pages=3, mots=1000, cible=800, debord=""),
+                     dossier.REVISION % v):
+        assert "Mots-clés en gras" in consigne and "au plus deux passages par puce" in consigne
+        assert "- <puce, ses termes clés pour l'annonce en **gras**>" in consigne
+        assert "le gras seulement sur l'employeur" not in consigne.replace(
+            "le gras seulement sur l'employeur, le nom des blocs de compétences et les termes clés", "")
+
+
+@pytest.mark.parametrize("ligne, attendu", [
+    # Puce : deux passages gardés, le troisième redevient du texte.
+    ("- Piloté la **gestion de projet** et le **budget** avec **Jira**",
+     "- Piloté la **gestion de projet** et le **budget** avec Jira"),
+    # Une phrase entière en gras n'est plus un mot-clé.
+    ("- **Conduit la migration complète du parc applicatif vers le nuage**",
+     "- Conduit la migration complète du parc applicatif vers le nuage"),
+    # Nom d'un bloc de compétences : gardé, et ne compte pas dans les deux passages.
+    ("- **Outils :** **SAP**, **Power BI**, **Excel**", "- **Outils :** **SAP**, **Power BI**, Excel"),
+    ("- **Outils** : SAP, Excel", "- **Outils** : SAP, Excel"),
+    # Profil : trois passages.
+    ("Spécialiste **UX** et **accessibilité**, **design system** et **recherche utilisateur**.",
+     "Spécialiste **UX** et **accessibilité**, **design system** et recherche utilisateur."),
+    # L'employeur, l'en-tête, les intitulés restent tels quels.
+    ("**Employeur** | Lieu | 01.2022 – 12.2024", "**Employeur** | Lieu | 01.2022 – 12.2024"),
+    ("## Expérience", "## Expérience"),
+    # Un « ** » orphelin ne met pas la fin de la ligne en gras ; aucun mot n'est perdu.
+    ("- Lancé le **service en ligne", "- Lancé le service en ligne"),
+    ("- **Métier :** conseil, **vente", "- **Métier :** conseil, vente"),
+    ("- ****", "- "),
+    ("", ""),
+])
+def test_doser_gras(ligne, attendu):
+    assert dossier.doser_gras(ligne) == attendu
+
+
+def test_mots_cles_en_gras_dans_le_word(isole):
+    from docx import Document
+    cv = ("# Camille Exemple\n## Product Manager\nRue 1 | +41 79 000 00 00 | c@exemple.ch\n## Profil\n"
+          "Product manager orienté **adoption de l'IA**.\n## Expérience\n### Product Manager\n"
+          "**Employeur** | Lausanne | 01.2022 – 12.2024\n- Mené l'**adoption de l'IA** auprès de 300 personnes, "
+          "en **gestion du changement**, avec **Jira**\n## Compétences\n- **Outils :** Jira, Figma\n")
+    cible = isole / "cv.docx"
+    dossier.rendre_docx(cv, cible, "cv")
+    gras = [r.text for p in Document(str(cible)).paragraphs for r in p.runs if r.bold]
+    assert gras == ["adoption de l'IA", "Employeur", "adoption de l'IA", "gestion du changement", "Outils :"]
+    texte = "\n".join(p.text for p in Document(str(cible)).paragraphs)
+    assert "**" not in texte and "avec Jira" in texte
+    # La lettre n'est pas dosée : son texte est rendu tel quel.
+    lettre = isole / "lettre.docx"
+    dossier.rendre_docx("Note\n---\nUn **a** **b** **c** d", lettre, "lettre")
+    assert [r.text for p in Document(str(lettre)).paragraphs for r in p.runs if r.bold] == ["a", "b", "c"]
+
+
+def test_le_gras_ne_change_pas_la_mesure_des_mots_cles():
+    from jobsearch.motscles import analyser
+    annonce_ = ("Nous cherchons un product manager. Vos missions : gestion de projet, gestion de projet agile, "
+                "adoption de l'IA, adoption de l'IA auprès des équipes, conduite du changement.")
+    cv = "## Profil\nGestion de projet et adoption de l'IA, conduite du changement.\n"
+    cv_gras = "## Profil\n**Gestion de projet** et **adoption de l'IA**, **conduite du changement**.\n"
+    assert analyser(cv, annonce_)["taux"] == analyser(cv_gras, annonce_)["taux"]
+
+
 def test_nombre_pages(tmp_path):
     pdf = tmp_path / "x.pdf"
     pdf.write_bytes(b"<< /Type /Pages /Count 2 >> << /Type /Page >> << /Type/Page >>")
@@ -314,3 +377,110 @@ def test_ligne_date_reconnue_tous_les_mois():
                 ligne = lettre.ligne_date("Ville", dt.date(2026, mois, jour), langue)
                 assert lettre.est_ligne_date(ligne), ligne
                 assert lettre.nouvelle_ligne(ligne, dt.date(2027, 1, 2), langue).startswith("Ville, ")
+
+
+# --- Reprise à la réouverture de l'application --------------------------------------------
+
+
+@pytest.fixture
+def reprise(reg, isole, monkeypatch, tmp_path):
+    """Le fil de reprise ouvre sa propre connexion à la base de test ; les notifications sont gardées."""
+    import threading
+    from jobsearch import notify
+    from jobsearch.db import Registre
+    envoyees = []
+    monkeypatch.setattr(dossier, "Registre", lambda: Registre(tmp_path / "test.db"))
+    monkeypatch.setattr(notify, "notifier", lambda titre, texte, urgent=False, **k: envoyees.append(titre))
+
+    def attendre():
+        for t in threading.enumerate():
+            if t.name.startswith("dossier-"):
+                t.join(10)
+        reg.cx.rollback()                       # relire ce que le fil a écrit
+    return envoyees, attendre
+
+
+def test_reprise_garde_les_pieces_deja_ecrites(reg, isole, monkeypatch, reprise):
+    envoyees, attendre = reprise
+    e = annonce(reg, entreprise="Exemple SA", statut="retenue",
+                texte="We are looking for an AI Product Manager. " * 5, langue="en")
+    _, chemin = dossier.demarrer(reg, e)                  # l'application est quittée après deux pièces
+    (chemin / "Analyse.md").write_text(ANALYSE, encoding="utf-8")
+    (chemin / "CV.md").write_text(CV, encoding="utf-8")
+    reg.commit()
+    c = FluxFaux([LETTRE, ENVOI])
+    monkeypatch.setattr(dossier.moteur, "ouvrir", lambda: c)
+    assert dossier.reprendre(reg) == [e]
+    attendre()
+    assert len(c.appels) == 2 and "<cv>" in c.appels[0][1]          # seules la lettre et la fiche sont écrites
+    assert (chemin / "CV.md").read_text(encoding="utf-8") == CV
+    assert dossier.etat(reg, e)["etat"] in ("pret", "a_revoir")
+    assert envoyees and envoyees[0].endswith(" · repris")
+    assert any("repris après l'arrêt" in j["texte"] for j in reg.journal(e))
+
+
+def test_reprise_ne_garde_pas_une_piece_d_avant_le_debut(reg, isole):
+    import os
+    e = annonce(reg, statut="retenue", texte="x")
+    _, chemin = dossier.demarrer(reg, e)
+    (chemin / "Analyse.md").write_text(ANALYSE, encoding="utf-8")
+    (chemin / "CV.md").write_text(CV, encoding="utf-8")
+    vieux = (chemin / "CV.md").stat().st_mtime - 3600 * 24
+    os.utime(chemin / "Analyse.md", (vieux, vieux))         # d'une préparation précédente : refaite
+    assert dossier._deja_ecrites(reg, e) == {}
+    (chemin / "Analyse.md").write_text("", encoding="utf-8")
+    assert dossier._deja_ecrites(reg, e) == {}              # une pièce vide se réécrit
+
+
+def test_reprise_attend_l_ia_puis_renonce(reg, isole, monkeypatch, reprise):
+    envoyees, attendre = reprise
+    e = annonce(reg, statut="retenue", texte="x")
+    dossier.demarrer(reg, e)
+    vu = []
+
+    def absent():
+        vu.append(1)
+        raise dossier.moteur.MoteurImpossible("VM éteinte")
+    monkeypatch.setattr(dossier.moteur, "ouvrir", absent)
+    assert dossier.reprendre(reg, attente_s=0.2, pause_s=0.05) == [e]
+    attendre()
+    d = dossier.etat(reg, e)
+    assert len(vu) >= 2                                     # l'application a réessayé
+    assert d["etat"] == "echec" and "reprise impossible : VM éteinte" in d["erreur"]
+    assert envoyees == ["Dossier en échec"]
+
+
+def test_un_dossier_prepare_ailleurs_n_est_pas_repris(reg, isole, monkeypatch):
+    from jobsearch import hote
+    e = annonce(reg, statut="retenue", texte="x")
+    dossier.demarrer(reg, e)
+    reg.commit()
+    monkeypatch.setattr(dossier.moteur, "ouvrir", lambda: pytest.fail("le passage le prépare déjà"))
+    with hote.verrou(isole / "verrous" / ("dossier-%s.lock" % e)) as pris:
+        assert pris
+        assert dossier.reprendre(reg) == []
+        with pytest.raises(dossier.DossierOccupe):
+            dossier.produire(reg, e, c=FluxFaux([]))
+    assert dossier.etat(reg, e)["etat"] == "en_cours"       # ni en échec, ni recommencé
+
+
+def test_revision_interrompue_est_refinie(reg, isole, monkeypatch, reprise):
+    _, attendre = reprise
+    e = annonce(reg, statut="retenue", texte="x")
+    dossier.demarrer(reg, e)
+    reg.cx.execute("UPDATE dossiers SET etape=? WHERE empreinte=?", (dossier.ETAPE_REVISION, e))
+    reg.commit()
+    finis = []
+    monkeypatch.setattr(dossier.moteur, "ouvrir", lambda: "moteur")
+    monkeypatch.setattr(dossier, "finir", lambda r, emp, c=None: finis.append((emp, c)) or "pret")
+    monkeypatch.setattr(dossier, "_produire", lambda *a: pytest.fail("la révision ne réécrit pas tout le dossier"))
+    assert dossier.reprendre(reg) == [e]
+    assert dossier.etat(reg, e)["etape"] == dossier.ETAPE_REVISION
+    attendre()
+    assert finis == [(e, "moteur")]
+
+
+def test_rien_a_reprendre(reg, isole):
+    e = annonce(reg, statut="retenue", texte="We are looking for an AI Product Manager. " * 5, langue="en")
+    dossier.produire(reg, e, c=FluxFaux([ANALYSE, CV, LETTRE, ENVOI]))
+    assert dossier.reprendre(reg) == []

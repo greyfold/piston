@@ -193,29 +193,6 @@ window.addEventListener("pageshow", function (e) {
     b.textContent = b.dataset.libelle; delete b.dataset.libelle;
   });
 });
-// Recherche dans une liste déroulante : les options qui ne contiennent pas le texte sont retirées
-// (et remises ensuite) ; masquer une option ne marche pas partout, notamment sur iPhone.
-document.querySelectorAll("input[data-filtre]").forEach(function (champ) {
-  var liste = document.getElementById(champ.dataset.filtre);
-  var groupes = Array.prototype.map.call(liste.querySelectorAll("optgroup"), function (g) {
-    return {g: g, options: Array.prototype.slice.call(g.children)};
-  });
-  var vide = liste.querySelector("option[value='']"), libelle = vide && vide.textContent;
-  var plier = function (s) { return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); };
-  champ.addEventListener("input", function () {
-    var mots = plier(champ.value).split(/\s+/).filter(Boolean), premiere = null;
-    groupes.forEach(function (x) {
-      x.options.forEach(function (o) {
-        var garder = mots.every(function (m) { return plier(o.textContent).indexOf(m) >= 0; });
-        if (garder && !premiere) premiere = o;
-        if (garder) x.g.appendChild(o); else if (o.parentNode) o.parentNode.removeChild(o);
-      });
-      x.g.hidden = !x.g.children.length;
-    });
-    if (vide) vide.textContent = mots.length && !premiere ? "— aucune candidature ouverte ne correspond —" : libelle;
-    if (mots.length) liste.value = premiere ? premiere.value : "";   // le premier résultat est choisi
-  });
-});
 // Session Claude en cours : l'état se met à jour toutes les 5 s ; la page se recharge quand elle s'arrête.
 document.querySelectorAll("[data-suivi-tache]").forEach(function (el) {
   var minuterie = setInterval(function () {

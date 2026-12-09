@@ -425,9 +425,9 @@ button.occupe::before {
 .echec-tache { display: inline-block; font-size: .82rem; font-weight: 600; color: var(--alerte); background: var(--alerte-pale); border-radius: 999px; padding: .25rem .6rem; }
 .puce.etat-tache { white-space: normal; max-width: 100%; }
 
-/* Courrier : la candidature se cherche, la liste montre d'abord les plus probables. */
-.courrier .choix-candidature { display: flex; flex-direction: column; gap: .3rem; flex: 1 1 260px; min-width: 0; }
-.courrier .choix-candidature select, .courrier .filtre { width: 100%; }
+/* Courrier : la candidature se cherche (liste déroulante avec recherche), les plus probables d'abord. */
+.courrier .choix-candidature { flex: 1 1 260px; min-width: 0; }
+.courrier .choix-candidature input[type=text] { width: 100%; box-sizing: border-box; }
 
 /* Icônes et accueil (premier remplissage du profil, sans menu) */
 .icone { width: 1em; height: 1em; flex: none; }
@@ -455,7 +455,7 @@ button.go:disabled { opacity: .5; cursor: not-allowed; }
 .champ input[type=text], .champ input[type=date], .champ input[type=password], .champ select { height: 42px; box-sizing: border-box; padding: 0 .85rem; }
 .champ input[type=date] { cursor: pointer; }
 .champ input[type=text]:hover, .champ input[type=date]:hover, .champ input[type=password]:hover, .champ select:hover, .champ .avec-prefixe:hover { border-color: var(--texte); }
-.champ select, .champ .liste-recherche input[type=text] {
+.champ select, .liste-recherche input[type=text] {
   -webkit-appearance: none; appearance: none; cursor: pointer; padding-right: 2.4rem;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2385939a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right .8rem center; background-size: 1rem;
@@ -656,6 +656,7 @@ a.bouton:hover { text-decoration: none; border-color: var(--texte-3); }
 .panneau-liste li.actif { background: var(--surface-2); }
 .panneau-liste li[aria-selected=true] { background: var(--vert-pale); color: var(--vert-fonce); }
 .panneau-liste li.vide { color: var(--texte-2); cursor: default; }
+.panneau-liste li.groupe { padding: .55rem .6rem .25rem; font-size: .75rem; font-weight: 600; color: var(--texte-3); cursor: default; }
 .ajouter-ligne { align-self: flex-start; display: inline-flex; align-items: center; gap: .35rem; margin-top: .5rem; }
 @media (max-width: 640px) {
   .ligne-entete { display: none; }
@@ -1332,6 +1333,49 @@ form[data-postuler] { display: inline; margin: 0; }
 .consigne-mots-cles { margin: 0 0 .35rem; }
 .aide-mots-cles { margin: .35rem 0 0; }
 .detail-mots-cles { margin-top: .7rem; }
+/* Retouches de l'onglet Dossier : une carte par retouche à valider, ses bandeaux et son écart espacés comme la
+   carte des mots-clés ; les retouches passées en repli. */
+.carte-retouche { margin-bottom: 1rem; }
+.detail-retouches { margin: .2rem 0 1rem; }
+/* Commenter un passage (onglet Dossier) : le texte d'une page PDF en calque invisible posé sur son image, pour le
+   sélectionner ; le bouton « Commenter » flotte sous la sélection ; les commentaires en attente citent leur
+   passage. */
+.page-apercu { position: relative; }
+.page-apercu > img { user-select: none; -webkit-user-select: none; }
+.calque-texte { position: absolute; inset: 0; overflow: hidden; line-height: 1; }
+.calque-texte span { position: absolute; white-space: pre; color: transparent; transform-origin: 0 0; cursor: text; }
+/* Sélection translucide : le texte de l'image reste lisible dessous, en clair comme en sombre (la page est blanche). */
+.calque-texte span::selection { background: color-mix(in srgb, var(--vert) 28%, transparent); color: transparent; }
+.bouton-commenter { position: fixed; z-index: 20; background: var(--surface); box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+.citation-commentaire { margin: 0 0 .35rem; padding: .35rem .7rem; border-left: 3px solid var(--vert); color: var(--texte-2);
+  font-size: .85rem; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.modale .citation-commentaire { margin-top: 1rem; -webkit-line-clamp: 6; }
+/* File des retouches (colonne de droite) : une carte par commentaire, le résultat replié sous « Voir la
+   retouche » ; non lu, le bord de la carte prend la couleur de l'action ; en attente, la carte s'efface. */
+.file-retouches { display: flex; flex-direction: column; gap: .75rem; margin-bottom: 1rem; }
+.file-retouches > .carte-retouche { margin-bottom: 0; }
+.carte-retouche.non-lue { border-color: var(--vert); }
+.carte-retouche.en-attente { background: var(--surface-2); }
+.carte-retouche .tete { margin-bottom: .5rem; }
+.pile-puces { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+.texte-commentaire { margin: 0 0 .25rem; font-size: .9rem; overflow-wrap: anywhere; }
+.carte-retouche form { margin: 0; }
+.carte-retouche > .etat-tache { margin-top: .75rem; }
+.detail-retouche { margin-top: .6rem; }
+.detail-retouche > summary { font-size: .88rem; font-weight: 600; cursor: pointer; }
+.detail-retouche > .bandeau, .detail-retouche > .tableau { margin-top: .75rem; }
+.detail-retouche > .ligne-carte, .detail-retouche > .meta { margin-top: .6rem; }
+.detail-retouche > form .boutons { margin-top: .9rem; }
+
+/* Documents à gauche, retouches à droite dès que la zone fait 900 px (requête de conteneur : la page de l'annonce
+   comme le volet de détail) ; en dessous, les retouches passent sous l'aperçu. La colonne reste en vue pendant que
+   l'aperçu défile et défile seule si elle est plus haute que la fenêtre. */
+.documents-retouches { container-type: inline-size; }
+@container (min-width: 900px) {
+  .documents-retouches > .grille-retouches { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 1.5rem; align-items: start; }
+  .colonne-retouches { position: sticky; top: 1rem; max-height: calc(100dvh - 2rem); overflow-y: auto; overscroll-behavior: contain; }
+  .colonne-retouches .tableau th, .colonne-retouches .tableau td { padding: .75rem .9rem; }
+}
 
 /* Vue liste-détail (maquette Figma « Aujourd'hui — fenêtre Mac, trois volets ») : la liste à gauche, le détail de la
    ligne choisie à droite, chacun défile seul ; macros titre_liste / ligne_liste, partiel _volet_detail.html. Sous
@@ -1378,8 +1422,13 @@ html:has(> body.fenetre-mac) { overscroll-behavior: none; }
   padding: .7rem .9rem .7rem calc(1.25rem - 3px); border-left: 3px solid transparent; }
 .ligne-liste > a:hover { text-decoration: none; background: var(--surface-2); }
 .ligne-liste > a:focus-visible { outline: 2px solid var(--vert); outline-offset: -2px; }
-.ligne-liste.actif { background: var(--surface-2); }
-.ligne-liste.actif > a { border-left-color: var(--lien); }
+/* Ligne ouverte à droite : l'état choisi du système (fond --vert-pale, filet --vert, titre --vert-fonce), pour
+   qu'on la retrouve d'un coup d'œil dans une longue liste ; le sous-titre passe en --texte-2 pour tenir l'AA. */
+.ligne-liste.actif { background: var(--vert-pale); }
+.ligne-liste.actif > a { border-left-color: var(--vert); }
+.ligne-liste.actif > a:hover { background: transparent; }
+.ligne-liste.actif .titre-ligne { color: var(--vert-fonce); }
+.ligne-liste.actif .sous-titre-ligne { color: var(--texte-2); }
 .ligne-sans-detail { gap: .75rem; padding: .75rem 1rem .75rem 1.25rem; }
 .action-ligne { flex: none; padding-right: .9rem; }
 .ligne-sans-detail .action-ligne { padding: 0; }
@@ -1394,6 +1443,9 @@ html:has(> body.fenetre-mac) { overscroll-behavior: none; }
 .ligne-sans-detail .titre-ligne { color: var(--texte); }
 .sous-titre-ligne { font-size: .75rem; color: var(--texte-3); overflow-wrap: anywhere; }
 .ligne-liste .puce { flex: none; }
+/* Pilule d'un travail en cours (dossier en préparation) : le .spinner, réduit, devant le texte. */
+.puce.en-cours { display: inline-flex; align-items: center; gap: .4rem; }
+.puce.en-cours > .spinner { width: .75rem; height: .75rem; margin: 0; border-width: 2px; }
 .chevron-ligne { flex: none; width: .95rem; height: .95rem; color: var(--texte-3); }
 .pied-liste { margin: .5rem 1rem 0 1.25rem; }
 .volet-liste .premiers-pas { margin: 1rem; }
