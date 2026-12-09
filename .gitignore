@@ -5,7 +5,23 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 dist/
-app/.build/
+plateformes/*/app/.build/
+plateformes/*/app/target/
+plateformes/*/app/node_modules/
+plateformes/*/app/gen/
 .cache/
 .ruff_cache/
 .impeccable/hook.cache.json
+
+# Clés et secrets : jamais dans le dépôt (les garder dans ~/.config/piston)
+*.key
+*.key.pub
+*.pass
+*.pem
+*.pfx
+*.p12
+.env
+.env.*
+
+# Vidéos de présentation (brag) : produites à part, jamais dans le dépôt
+brag-output*/

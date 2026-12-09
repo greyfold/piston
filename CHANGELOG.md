@@ -3,6 +3,54 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
+## Non publié
+
+### Ajouté
+
+- **Ton propre modèle de CV** (Réglages › Personnalisation du CV) : l'un des cinq modèles s'exporte en Word,
+  rempli d'un CV d'exemple qui montre chaque style ; retouché dans Word, il s'importe et devient un sixième
+  choix, « Ton modèle ». Le Word des CV garde ses styles, ses marges, son en-tête et son pied de page ; le PDF
+  en reprend la police, les tailles, les couleurs, le filet des sections et les marges. Un fichier qui ne peut
+  pas servir est refusé sans rien changer ; un style absent est remplacé par un voisin. Le modèle est effacé
+  avec tes données.
+
+## 0.6.0 — 2026-12-01 (version d'essai)
+
+### Ajouté
+
+- **Piston pour Windows** (en essai, à éprouver sur un PC) : la même application, avec une enveloppe à elle
+  (fenêtre, icône de la zone de notification et son menu, ouverture à la connexion, mises à jour), une machine
+  virtuelle WSL2 dédiée et durcie (ni disques de Windows, ni programmes Windows, compte sans sudo, Chrome isolé
+  du réseau de Windows), la dictée sur l'ordinateur (whisper.cpp), Outlook classique pour les réponses des
+  employeurs et le gestionnaire d'identification pour le jeton Apify. Voir `plateformes/windows/README.md`.
+- **Personnalisation du CV** (Réglages › Toi) : cinq modèles de mise en page (Classique, Moderne, Exécutif,
+  Compact, Épuré), tous lisibles par les logiciels de tri (une colonne, ni tableau ni image, intitulés usuels,
+  polices courantes), avec l'aperçu d'un CV d'exemple. Le Word et le PDF des CV suivants prennent le modèle
+  choisi ; la lettre ne change pas.
+- **Bandeau « même employeur »** : dans le détail d'une annonce et sur sa carte de tri, les autres annonces
+  auxquelles tu as déjà dit oui chez le même employeur, chacune avec son lien et son statut. Les annonces
+  anonymes (« Entreprise confidentielle ») ne sont rapprochées de rien.
+- **Aperçu des PDF page par page**, avec une pagination ; l'aperçu d'un Word prend la hauteur de son contenu.
+
+### Modifié
+
+- **Un seul dépôt pour tous les systèmes** : l'enveloppe Mac est dans `plateformes/macos/`, le code commun
+  ne dépend plus d'aucun système, et l'application Mac passe par le même superviseur que Windows (tableau de
+  bord, échéances, machine virtuelle, fermeture). Rien ne change à l'usage.
+- La machine virtuelle s'installe aussi en amd64 (PC) ; les stratégies de Chrome se posent comme root, à part
+  du lancement du travailleur.
+- **Les bandeaux d'information et d'alerte flottent** en haut à droite, par-dessus l'interface, sans rien
+  pousser ; chacun a sa croix et reste fermé le temps de la session.
+
+### Corrigé
+
+- **Preuve Job-Room** : le lien de l'annonce est mis au format accepté par Job-Room (https, sans paramètres de
+  suivi ni ancre) ; il était refusé avec « Veuillez saisir le lien dans le format correct ».
+- **Date des lettres en décembre, février et août** : la ligne « …, le 1er décembre 2026 » n'était pas
+  reconnue (mois accentué), et la lettre n'était plus redatée.
+- **Deux dossiers en même temps** : le second n'échoue plus sur « database is locked » (la base n'est plus
+  tenue pendant les appels à l'IA ni pendant le raccourcissement du CV).
+
 ## 0.5.1 — 2026-11-26 (version d'essai)
 
 ### Corrigé

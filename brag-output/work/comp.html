@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Piston — brag</title>
+<link rel="stylesheet" href="static/style.css">
+<style>
+  html, body { margin: 0; padding: 0; width: 1080px; height: 1080px; overflow: hidden; background: var(--fond); }
+  body { display: block; font-family: var(--police-texte); color: var(--texte); }
+  .v-scene { position: absolute; inset: 0; display: none; }
+  .v-titre { font-family: var(--police-titres); font-weight: 700; letter-spacing: -.02em; color: var(--texte); }
+  .v-mot { display: inline-block; will-change: transform, opacity; }
+
+  /* 1. Accroche */
+  #s1 .v-marque { position: absolute; left: 0; right: 0; top: 150px; text-align: center; }
+  #s1 .v-marque .marque { font-size: 2.6rem; }
+  #s1 .v-lignes { position: absolute; left: 80px; right: 80px; top: 270px; font-size: 86px; line-height: 1.08; text-align: center; }
+  #s1 .v-lignes .v-accent { color: var(--lien); }
+  #s1 .v-sources { position: absolute; left: 90px; right: 90px; top: 700px; display: flex; flex-wrap: wrap; justify-content: center; gap: 18px 16px; }
+  .v-pilule { font-family: var(--police-titres); font-weight: 700; font-size: 32px; padding: 12px 28px; border-radius: 999px;
+    background: var(--surface); border: 2px solid var(--bord); color: var(--texte-2); will-change: transform, opacity; }
+
+  /* Légende des scènes 2 et 3 */
+  #legende { position: absolute; left: 50px; right: 50px; top: 62px; height: 130px; display: none; }
+  #legende .v-ligne { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+    font-size: 56px; line-height: 1.1; }
+
+  /* Fenêtre Mac */
+  #fenetre { position: absolute; left: 60px; top: 216px; width: 960px; height: 800px; border-radius: 22px; overflow: hidden;
+    background: var(--surface); border: 1px solid var(--bord); box-shadow: 0 30px 80px rgba(0,0,0,.10), 0 6px 18px rgba(0,0,0,.06); display: none; }
+  #fenetre .v-barre { height: 36px; display: flex; align-items: center; gap: 9px; padding: 0 16px; background: var(--surface); border-bottom: 1px solid var(--bord); }
+  #fenetre .v-barre i { width: 12px; height: 12px; border-radius: 50%; background: var(--bord); }
+  #fenetre .v-barre i:nth-child(1) { background: var(--marque-rond); }
+  #fenetre .v-barre i:nth-child(2) { background: var(--marque-rond-2); }
+  #fenetre .v-contenu { position: absolute; left: 0; top: 37px; width: 960px; height: 763px; overflow: hidden; background: var(--fond); }
+  .v-camera { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+  .v-camera iframe { border: 0; display: block; transform-origin: 0 0; }
+  #cam-tri iframe { width: 768px; height: 611px; transform: scale(1.25); }
+  #cam-auj iframe { width: 1100px; height: 875px; transform: scale(.872727); }
+
+  /* Curseur et clic */
+  #curseur { position: absolute; left: 0; top: 0; width: 44px; height: 44px; display: none; z-index: 20; will-change: transform; }
+  #curseur svg { width: 44px; height: 44px; filter: drop-shadow(0 3px 6px rgba(0,0,0,.18)); }
+  #clic { position: absolute; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; border: 4px solid var(--vert); display: none; z-index: 19; }
+
+  /* 4. Confidentialité */
+  #s4 .v-legende { position: absolute; left: 60px; right: 60px; top: 110px; text-align: center; font-size: 64px; line-height: 1.1; }
+  #s4 .v-feuille { position: absolute; left: 130px; width: 820px; top: 380px; padding: 52px 60px; box-sizing: border-box;
+    background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
+  #s4 .v-etiquette { font-size: 22px; letter-spacing: .08em; text-transform: uppercase; color: var(--texte-3); font-weight: 700; margin-bottom: 22px; }
+  #s4 .v-champ { position: relative; height: 76px; }
+  #s4 .v-champ-etiquette { position: relative; height: 30px; }
+  #s4 .v-champ-etiquette span { position: absolute; left: 0; top: 0; }
+  #s4 .v-champ > span { position: absolute; left: 0; top: 0; height: 76px; display: flex; align-items: center; white-space: nowrap; will-change: transform, opacity; }
+  #s4 .v-vrai { font-size: 46px; color: var(--texte); }
+  #s4 .v-balise { font-family: var(--police-titres); font-weight: 700; font-size: 40px; color: var(--vert-fonce); }
+  #s4 .v-balise b { background: var(--vert-pale); border-radius: 999px; padding: 6px 24px; font-weight: 700; }
+  #s4 .v-note { position: absolute; left: 0; right: 0; top: 820px; text-align: center; font-size: 34px; color: var(--texte-2); }
+
+  /* 5. Chute */
+  #s5 .v-marque { position: absolute; left: 0; right: 0; top: 250px; text-align: center; }
+  #s5 .v-marque .marque { font-size: 8.5rem; }
+  #s5 .v-tag { position: absolute; left: 60px; right: 60px; top: 520px; text-align: center; font-size: 66px; line-height: 1.12; }
+  #s5 .v-cta { position: absolute; left: 0; right: 0; top: 720px; text-align: center; }
+  #s5 .v-cta span { display: inline-block; font-family: var(--police-titres); font-weight: 700; font-size: 46px; padding: 18px 46px;
+    border-radius: 999px; background: var(--vert); color: var(--sur-vert); }
+  #s5 .v-petit { position: absolute; left: 0; right: 0; top: 870px; text-align: center; font-size: 34px; color: var(--texte-2); }
+</style>
+</head>
+<body>
+
+<section class="v-scene" id="s1">
+  <div class="v-marque"><span class="marque"><span class="logo-marque" aria-hidden="true"></span>piston</span></div>
+  <div class="v-lignes v-titre">
+    <span class="v-mot">Chaque</span> <span class="v-mot">matin,</span><br>
+    <span class="v-mot">Piston</span> <span class="v-mot">lit</span> <span class="v-mot">les</span> <span class="v-mot v-accent">offres</span><br>
+    <span class="v-mot">pour</span> <span class="v-mot">toi.</span>
+  </div>
+  <div class="v-sources">
+    <span class="v-pilule">Job-Room</span><span class="v-pilule">jobup</span><span class="v-pilule">jobs.ch</span>
+    <span class="v-pilule">Indeed</span><span class="v-pilule">LinkedIn</span><span class="v-pilule">pages carrière</span>
+  </div>
+</section>
+
+<div id="legende">
+  <div class="v-ligne v-titre" data-de="4.3" data-a="7.8">Il note chaque annonce.&nbsp;Tu&nbsp;tranches.</div>
+  <div class="v-ligne v-titre" data-de="8.3" data-a="10.85">Ton IA écrit CV et lettre.</div>
+  <div class="v-ligne v-titre" data-de="11.0" data-a="13.8">Tu relis. Tu postules.</div>
+</div>
+
+<div id="fenetre">
+  <div class="v-barre"><i></i><i></i><i></i></div>
+  <div class="v-contenu">
+    <div class="v-camera" id="cam-tri"><iframe id="f-tri" src="v-trier.html" scrolling="no"></iframe></div>
+    <div class="v-camera" id="cam-auj"><iframe id="f-auj" src="v-lettre.html" scrolling="no"></iframe></div>
+  </div>
+</div>
+
+<section class="v-scene" id="s4">
+  <div class="v-legende v-titre">Ton nom ne part jamais vers&nbsp;l'IA.</div>
+  <div class="v-feuille">
+    <div class="v-etiquette v-champ-etiquette"><span class="v-avant">Ton en-tête</span><span class="v-apres">Ce que reçoit l'IA</span></div>
+    <div class="v-champ"><span class="v-vrai">Camille Exemple</span><span class="v-balise"><b>{NOM_COMPLET}</b></span></div>
+    <div class="v-champ"><span class="v-vrai">Rue d'Exemple 1</span><span class="v-balise"><b>{RUE}</b></span></div>
+    <div class="v-champ"><span class="v-vrai">+41 79 000 00 00</span><span class="v-balise"><b>{TELEPHONE}</b></span></div>
+  </div>
+  <div class="v-note">Elle reçoit des balises à leur place.</div>
+</section>
+
+<section class="v-scene" id="s5">
+  <div class="v-marque"><span class="marque"><span class="logo-marque" aria-hidden="true"></span>piston</span></div>
+  <div class="v-tag v-titre">Ta recherche d'emploi,<br>sur ton Mac.</div>
+  <div class="v-cta"><span>Gratuit · greyfold.ch</span></div>
+  <div class="v-petit">Avec l'abonnement d'IA que tu as déjà</div>
+</section>
+
+<div id="clic"></div>
+<div id="curseur"><svg viewBox="0 0 24 24"><path d="M4 2.5 L4 19.5 L8.6 15.4 L11.6 22 L14.6 20.7 L11.7 14.2 L18 14.2 Z"
+  fill="var(--texte)" stroke="var(--surface)" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+
+<script>
+const DUREE = 22;
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const sortie = x => 1 - Math.pow(1 - x, 3);             // ease-out cubique
+const entree = x => x * x * x;
+const douce = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const lerp = (a, b, x) => a + (b - a) * x;
+const montre = (el, oui, mode = "block") => { el.style.display = oui ? mode : "none"; };
+
+// Apparition / disparition d'un élément : monte de `dy` en entrant, s'efface en sortant.
+function apparait(el, t, de, a, { dy = 26, duree = .35, sortieDuree = .25, echelle = 0 } = {}) {
+  const i = sortie(prog(t, de, de + duree));
+  const o = a == null ? 1 : 1 - entree(prog(t, a - sortieDuree, a));
+  el.style.opacity = (i * o).toFixed(4);
+  const s = echelle ? lerp(1 - echelle, 1, i) : 1;
+  el.style.transform = `translateY(${((1 - i) * dy - (1 - o) * dy * .6).toFixed(2)}px) scale(${s.toFixed(4)})`;
+}
+
+let docTri, docAuj, pointsTri = {}, pointsAuj = {};
+
+function preparer() {
+  // Mesures prises fenêtre affichée : masquée, l'iframe n'a pas de mise en page.
+  ["#fenetre", "#cam-tri", "#cam-auj"].forEach(s => montre($(s), true));
+  docTri = $("#f-tri").contentDocument;
+  docAuj = $("#f-auj").contentDocument;
+  const carte = docTri.querySelector(".carte-tri");
+  const note = docTri.querySelector(".carte-tri .notes, .carte-tri .note-glob");
+  // Surligneur derrière la ligne de la note (la sélection de la charte : --vert-pale).
+  const ligne = note.closest("p, div") || note;
+  ligne.style.position = "relative";
+  const surligne = docTri.createElement("span");
+  surligne.id = "v-surligne";
+  Object.assign(surligne.style, { position: "absolute", left: "-8px", top: "-4px", bottom: "-4px", width: "0",
+    background: "var(--vert-pale)", borderRadius: "10px", zIndex: "-1" });
+  ligne.style.zIndex = "0";
+  ligne.prepend(surligne);
+  const oui = docTri.querySelector(".boutons-tri button.go").getBoundingClientRect();
+  pointsTri.oui = [oui.left + oui.width * .45, oui.top + oui.height * .55];
+  const ligneDossier = docAuj.querySelector(".liste-volet .ligne-liste, .liste-volet li a, .liste-volet li");
+  const r = ligneDossier.getBoundingClientRect();
+  pointsAuj.ligne = [r.left + r.width * .42, r.top + r.height * .5];
+  pointsAuj.ligneEl = ligneDossier;
+  pointsAuj.actif = ligneDossier.classList.contains("actif") ? ligneDossier : docAuj.querySelector(".liste-volet .actif");
+  pointsAuj.apercu = docAuj.querySelector(".apercu-pages img, .apercu img");
+  pointsAuj.detail = docAuj.querySelector(".volet-detail");
+  ["#fenetre", "#cam-tri", "#cam-auj"].forEach(s => montre($(s), false));
+}
+
+// Coordonnées dans la vidéo d'un point de l'iframe (fenêtre + caméra + échelle de l'iframe).
+function versVideo(p, echelleIframe, camera) {
+  const x = p[0] * echelleIframe, y = p[1] * echelleIframe;
+  return [60 + camera.x + x * camera.z, 216 + 37 + camera.y + y * camera.z];
+}
+
+function curseur(t, chemin) {
+  // chemin : [[t, x, y], ...] ; clics : temps des clics
+  const c = $("#curseur");
+  if (!chemin) { montre(c, false); return; }
+  const [t0] = chemin[0], tn = chemin[chemin.length - 1][0];
+  montre(c, t >= t0 - .25 && t <= tn + .2);
+  let x = chemin[0][1], y = chemin[0][2];
+  for (let i = 1; i < chemin.length; i++) {
+    const [ta, xa, ya] = chemin[i - 1], [tb, xb, yb] = chemin[i];
+    if (t >= ta) { const k = douce(prog(t, ta, tb)); x = lerp(xa, xb, k); y = lerp(ya, yb, k); }
+  }
+  c.style.opacity = Math.min(prog(t, t0 - .25, t0), 1 - prog(t, tn, tn + .2)).toFixed(3);
+  c.style.transform = `translate(${(x - 8).toFixed(1)}px, ${(y - 5).toFixed(1)}px)`;
+}
+
+function clic(t, tc, x, y) {
+  const el = $("#clic");
+  const k = prog(t, tc, tc + .35);
+  montre(el, t >= tc && t <= tc + .35);
+  el.style.left = x + "px"; el.style.top = y + "px";
+  el.style.opacity = (1 - k).toFixed(3);
+  el.style.transform = `scale(${lerp(.4, 1.5, sortie(k)).toFixed(3)})`;
+}
+
+function render(t) {
+  // --- 1. Accroche (0 – 4) ---
+  const s1 = $("#s1");
+  montre(s1, t < 4);
+  if (t < 4) {
+    apparait($("#s1 .v-marque"), t, 0, 3.95, { dy: 14 });
+    $$("#s1 .v-mot").forEach((m, i) => apparait(m, t, .1 + i * .16, 3.95, { dy: 40 }));
+    $$("#s1 .v-pilule").forEach((p, i) => apparait(p, t, 1.5 + i * .25, 3.95, { dy: 30, echelle: .12 }));
+  }
+
+  // --- Légende (4 – 14) ---
+  const leg = $("#legende");
+  montre(leg, t >= 4 && t < 14);
+  $$("#legende .v-ligne").forEach(l => {
+    const de = +l.dataset.de, a = +l.dataset.a;
+    montre(l, t >= de && t <= a, "flex");
+    apparait(l, t, de, a, { dy: 24, duree: .3, sortieDuree: .2 });
+  });
+
+  // --- Fenêtre (4 – 14) ---
+  const fen = $("#fenetre");
+  montre(fen, t >= 4 && t < 14);
+  if (t >= 4 && t < 14) {
+    const i = sortie(prog(t, 4, 4.5)), o = entree(prog(t, 13.75, 14));
+    fen.style.opacity = (i * (1 - o)).toFixed(4);
+    fen.style.transform = `translateY(${((1 - i) * 140 + o * 40).toFixed(2)}px)`;
+    const enTri = t < 8;
+    montre($("#cam-tri"), enTri); montre($("#cam-auj"), !enTri);
+    // Passage de l'une à l'autre : le contenu s'efface puis le suivant entre (pas de fondu enchaîné).
+    $("#cam-tri").style.opacity = (1 - prog(t, 7.75, 8)).toFixed(3);
+    $("#cam-auj").style.opacity = prog(t, 8, 8.3).toFixed(3);
+  }
+  let chemin = null;
+
+  // --- 2. Le tri (4 – 8) ---
+  if (t >= 4 && t < 8 && docTri) {
+    const cam = { x: 0, y: 0, z: 1 };
+    $("#cam-tri").style.transform = "none";
+    $("#v-surligne", docTri).style.width = `calc(${(sortie(prog(t, 4.9, 5.4)) * 100).toFixed(2)}% + 16px)`;
+    const cartes = $$(".carte-tri", docTri), c0 = cartes[0];
+    const kTampon = sortie(prog(t, 6.5, 6.62));
+    $(".tampon-tri.go", c0).style.opacity = kTampon.toFixed(3);
+    $(".tampon-tri.non", c0).style.opacity = "0";
+    const kSort = entree(prog(t, 6.8, 7.2));
+    c0.classList.toggle("sortante", t >= 6.8);
+    c0.style.transform = t >= 6.8 ? `translate(${(kSort * 130).toFixed(2)}%, 0) rotate(${(kSort * 14).toFixed(2)}deg)` : "";
+    c0.style.opacity = (1 - kSort).toFixed(3);
+    const bouton = $(".boutons-tri button.go", docTri);
+    bouton.style.transform = t >= 6.4 && t < 6.55 ? "translateY(1px)" : "";
+    $("[data-progression] i", docTri).style.width = (t >= 7 ? 66 : 33) + "%";
+    $("[data-rang]", docTri).textContent = t >= 7 ? "2" : "1";
+    const [ox, oy] = versVideo(pointsTri.oui, 1.25, cam);
+    chemin = [[5.6, 830, 1010], [6.4, ox, oy], [7.3, ox + 6, oy + 4]];
+    clic(t, 6.5, ox, oy);
+  }
+
+  // --- 3. Le dossier (8 – 14) ---
+  if (t >= 8 && t < 14 && docAuj) {
+    // Zoom vers le volet de détail (à droite, bord droit collé), puis descente lente vers la lettre.
+    const kz = douce(prog(t, 9.7, 10.8)), kp = douce(prog(t, 10.9, 13.75));
+    const z = lerp(1, 2.2, kz);
+    const x = 960 - 960 * z;
+    const y = lerp(0, -537, kz) + lerp(0, -330, kp);
+    $("#cam-auj").style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${z.toFixed(4)})`;
+    const choisi = t >= 9.0;
+    if (pointsAuj.actif) pointsAuj.actif.classList.toggle("actif", choisi);
+    const k = sortie(prog(t, 9.0, 9.35));
+    $$(":scope > *", pointsAuj.detail).forEach(el => {
+      el.style.opacity = k.toFixed(3);
+      el.style.transform = `translateX(${((1 - k) * 40).toFixed(2)}px)`;
+    });
+    const r = prog(t, 9.4, 11.0);
+    if (pointsAuj.apercu) pointsAuj.apercu.style.clipPath = `inset(0 0 ${((1 - r) * 100).toFixed(2)}% 0)`;
+    const camDepart = { x: 0, y: 0, z: 1 };
+    const [lx, ly] = versVideo(pointsAuj.ligne, .872727, camDepart);
+    chemin = [[8.35, 700, 1000], [8.9, lx, ly], [9.6, lx + 10, ly + 6]];
+    clic(t, 9.0, lx, ly);
+  }
+  curseur(t, chemin);
+  if (!chemin) clic(t, -10, 0, 0);
+
+  // --- 4. Confidentialité (14 – 17) ---
+  const s4 = $("#s4");
+  montre(s4, t >= 14 && t < 17);
+  if (t >= 14 && t < 17) {
+    apparait($("#s4 .v-legende"), t, 14.25, 16.95, { dy: 26 });
+    apparait($("#s4 .v-feuille"), t, 14.0, 16.95, { dy: 60, duree: .4 });
+    apparait($("#s4 .v-note"), t, 16.0, 16.95, { dy: 16 });
+    const ke = douce(prog(t, 15.0, 15.3));
+    $("#s4 .v-avant").style.opacity = (1 - ke).toFixed(3);
+    $("#s4 .v-apres").style.opacity = ke.toFixed(3);
+    $$("#s4 .v-champ").forEach((ch, i) => {
+      const tm = 15.0 + i * .25;
+      const k = douce(prog(t, tm, tm + .3));
+      const vrai = $(".v-vrai", ch), bal = $(".v-balise", ch);
+      vrai.style.opacity = (1 - k).toFixed(3);
+      vrai.style.transform = `translateY(${(-k * 34).toFixed(2)}px)`;
+      vrai.style.filter = `blur(${(k * 6).toFixed(2)}px)`;
+      bal.style.opacity = k.toFixed(3);
+      bal.style.transform = `translateY(${((1 - k) * 34).toFixed(2)}px)`;
+    });
+  }
+
+  // --- 5. Chute (17 – 22) ---
+  const s5 = $("#s5");
+  montre(s5, t >= 17);
+  if (t >= 17) {
+    apparait($("#s5 .v-marque"), t, 17.0, null, { dy: 0, duree: .5, echelle: .12 });
+    apparait($("#s5 .v-tag"), t, 17.5, null, { dy: 30 });
+    apparait($("#s5 .v-cta"), t, 18.0, null, { dy: 30, echelle: .08 });
+    apparait($("#s5 .v-petit"), t, 18.5, null, { dy: 20 });
+  }
+}
+
+window.pret = (async () => {
+  await new Promise(r => window.addEventListener("load", r));
+  for (const f of $$("iframe")) {
+    const d = f.contentDocument;
+    await d.fonts.ready;
+    await Promise.all(Array.from(d.images).map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+  }
+  await document.fonts.ready;
+  preparer();
+  render(0);
+  return true;
+})();
+window.render = render;
+</script>
+</body>
+</html>

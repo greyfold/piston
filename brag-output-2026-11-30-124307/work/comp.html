@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Piston — vidéo d'introduction</title>
+<link rel="stylesheet" href="static/style.css">
+<style>
+  html, body { margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--fond); }
+  body { display: block; font-family: var(--police-texte); color: var(--texte); }
+  .v-scene { position: absolute; inset: 0; display: none; }
+  .v-titre { font-family: var(--police-titres); font-weight: 700; letter-spacing: -.02em; color: var(--texte); }
+  .v-mot { display: inline-block; will-change: transform, opacity; }
+  .v-accent { color: var(--lien); }
+
+  /* 1. Accroche */
+  #s1 .v-lettre { position: absolute; left: 360px; right: 360px; top: 640px; font-size: 40px; line-height: 1.45;
+    color: var(--texte-3); text-align: center; }
+  #s1 .v-lettre .v-barre-trait { position: absolute; left: -10px; top: 50%; height: 6px; border-radius: 3px; background: var(--alerte); width: 0; }
+  #s1 .v-lettre span.v-lig { position: relative; display: inline-block; }
+  #s1 .v-lignes { position: absolute; left: 160px; right: 160px; top: 250px; font-size: 96px; line-height: 1.1; text-align: center; }
+
+  /* 2. Révélation, 7. Chute */
+  .v-marque-grande { position: absolute; left: 0; right: 0; text-align: center; }
+  .v-marque-grande .marque { font-size: 9rem; }
+  #s2 .v-marque-grande { top: 300px; }
+  #s2 .v-tag { position: absolute; left: 0; right: 0; top: 590px; text-align: center; font-size: 84px; }
+  #s7 .v-tag { position: absolute; left: 0; right: 0; top: 230px; text-align: center; font-size: 104px; line-height: 1.1; }
+  #s7 .v-marque-grande { top: 520px; }
+  #s7 .v-marque-grande .marque { font-size: 5.4rem; }
+  #s7 .v-cta { position: absolute; left: 0; right: 0; top: 720px; text-align: center; }
+  #s7 .v-cta span { display: inline-block; font-family: var(--police-titres); font-weight: 700; font-size: 50px; padding: 20px 54px;
+    border-radius: 999px; background: var(--vert); color: var(--sur-vert); }
+  #s7 .v-petit { position: absolute; left: 0; right: 0; top: 880px; text-align: center; font-size: 38px; color: var(--texte-2); }
+
+  /* Légende, colonne de gauche */
+  #legende { position: absolute; left: 120px; width: 560px; top: 0; bottom: 0; display: none; }
+  #legende .v-etape { position: absolute; left: 0; top: 300px; font-family: var(--police-titres); font-weight: 700; font-size: 26px;
+    letter-spacing: .1em; text-transform: uppercase; color: var(--texte-3); }
+  #legende .v-etape b { display: inline-block; min-width: 46px; height: 46px; line-height: 46px; text-align: center; border-radius: 999px;
+    background: var(--marque-rond); color: var(--texte); margin-right: 14px; letter-spacing: 0; }
+  #legende .v-ligne { position: absolute; left: 0; right: 0; top: 380px; font-size: 64px; line-height: 1.12; }
+
+  /* Fenêtre Mac */
+  #fenetre { position: absolute; left: 740px; top: 78px; width: 1080px; height: 920px; border-radius: 24px; overflow: hidden;
+    background: var(--surface); border: 1px solid var(--bord); box-shadow: 0 40px 90px rgba(47,74,58,.12), 0 8px 20px rgba(47,74,58,.06); display: none; }
+  #fenetre .v-barre { height: 36px; display: flex; align-items: center; gap: 9px; padding: 0 18px; background: var(--surface); border-bottom: 1px solid var(--bord); }
+  #fenetre .v-barre i { width: 13px; height: 13px; border-radius: 50%; background: var(--bord); }
+  #fenetre .v-barre i:nth-child(1) { background: var(--marque-rond); }
+  #fenetre .v-barre i:nth-child(2) { background: var(--marque-rond-2); }
+  #fenetre .v-contenu { position: absolute; left: 0; top: 37px; width: 1080px; height: 883px; overflow: hidden; background: var(--fond); }
+  .v-camera { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; display: none; }
+  .v-camera iframe { border: 0; display: block; width: 1280px; height: 1047px; transform-origin: 0 0; transform: scale(.84375); }
+  .v-camera .v-calque { position: absolute; left: 0; top: 0; width: 1080px; height: 0; }
+  .v-surligne { position: absolute; border-radius: 8px; background: var(--vert-pale); mix-blend-mode: multiply; width: 0; }
+
+  /* Curseur et clic */
+  #curseur { position: absolute; left: 0; top: 0; width: 46px; height: 46px; display: none; z-index: 20; will-change: transform; }
+  #curseur svg { width: 46px; height: 46px; filter: drop-shadow(0 3px 5px rgba(47,74,58,.25)); }
+  #clic { position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%; border: 4px solid var(--vert);
+    display: none; z-index: 19; }
+</style>
+</head>
+<body>
+
+<section class="v-scene" id="s1">
+  <div class="v-lignes v-titre">
+    <span class="v-mot">Une</span> <span class="v-mot">IA</span> <span class="v-mot">qui</span> <span class="v-mot">ne</span>
+    <span class="v-mot">te</span> <span class="v-mot">connaît</span> <span class="v-mot">pas</span><br>
+    <span class="v-mot">écrit</span> <span class="v-mot">pour</span> <span class="v-mot v-accent">n'importe</span> <span class="v-mot v-accent">qui.</span>
+  </div>
+  <div class="v-lettre">
+    <span class="v-lig">« Madame, Monsieur, motivé·e et dynamique, je suis<i class="v-barre-trait"></i></span><br>
+    <span class="v-lig">convaincu·e de pouvoir apporter une réelle valeur ajoutée… »<i class="v-barre-trait"></i></span>
+  </div>
+</section>
+
+<section class="v-scene" id="s2">
+  <div class="v-marque-grande"><span class="marque"><span class="logo-marque" aria-hidden="true"></span>piston</span></div>
+  <div class="v-tag v-titre">commence par <span class="v-accent">t'écouter.</span></div>
+</section>
+
+<div id="legende">
+  <div class="v-etape" data-de="6.1" data-a="11.95"><b>1</b>Ton parcours</div>
+  <div class="v-etape" data-de="12.1" data-a="17.95"><b>2</b>Ce qui compte pour toi</div>
+  <div class="v-etape" data-de="18.1" data-a="23.95"><b>3</b>Chaque matin</div>
+  <div class="v-etape" data-de="24.1" data-a="27.95"><b>4</b>Ton dossier</div>
+  <div class="v-ligne v-titre" data-de="6.3" data-a="8.8">Raconte ton parcours.</div>
+  <div class="v-ligne v-titre" data-de="9.0" data-a="11.85">L'IA creuse : ce que tu as fait, avec quel <span class="v-accent">résultat.</span></div>
+  <div class="v-ligne v-titre" data-de="12.3" data-a="14.8">Dis ce qui compte pour toi.</div>
+  <div class="v-ligne v-titre" data-de="15.0" data-a="17.85">Trajet, télétravail, taux : le reste est <span class="v-accent">écarté.</span></div>
+  <div class="v-ligne v-titre" data-de="18.3" data-a="20.8">Chaque offre, notée sur ton parcours…</div>
+  <div class="v-ligne v-titre" data-de="21.0" data-a="23.85">… et vérifiée, critère par <span class="v-accent">critère.</span></div>
+  <div class="v-ligne v-titre" data-de="24.3" data-a="27.85">Ta lettre cite tes <span class="v-accent">vraies</span> réussites.</div>
+</div>
+
+<div id="fenetre">
+  <div class="v-barre"><i></i><i></i><i></i></div>
+  <div class="v-contenu">
+    <div class="v-camera" id="cam-par"><iframe id="f-par" src="v-parcours.html" scrolling="no"></iframe><div class="v-calque"></div></div>
+    <div class="v-camera" id="cam-cri"><iframe id="f-cri" src="v-criteres.html" scrolling="no"></iframe><div class="v-calque"></div></div>
+    <div class="v-camera" id="cam-ann"><iframe id="f-ann" src="v-annonce.html" scrolling="no"></iframe><div class="v-calque"></div></div>
+    <div class="v-camera" id="cam-let"><iframe id="f-let" src="v-lettre.html" scrolling="no"></iframe><div class="v-calque"></div></div>
+  </div>
+</div>
+
+<section class="v-scene" id="s7">
+  <div class="v-tag v-titre">Plus tu en dis,<br>mieux Piston <span class="v-accent">vise.</span></div>
+  <div class="v-marque-grande"><span class="marque"><span class="logo-marque" aria-hidden="true"></span>piston</span></div>
+  <div class="v-cta"><span>Commence par ton parcours</span></div>
+  <div class="v-petit">Gratuit pour Mac · greyfold.ch</div>
+</section>
+
+<div id="clic"></div>
+<div id="curseur"><svg viewBox="0 0 24 24"><path d="M4 2.5 L4 19.5 L8.6 15.4 L11.6 22 L14.6 20.7 L11.7 14.2 L18 14.2 Z"
+  fill="var(--texte)" stroke="var(--surface)" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+
+<script>
+const DUREE = 32;
+const S = .84375;                               // échelle de l'iframe (1280 → 1080)
+const FX = 740, FY = 78 + 37, W = 1080, H = 883; // coin du contenu de la fenêtre, et sa taille
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const sortie = x => 1 - Math.pow(1 - x, 3);
+const entree = x => x * x * x;
+const douce = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const lerp = (a, b, x) => a + (b - a) * x;
+const montre = (el, oui, mode = "block") => { el.style.display = oui ? mode : "none"; };
+
+function apparait(el, t, de, a, { dy = 26, duree = .35, sortieDuree = .25, echelle = 0 } = {}) {
+  const i = sortie(prog(t, de, de + duree));
+  const o = a == null ? 1 : 1 - entree(prog(t, a - sortieDuree, a));
+  el.style.opacity = (i * o).toFixed(4);
+  const s = echelle ? lerp(1 - echelle, 1, i) : 1;
+  el.style.transform = `translateY(${((1 - i) * dy - (1 - o) * dy * .6).toFixed(2)}px) scale(${s.toFixed(4)})`;
+}
+
+const cams = {};   // nom → { el, doc, hauteur, pts: {} , surl: {} }
+
+// Point de l'iframe (px CSS de la page) → place dans la caméra, pour un cadrage (fx, fy, z) donné :
+// le point (fx, fy) est mis au centre du contenu, sans montrer de vide au-delà de la page.
+function cadrage(cam, fx, fy, z) {
+  const k = cam.s * z;
+  let x = W / 2 - fx * k, y = H / 2 - fy * k;
+  x = clamp(x, W - cam.l * k, 0); y = clamp(y, Math.min(0, H - cam.hauteur * k), 0);
+  return { x, y, z };
+}
+function melange(a, b, k) { return { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k) }; }
+function poser(cam, c) { cam.el.style.transform = `translate(${c.x.toFixed(2)}px, ${c.y.toFixed(2)}px) scale(${c.z.toFixed(4)})`; cam.c = c; }
+function versVideo(cam, p) { const c = cam.c; return [FX + c.x + p[0] * cam.s * c.z, FY + c.y + p[1] * cam.s * c.z]; }
+function centre(el) { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }
+
+// Surligneur posé sur le calque de la caméra, sous un élément de la page (mélange « multiply » : le texte reste lisible).
+function surligneur(cam, nom, el, marge = 6, rect = null) {
+  const r = rect || el.getBoundingClientRect();
+  const s = document.createElement("div");
+  s.className = "v-surligne";
+  Object.assign(s.style, { left: ((r.left - marge) * cam.s) + "px", top: ((r.top - marge / 2) * cam.s) + "px",
+    height: ((r.height + marge) * cam.s) + "px" });
+  s.dataset.l = (r.width + marge * 2) * cam.s;
+  $(".v-calque", cam.el).appendChild(s);
+  cam.surl[nom] = s;
+}
+function surligne(cam, nom, t, de, duree = .4) {
+  const s = cam.surl[nom]; if (!s) return;
+  s.style.width = (sortie(prog(t, de, de + duree)) * +s.dataset.l).toFixed(1) + "px";
+}
+
+function trouve(doc, sel, texte) {
+  const t = $$(sel, doc).filter(e => e.textContent.replace(/\s+/g, " ").includes(texte));
+  return t.find(e => !t.some(f => f !== e && e.contains(f))) || t[0];
+}
+
+function preparer() {
+  montre($("#fenetre"), true);
+  // [nom, largeur de la page, plein (toute la hauteur) ou hauteur de la fenêtre]
+  for (const [nom, l, plein] of [["par", 1000, false], ["cri", 1280, true], ["ann", 1280, true], ["let", 1280, false]]) {
+    const el = $("#cam-" + nom); montre(el, true);
+    const f = $("#f-" + nom), s = W / l;
+    f.style.width = l + "px"; f.style.height = (H / s) + "px"; f.style.transform = `scale(${s})`;
+    const doc = f.contentDocument;
+    if (plein) f.style.height = doc.documentElement.scrollHeight + "px";
+    cams[nom] = { el, doc, s, l, hauteur: plein ? doc.documentElement.scrollHeight : H / s, pts: {}, surl: {} };
+  }
+  // Ton parcours : la question de l'IA, le champ de réponse.
+  const P = cams.par, dp = P.doc;
+  P.question = $(".badge-ia", dp).closest("div, li, article, section");
+  P.champ = $("#reponse", dp);
+  P.pts.question = centre(P.question);
+  P.pts.champ = centre(P.champ);
+  // Ce qui compte : les puces de la question en cours, « Valider ».
+  const C = cams.cri, dc = C.doc;
+  C.puces = ["concevoir et créer", "piloter des projets"].map(v => $(`.choix-reponse input[value="${v}"]`, dc));
+  C.pts.puces = C.puces.map(i => centre(i.nextElementSibling));
+  C.valider = trouve(dc, "button", "Valider");
+  C.pts.valider = centre(C.valider);
+  C.pts.haut = centre(trouve(dc, "p, div", "45 minutes"));
+  C.pts.question = centre($(".choix-reponse", dc));
+  // L'annonce : la note, les atouts, les critères.
+  const A = cams.ann, da = A.doc;
+  const note = trouve(da, "p, div", "Profil 86");
+  A.pts.note = centre(note);
+  const a1 = trouve(da, "li", "Lancement auprès de 400"), a2 = trouve(da, "li", "Assistant de rédaction IA, du cadrage");
+  surligneur(A, "a1", a1); surligneur(A, "a2", a2);
+  A.pts.atouts = centre(trouve(da, "li", "Équipe de quatre"));
+  const lignes = ["trajet : 45 min", "télétravail : 2 jours", "taux et contrat", "dimension IA"].map(x => trouve(da, "tr", x));
+  lignes.forEach((l, i) => surligneur(A, "c" + i, l, 0));
+  A.pts.criteres = centre(lignes[1]);
+  A.pts.criteres[1] = (centre(lignes[1])[1] + centre(lignes[2])[1]) / 2;
+  // La lettre : le paragraphe des réussites, sur l'aperçu de la lettre.
+  const L = cams.let, dl = L.doc;
+  const img = $("img[src^='apercu-lettre']", dl);
+  const ri = img.getBoundingClientRect();
+  L.pts.img = [ri.left, ri.top, ri.width, ri.height];
+  // Lignes du paragraphe « J'y ai cadré… 400 personnes… » : mesurées sur l'aperçu (fractions de l'image).
+  for (const [nom, x0, y0, x1, y1] of LIGNES_LETTRE) {
+    surligneur(L, nom, null, 4, { left: ri.left + x0 * ri.width, top: ri.top + y0 * ri.width,
+      width: (x1 - x0) * ri.width, height: (y1 - y0) * ri.width });
+  }
+  L.pts.para = [ri.left + .45 * ri.width, ri.top + LIGNES_LETTRE[0][2] * ri.width];
+  for (const c of Object.values(cams)) { montre(c.el, false); poser(c, { x: 0, y: 0, z: 1 }); }
+  montre($("#fenetre"), false);
+}
+// [nom, x0, y0, x1, y1] en fractions de la largeur de l'aperçu (mesurées sur une image fixe).
+const LIGNES_LETTRE = [["l1", .0833, .4442, .896, .4692], ["l2", .0833, .4692, .3875, .4942]];
+
+function curseur(t, chemin) {
+  const c = $("#curseur");
+  if (!chemin) { montre(c, false); return; }
+  const [t0] = chemin[0], tn = chemin[chemin.length - 1][0];
+  montre(c, t >= t0 - .25 && t <= tn + .2);
+  let x = chemin[0][1], y = chemin[0][2];
+  for (let i = 1; i < chemin.length; i++) {
+    const [ta, xa, ya] = chemin[i - 1], [tb, xb, yb] = chemin[i];
+    if (t >= ta) { const k = douce(prog(t, ta, tb)); x = lerp(xa, xb, k); y = lerp(ya, yb, k); }
+  }
+  c.style.opacity = Math.min(prog(t, t0 - .25, t0), 1 - prog(t, tn, tn + .2)).toFixed(3);
+  c.style.transform = `translate(${(x - 8).toFixed(1)}px, ${(y - 5).toFixed(1)}px)`;
+}
+function clic(t, clics) {
+  const el = $("#clic");
+  const c = clics.find(([tc]) => t >= tc && t <= tc + .35);
+  montre(el, !!c);
+  if (!c) return;
+  const k = prog(t, c[0], c[0] + .35);
+  el.style.left = c[1] + "px"; el.style.top = c[2] + "px";
+  el.style.opacity = (1 - k).toFixed(3);
+  el.style.transform = `scale(${lerp(.4, 1.5, sortie(k)).toFixed(3)})`;
+}
+
+const REPONSE = "Avant, 4 clients sur 10 restaient après l'essai. Après, 7 sur 10.";
+
+function render(t) {
+  // --- 1. Accroche (0 – 4) ---
+  montre($("#s1"), t < 4);
+  if (t < 4) {
+    $$("#s1 .v-mot").forEach((m, i) => apparait(m, t, .1 + i * .14, 3.95, { dy: 40 }));
+    apparait($("#s1 .v-lettre"), t, .2, 3.95, { dy: 20, duree: .6 });
+    $$("#s1 .v-barre-trait").forEach((b, i) => {
+      b.style.width = `calc(${(douce(prog(t, 2.5 + i * .25, 2.5 + i * .25 + .4)) * 100).toFixed(2)}% + 20px)`;
+      b.style.opacity = t < 2.5 + i * .25 ? "0" : "1";
+    });
+  }
+  // --- 2. Révélation (4 – 6) ---
+  montre($("#s2"), t >= 4 && t < 6);
+  if (t >= 4 && t < 6) {
+    apparait($("#s2 .v-marque-grande"), t, 4.0, 5.95, { dy: 0, duree: .5, echelle: .12 });
+    apparait($("#s2 .v-tag"), t, 4.3, 5.95, { dy: 30 });
+  }
+
+  // --- Légende (6 – 28) ---
+  const enApp = t >= 6 && t < 28;
+  montre($("#legende"), enApp);
+  $$("#legende [data-de]").forEach(l => {
+    const de = +l.dataset.de, a = +l.dataset.a;
+    montre(l, t >= de && t <= a);
+    apparait(l, t, de, a, { dy: 24, duree: .3, sortieDuree: .2 });
+  });
+
+  // --- Fenêtre (6 – 28) ---
+  const fen = $("#fenetre");
+  montre(fen, enApp);
+  if (enApp) {
+    const i = sortie(prog(t, 6, 6.5)), o = entree(prog(t, 27.75, 28));
+    fen.style.opacity = (i * (1 - o)).toFixed(4);
+    fen.style.transform = `translateY(${((1 - i) * 160 + o * 40).toFixed(2)}px)`;
+  }
+  const plages = { par: [6, 12], cri: [12, 18], ann: [18, 24], let: [24, 28] };
+  for (const [nom, [a, b]] of Object.entries(plages)) {
+    const cam = cams[nom]; if (!cam) continue;
+    const actif = t >= a && t < b;
+    montre(cam.el, actif);
+    // Passage d'un écran à l'autre : l'ancien s'efface, puis le nouveau entre (pas de fondu enchaîné).
+    if (actif) cam.el.style.opacity = (prog(t, a, a + .3) * (b === 28 ? 1 : 1 - prog(t, b - .25, b))).toFixed(3);
+  }
+  let chemin = null, clics = [];
+
+  // --- 3. Ton parcours (6 – 12) ---
+  if (t >= 6 && t < 12 && cams.par) {
+    const P = cams.par;
+    const a = cadrage(P, 500, 330, 1.0), b = cadrage(P, 500, P.pts.question[1] + 40, 1.3),
+          c = cadrage(P, 500, (P.pts.question[1] + P.pts.champ[1]) / 2 + 40, 1.3);
+    poser(P, melange(melange(a, b, douce(prog(t, 6.6, 7.6))), c, douce(prog(t, 8.5, 9.1))));
+    const kq = sortie(prog(t, 7.0, 7.45));
+    P.question.style.opacity = kq.toFixed(3);
+    P.question.style.transform = `translateY(${((1 - kq) * 24).toFixed(1)}px)`;
+    const n = Math.round(prog(t, 9.0, 11.0) * REPONSE.length);
+    P.champ.value = REPONSE.slice(0, n);
+  }
+
+  // --- 4. Ce qui compte pour toi (12 – 18) ---
+  if (t >= 12 && t < 18 && cams.cri) {
+    const C = cams.cri;
+    const debut = cadrage(C, 640, C.pts.haut[1] + 120, 1.15);
+    const fin = cadrage(C, 640, C.pts.question[1] + 40, 1.15);
+    const recul = cadrage(C, 640, C.pts.question[1] - 60, 1.0);
+    let c = melange(debut, fin, douce(prog(t, 12.4, 13.5)));
+    c = melange(c, recul, douce(prog(t, 16.0, 17.8)));
+    poser(C, c);
+    C.puces[0].checked = t >= 14.0;
+    C.puces[1].checked = t >= 14.5;
+    C.valider.style.transform = t >= 15.5 && t < 15.65 ? "translateY(1px)" : "";
+    const p0 = versVideo(C, C.pts.puces[0]), p1 = versVideo(C, C.pts.puces[1]), pv = versVideo(C, C.pts.valider);
+    chemin = [[13.4, 1500, 1000], [14.0, ...p0], [14.5, ...p1], [15.5, ...pv], [16.3, pv[0] + 30, pv[1] + 40]];
+    clics = [[14.0, ...p0], [14.5, ...p1], [15.5, ...pv]];
+  }
+
+  // --- 5. L'annonce notée (18 – 24) ---
+  if (t >= 18 && t < 24 && cams.ann) {
+    const A = cams.ann;
+    const c1 = cadrage(A, 760, A.pts.note[1] + 60, 1.25);
+    const c2 = cadrage(A, 760, A.pts.atouts[1] - 60, 1.3);
+    const c3 = cadrage(A, 760, A.pts.criteres[1], 1.3);
+    let c = melange(c1, c2, douce(prog(t, 18.9, 19.7)));
+    c = melange(c, c3, douce(prog(t, 20.9, 21.7)));
+    poser(A, c);
+    surligne(A, "a2", t, 19.75); surligne(A, "a1", t, 20.0);
+    for (let i = 0; i < 4; i++) surligne(A, "c" + i, t, 22.0 + i * .5, .35);
+  }
+
+  // --- 6. La lettre (24 – 28) ---
+  if (t >= 24 && t < 28 && cams.let) {
+    const L = cams.let;
+    const c0 = cadrage(L, 900, 620, 1.0);
+    const c1 = cadrage(L, L.pts.para[0], L.pts.para[1] + 30, 1.9);
+    poser(L, melange(c0, c1, douce(prog(t, 24.3, 25.4))));
+    LIGNES_LETTRE.forEach(([nom], i) => surligne(L, nom, t, 25.5 + i * .5, i ? .3 : .5));
+  }
+  curseur(t, chemin);
+  clic(t, clics);
+
+  // --- 7. Chute (28 – 32) ---
+  montre($("#s7"), t >= 28);
+  if (t >= 28) {
+    apparait($("#s7 .v-tag"), t, 28.0, null, { dy: 36, duree: .45 });
+    apparait($("#s7 .v-marque-grande"), t, 28.5, null, { dy: 0, duree: .5, echelle: .12 });
+    apparait($("#s7 .v-cta"), t, 29.0, null, { dy: 30, echelle: .08 });
+    apparait($("#s7 .v-petit"), t, 29.5, null, { dy: 20 });
+  }
+}
+
+window.pret = (async () => {
+  await new Promise(r => window.addEventListener("load", r));
+  for (const f of $$("iframe")) {
+    const d = f.contentDocument;
+    await d.fonts.ready;
+    await Promise.all(Array.from(d.images).map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+  }
+  await document.fonts.ready;
+  preparer();
+  render(0);
+  return true;
+})();
+window.render = render;
+</script>
+</body>
+</html>

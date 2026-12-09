@@ -1,0 +1,114 @@
+# Publie une version de Piston pour Windows. Se lance en poussant une étiquette vX.Y.Z (la version de
+# pyproject.toml), ou à la main (Actions › publier-windows › Run workflow) pour la version de pyproject.toml.
+#
+# Vérifie la version et son entrée dans CHANGELOG.md, passe les tests, construit avec
+# plateformes\windows\construire.ps1 -Publier (installateur, .sig et latest.json signés par la clé des mises à
+# jour), puis range les trois fichiers dans un brouillon de version GitHub. Rien n'est annoncé aux
+# installations tant que latest.json n'est pas déposé sur greyfold.ch (plateformes/windows/README.md, « Publier »).
+#
+# Réglages du dépôt : la variable PISTON_CLE_MAJ, les secrets TAURI_SIGNING_PRIVATE_KEY et
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD ; la variable PISTON_SIGNATURE (Authenticode) est facultative.
+name: publier-windows
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: publier-windows
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publier:
+    runs-on: windows-latest
+    env:
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: plateformes/windows/app
+
+      - name: Version et journal des modifications
+        id: version
+        shell: pwsh
+        env:
+          ETIQUETTE: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          $v = [regex]::Match((Get-Content pyproject.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+          if (-not $v) { throw "Version introuvable dans pyproject.toml." }
+          if ($env:ETIQUETTE -and $env:ETIQUETTE -ne "v$v") {
+            throw "L'étiquette $env:ETIQUETTE ne correspond pas à la version $v de pyproject.toml."
+          }
+          $notes = @(); $dedans = $false
+          foreach ($l in Get-Content CHANGELOG.md -Encoding utf8) {
+            if ($l -match '^## ') { if ($dedans) { break }; if ($l.StartsWith("## $v ")) { $dedans = $true; continue } }
+            if ($dedans) { $notes += $l }
+          }
+          if (-not ($notes -join '').Trim()) { throw "CHANGELOG.md n'a pas de section « ## $v … » : rien à annoncer." }
+          $notes -join "`n" | Set-Content notes-version.md -Encoding utf8
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Pas de version déjà publiée
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $etat = gh release view "v${{ steps.version.outputs.version }}" --json isDraft --jq .isDraft 2>$null
+          if ($etat -eq "false") { throw "La version v${{ steps.version.outputs.version }} est déjà publiée : changer la version." }
+          exit 0
+
+      - name: Tests
+        run: |
+          uv sync --frozen
+          uv run pytest -q
+
+      - name: Icônes et ressources minimales (pour les tests de l'enveloppe)
+        shell: pwsh
+        working-directory: plateformes/windows/app
+        run: |
+          New-Item -ItemType Directory -Force ressources\python, ressources\racine | Out-Null
+          npx --yes @tauri-apps/cli@2 icon ..\..\..\ressources\icone.png -o icons
+      - name: Tests de l'enveloppe
+        working-directory: plateformes/windows/app
+        run: cargo test --release
+
+      # Les secrets ne sont donnés qu'à cette étape.
+      - name: Construction signée
+        shell: pwsh
+        env:
+          PISTON_CLE_MAJ: ${{ vars.PISTON_CLE_MAJ }}
+          PISTON_SIGNATURE: ${{ vars.PISTON_SIGNATURE }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          plateformes\windows\construire.ps1 -Publier
+          $v = "${{ steps.version.outputs.version }}"
+          foreach ($f in "Piston-$v-installation.exe", "Piston-$v-installation.exe.sig", "latest.json") {
+            if (-not (Test-Path "dist\windows\$f")) { throw "$f manque dans dist\windows : version non publiable." }
+          }
+
+      - name: Brouillon de version GitHub
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.version.outputs.version }}"
+          $fichiers = "dist\windows\Piston-$v-installation.exe", "dist\windows\Piston-$v-installation.exe.sig", "dist\windows\latest.json"
+          gh release view "v$v" 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "v$v" @fichiers --clobber
+          } else {
+            gh release create "v$v" @fichiers --draft --target "${{ github.sha }}" --title "Piston $v" --notes-file notes-version.md
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Brouillon de version non créé." }

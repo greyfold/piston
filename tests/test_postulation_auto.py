@@ -9,8 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import annonce
-from jobsearch import agent_claude, cles, comptes, dossier as dmod, mcp_vm, profil, session_vm
-from test_cles import FauxTrousseau
+from jobsearch import agent_claude, comptes, dossier as dmod, mcp_vm, profil, session_vm
+from jobsearch.hote.commun import CoffreMemoire
 
 
 def _preparer_dossier_pret(reg, tmp_path, emp, url="https://acme.wd3.myworkdayjobs.com/fr-FR/emplois/poste"):
@@ -70,8 +70,8 @@ def test_avertissement_confidentialite_et_ne_plus_afficher(web, reg, tmp_path, m
 
 
 def test_preparation_donnees_personnelles_documents_et_compte_trousseau(reg, tmp_path, monkeypatch):
-    trousseau = FauxTrousseau()
-    monkeypatch.setattr(cles, "_run", trousseau)
+    trousseau = CoffreMemoire()
+    monkeypatch.setattr("jobsearch.hote.coffre", lambda: trousseau)
     monkeypatch.setattr("jobsearch.dossier.mettre_a_date", lambda reg, emp: None)
     e = annonce(reg, statut="retenue", entreprise="Acme SA", titre="Product Manager")
     _preparer_dossier_pret(reg, tmp_path, e)
@@ -100,12 +100,11 @@ def test_preparation_donnees_personnelles_documents_et_compte_trousseau(reg, tmp
     )
     agent_claude.relever(reg)
 
-    # Le compte est dans la base (sans mot de passe) et le mot de passe uniquement dans le trousseau macOS.
+    # Le compte est dans la base (sans mot de passe) et le mot de passe uniquement dans le coffre à clés.
     c = comptes.chercher(reg, "acme.wd3.myworkdayjobs.com")
     assert c is not None and c["identifiant"] == donnees["valeurs"]["email"] and c["annonce"] == e
     assert "mot_de_passe" not in c and mdp_propose not in json.dumps(c)
     assert comptes.lire_mot_de_passe("acme.wd3.myworkdayjobs.com") == mdp_propose
-    assert all(mdp_propose not in " ".join(cmd) for cmd, _ in trousseau.commandes)
 
     # Tous les jalons figurent dans le journal de l'annonce.
     textes = [j["texte"] for j in reg.journal(e)]
@@ -237,8 +236,8 @@ def test_cycle_des_statuts_sur_aujourdhui_et_vue_postuler(web, reg, tmp_path, mo
 
 
 def test_page_comptes_plateformes_securite_et_reconnexion(web, reg, monkeypatch):
-    trousseau = FauxTrousseau()
-    monkeypatch.setattr(cles, "_run", trousseau)
+    trousseau = CoffreMemoire()
+    monkeypatch.setattr("jobsearch.hote.coffre", lambda: trousseau)
 
     # Vide au départ.
     vide = web.get("/comptes").text

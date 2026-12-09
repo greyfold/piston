@@ -27,7 +27,8 @@ def distant(jeton_):
 
 
 def test_jeton_du_seul_compte_et_exige(jeton_, tmp_path):
-    assert (tmp_path / "partage-vm" / "travailleur.jeton").stat().st_mode & 0o777 == 0o600 and jeton.lire() == jeton_
+    from conftest import POSIX
+    assert (not POSIX or (tmp_path / "partage-vm" / "travailleur.jeton").stat().st_mode & 0o777 == 0o600) and jeton.lire() == jeton_
     web = TestClient(serveur.app)
     assert web.get("/etat").status_code == 401
     assert web.get("/etat", headers={"Authorization": "Bearer faux"}).status_code == 401
@@ -205,3 +206,12 @@ def test_etat_ne_duplique_pas_l_appel_moteur(jeton_, monkeypatch):
     monkeypatch.setattr(moteur, "etat", lambda *a, **k: appels.append("etat") or ok)
     e = TestClient(serveur.app).get("/etat", headers={"Authorization": "Bearer " + jeton_}).json()
     assert e["moteur"] == ok and appels == ["etats"]
+
+
+def test_verifie_dit_que_l_abonnement_ne_suffit_pas(jeton_, monkeypatch):
+    insuffisant = {"installe": True, "connecte": False, "abonnement": "free", "abonnement_insuffisant": True,
+                   "message": moteur.fournisseur("claude").abonnement_insuffisant()}
+    monkeypatch.setattr(cl.Distant, "etat", lambda self: {"moteurs": {"claude": insuffisant}})
+    with pytest.raises(moteur.MoteurImpossible, match="abonnement ne suffit pas") as e:
+        cl.Distant("http://testserver", jeton_).verifie("claude")
+    assert e.value.bloquant

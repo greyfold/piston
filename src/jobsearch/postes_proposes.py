@@ -84,7 +84,7 @@ def proposer(reg, c=None):
     from . import parcours, profil
     base = parcours.rendu(reg)
     if not base:
-        raise ParcoursVide("importe d'abord ton CV dans Ton parcours")
+        raise ParcoursVide("importe d'abord ton CV dans Ton parcours, ou construis-y ta base en conversation")
     p = profil.charger()
     deja = profil.intitules(profil.postes(p))
     niveau, region = profil.lire(p, "recherche.niveau") or "", profil.region(p)

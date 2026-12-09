@@ -48,6 +48,20 @@ def test_valeurs_jobroom_date_d_envoi_et_adresse_de_l_annonce():
     assert v["lien"] == "https://x.ch/apply"
 
 
+def test_lien_jobroom_au_format_accepte():
+    # Job-Room refuse un lien sans https, avec paramètres de suivi et des « | ».
+    brut = ("www.jobs.ch/de/stellenangebote/detail/00000000-0000-4000-8000-000000000000/?utm_source=job-room.ch"
+            "&inv=ppd-p&utm_medium=affiliate&utm_campaign=wb:jobs|tg:b2c|cn:ch")
+    f = {"entreprise": "Exemple SA", "titre": "Responsable", "postulee_le": "2026-11-23", "url_postuler": brut}
+    assert valeurs_jobroom(f, "")["lien"] == \
+        "https://www.jobs.ch/de/stellenangebote/detail/00000000-0000-4000-8000-000000000000/"
+    # Le reste ne bouge pas : identifiant d'offre gardé, chemin encodé intact.
+    assert valeurs_jobroom(dict(f, url_postuler="https://x.ch/job?id=42&utm_source=y#top"), "")["lien"] == \
+        "https://x.ch/job?id=42"
+    encode = "https://emplois.exemple.ch/job/Responsable-IT-&-Digital-%28CIO%29-%28HF%29/1234/"
+    assert valeurs_jobroom(dict(f, url_postuler=encode), "")["lien"] == encode
+
+
 def test_pas_de_preuve_pour_une_candidature_pas_partie(reg):
     e = annonce(reg, statut="retenue")
     with pytest.raises(preremplissage.PreremplissageImpossible):

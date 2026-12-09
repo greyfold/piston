@@ -121,6 +121,20 @@ def test_cv_toujours_trop_long_signale(reg, isole, monkeypatch):
     assert not cq["ok"] and cq["detail"] == "3 pages"
 
 
+def test_aucune_ecriture_ouverte_pendant_les_appels_au_moteur(reg, isole, monkeypatch):
+    # Deux dossiers en parallèle : le premier gardait la base verrouillée pendant son second
+    # raccourci (journal écrit sans commit), le second échouait sur « database is locked ».
+    e = annonce(reg, statut="retenue", texte="We are looking for an AI Product Manager. " * 5, langue="en")
+    reg.commit()
+    monkeypatch.setattr("jobsearch.apercu.en_pdf", lambda docx, langue="fr": docx)
+    monkeypatch.setattr(dossier, "nombre_pages", lambda pdf: 3)
+    ouvertes = []
+    appel = dossier._appel
+    monkeypatch.setattr(dossier, "_appel", lambda *a: ouvertes.append(reg.cx.in_transaction) or appel(*a))
+    dossier.produire(reg, e, c=FluxFaux([ANALYSE, CV, LETTRE, ENVOI, CV, CV]))
+    assert len(ouvertes) == 4 + dossier.RACCOURCIS_MAX and not any(ouvertes)
+
+
 def test_harvard_dans_chaque_ecriture_du_cv():
     v = dossier._valeurs()
     for consigne in (dossier.pieces_a_ecrire()["cv"], dossier.RACCOURCIR % dict(v, pages=3, mots=1000, cible=800, debord=""),
@@ -215,6 +229,24 @@ def test_apercu_word_en_page_a4(isole):
     assert '<html lang="en">' in h
 
 
+def test_apercu_pdf_page_par_page(isole):
+    """Un PDF s'affiche une page à la fois, en image : la taille de chaque page, puis chacune en PNG."""
+    import pypdf
+    from jobsearch import apercu
+    w = pypdf.PdfWriter()
+    w.add_blank_page(595, 842)
+    w.add_blank_page(595, 842)
+    cible = isole / "cv.pdf"
+    with open(cible, "wb") as fh:
+        w.write(fh)
+    assert apercu.pages_pdf(cible) == ((595, 842), (595, 842))
+    png = apercu.page_png(cible, 1)
+    assert png.startswith(b"\x89PNG\r\n\x1a\n") and b"IEND" in png[-12:]
+    largeur, hauteur = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
+    assert abs(largeur - apercu.LARGEUR_PAGE) <= 1 and abs(hauteur / largeur - 842 / 595) < .01
+    assert apercu.page_png(cible, 2) is None
+
+
 def test_motscles_ignore_marque_et_pronoms():
     from jobsearch.motscles import a_ignorer
     ig = a_ignorer("Banque Cantonale de Fribourg (BCF)")
@@ -257,3 +289,28 @@ def test_lettres_datees_d_avance_et_pdf_rate_refait(reg, isole, monkeypatch):
     assert faits == [docx]
     dossier.dater_lettres(reg)
     assert faits == [docx]                                               # à jour : rien à refaire
+
+
+def test_date_avec_mois_accentue_reconnue_et_non_doublee():
+    # 1.12 : « Lausanne, le 1er décembre 2026 » n'était pas reconnu, une seconde date s'ajoutait.
+    import datetime as dt
+    from jobsearch.lettre import dater_markdown, est_ligne_date
+    for l in ("Lausanne, le 1er décembre 2026", "Genève, le 3 février 2027", "Lausanne, le 14 août 2026",
+              "Zürich, 3. März 2027", "Lausanne, le 1er decembre 2026"):
+        assert est_ligne_date(l), l
+    texte = "Note.\n---\nExpéditeur\n\nLausanne, le 1er décembre 2026\n\nObjet\n"
+    sortie = dater_markdown(texte, dt.date(2027, 2, 3))
+    assert sortie.count("Lausanne, le") == 1
+    assert "Lausanne, le 3 février 2027" in sortie
+
+
+def test_ligne_date_reconnue_tous_les_mois():
+    # Mois accentués (décembre, février, août, März) compris : sinon la lettre n'est plus redatée ce mois-là.
+    import datetime as dt
+    from jobsearch import lettre
+    for langue in ("fr", "en", "de"):
+        for mois in range(1, 13):
+            for jour in (1, 15):
+                ligne = lettre.ligne_date("Ville", dt.date(2026, mois, jour), langue)
+                assert lettre.est_ligne_date(ligne), ligne
+                assert lettre.nouvelle_ligne(ligne, dt.date(2027, 1, 2), langue).startswith("Ville, ")

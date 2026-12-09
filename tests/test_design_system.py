@@ -51,6 +51,11 @@ def _regles_css():
 
 COULEUR = r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\("
 
+# Les blocs de jetons : le clair (page et vignette .theme-clair), le sombre imposé (Réglages › Apparence, vignette
+# .theme-sombre) et le sombre du système, tant que l'apparence reste « auto ».
+JETONS_CLAIR = ":root, .theme-clair"
+JETONS_SOMBRE = (':root[data-theme="sombre"], .theme-sombre', ':root:not([data-theme="clair"])')
+
 
 # Attributs style="…" dans les gabarits : la mise en forme passe par une classe de style.css.
 BASE_STYLE_EN_LIGNE = {
@@ -84,7 +89,7 @@ def test_css_couleurs_par_jetons():
     (::backdrop) sont admis."""
     ecarts = []
     for selecteur, decl in _regles_css():
-        if selecteur == ":root":
+        if selecteur in (JETONS_CLAIR,) + JETONS_SOMBRE:
             continue
         for prop, valeur in re.findall(r"([a-z-]+)\s*:\s*([^;]+)", decl):
             for c in re.findall(r"#[0-9a-fA-F]{3,8}\b", valeur):
@@ -101,10 +106,15 @@ def test_css_couleurs_par_jetons():
 
 
 def test_chaque_jeton_de_couleur_a_sa_valeur_sombre():
-    racines = [d for s, d in _regles_css() if s == ":root"]
-    assert len(racines) == 2, "style.css doit avoir un :root clair et un :root sombre"
-    jetons = lambda d: dict(re.findall(r"(--[a-z0-9-]+)\s*:\s*([^;]+)", d))
-    clair, sombre = jetons(racines[0]), jetons(racines[1])
+    regles = _regles_css()
+    blocs = lambda sel: [d for s, d in regles if s == sel]
+    assert len(blocs(JETONS_CLAIR)) == 1 and all(len(blocs(s)) == 1 for s in JETONS_SOMBRE), \
+        "style.css doit avoir un bloc de jetons clair et deux sombres (imposé, système)"
+    jetons = lambda d: dict(re.findall(r"(--[a-z0-9-]+|color-scheme)\s*:\s*([^;]+)", d))
+    clair = jetons(blocs(JETONS_CLAIR)[0])
+    impose, systeme = (jetons(blocs(s)[0]) for s in JETONS_SOMBRE)
+    assert impose == systeme, "Les deux blocs sombres de style.css doivent être identiques"
+    sombre = impose
     couleurs = {j for j, v in clair.items() if re.search(COULEUR, v)}
     manquants = sorted(couleurs - sombre.keys())
     assert not manquants, f"Jetons sans valeur pour le mode sombre : {manquants}"

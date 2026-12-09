@@ -7,7 +7,6 @@ que lit la surveillance (piste A2).
 """
 
 import datetime as dt
-import fcntl
 import json
 import sqlite3
 import time
@@ -15,7 +14,7 @@ import traceback
 from contextlib import contextmanager
 from dataclasses import asdict
 
-from . import courrier, dossier, doublons, evaluation, followups, ingest, moteur, originaux, prefilter, profil
+from . import courrier, dossier, doublons, evaluation, followups, hote, ingest, moteur, originaux, prefilter, profil
 from .config import DATA, criteres, reglages
 from .connecteurs import A_CONFIGURER, CATALOGUE
 from .db import maintenant
@@ -27,50 +26,49 @@ class Delai(Exception):
     pass
 
 
+# Méta de la base : l'IA n'est pas connectée. Posée par le premier passage qui le voit (son id), levée
+# par le premier qui la retrouve. Le volet des notifications en garde une seule entrée, tant qu'elle dure.
+IA_NON_CONNECTEE = "ia_non_connectee"
+
+
+def ia_non_connectee(reg):
+    """{"passage": id, "le": date} si un passage a vu l'IA non connectée et qu'aucun ne l'a retrouvée depuis."""
+    v = reg.meta(IA_NON_CONNECTEE)
+    try:
+        return json.loads(v) if v else None
+    except ValueError:
+        return None
+
+
 def clore_interrompus(reg):
     """Clôt en « interrompu » les passages restés « démarré » dont le processus est mort.
 
-    Tout passage tient un verrou `flock` sur `passage.lock` pendant qu'il travaille ; le système le
+    Tout passage tient un verrou (`hote.prendre`) sur `passage.lock` pendant qu'il travaille ; le système le
     libère à la mort du processus. Verrou libre + passage « démarré » = passage tué. On garde le
     verrou pendant la clôture, pour qu'un passage qui démarre à cet instant ne soit pas clos.
     Renvoie les identifiants clos."""
-    DATA.mkdir(parents=True, exist_ok=True)
-    with open(DATA / "passage.lock", "w") as verrou:
-        try:
-            fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+    with hote.verrou(DATA / "passage.lock") as pris:
+        if not pris:
             return []                                  # un passage tourne vraiment
-        try:
-            ids = [r[0] for r in reg.cx.execute("SELECT id FROM runs WHERE statut='demarre'")]
-            for i in ids:
-                reg.cx.execute("UPDATE runs SET fin=?, statut='interrompu', "
-                               "resume=COALESCE(resume, '') || ? WHERE id=?",
-                               (maintenant(), "Passage interrompu avant la fin (Mac en veille ou "
-                                              "application fermée).", i))
-                reg.cx.execute("UPDATE run_etapes SET fin=?, statut='interrompu' WHERE run_id=? AND fin IS NULL",
-                               (maintenant(), i))
-            if ids:
-                reg.commit()
-            return ids
-        finally:
-            fcntl.flock(verrou, fcntl.LOCK_UN)
+        ids = [r[0] for r in reg.cx.execute("SELECT id FROM runs WHERE statut='demarre'")]
+        for i in ids:
+            reg.cx.execute("UPDATE runs SET fin=?, statut='interrompu', "
+                           "resume=COALESCE(resume, '') || ? WHERE id=?",
+                           (maintenant(), "Passage interrompu avant la fin (%s en veille ou "
+                                          "application fermée)." % hote.libelle("ordinateur"), i))
+            reg.cx.execute("UPDATE run_etapes SET fin=?, statut='interrompu' WHERE run_id=? AND fin IS NULL",
+                           (maintenant(), i))
+        if ids:
+            reg.commit()
+        return ids
 
 
 @contextmanager
 def verrou_sans_attendre():
     """Prend `passage.lock` sans attendre : rend True (verrou tenu le temps du bloc) ou False si un
     passage tourne déjà (le bloc s'exécute alors sans verrou : à celui qui l'appelle de passer son tour)."""
-    DATA.mkdir(parents=True, exist_ok=True)
-    with open(DATA / "passage.lock", "w") as verrou:
-        try:
-            fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            yield False
-            return
-        try:
-            yield True
-        finally:
-            fcntl.flock(verrou, fcntl.LOCK_UN)
+    with hote.verrou(DATA / "passage.lock") as pris:
+        yield pris
 
 
 def _libelle(nom):
@@ -89,6 +87,7 @@ class Passage:
         self._sources = sources
         self.echecs = []
         self.a_configurer = []       # (source, message, nouveau) : un réglage à faire, pas une panne
+        self.sans_ia = False         # le moteur d'IA n'est pas connecté (vu à l'évaluation)
         self.resume = {}
 
     # --- Mécanique des étages ---------------------------------------------
@@ -173,16 +172,10 @@ class Passage:
         # Un passage resté « démarré » alors que personne ne tient plus le verrou est mort
         # (veille, fermeture, exception) : on le clôt avant d'en ouvrir un autre.
         clore_interrompus(self.reg)
-        verrou = open(DATA / "passage.lock", "w")
-        try:
-            fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise RuntimeError("Un passage est déjà en cours.")
-        try:
+        with hote.verrou(DATA / "passage.lock") as pris:
+            if not pris:
+                raise RuntimeError("Un passage est déjà en cours.")
             return self._lancer()
-        finally:
-            fcntl.flock(verrou, fcntl.LOCK_UN)
-            verrou.close()
 
     def _lancer(self):
         self._ouvrir()
@@ -360,6 +353,11 @@ class Passage:
                 n["a_evaluer"] = len(lot)
                 try:
                     c = self._moteur if hasattr(self, "_moteur") else moteur.ouvrir()
+                except moteur.MoteurNonConnecte as e:
+                    # Aucune IA connectée : un réglage à faire, pas une panne. Le passage reste complet et
+                    # la personne n'en a qu'une notification, qui reste tant que l'IA n'est pas connectée.
+                    n["ignoree"] = str(e)
+                    self._noter_ia(False)
                 except evaluation.EvaluationImpossible as e:
                     # Sans l'IA, les annonces restent à trancher sans note ni pré-sélection : la
                     # personne doit le savoir (13.11 : 31 annonces hors métier faute de VM démarrée).
@@ -368,6 +366,7 @@ class Passage:
                         self.echecs.append(("évaluation", "%d annonce(s) sans note ni pré-sélection de l'IA : %s"
                                             % (len(lot), e)))
                 else:
+                    self._noter_ia(True)
                     try:
                         n.update(evaluation.evaluer_lot(self.reg, lot, c=c, texte_profil=texte_profil,
                                                         budget=self._budget))
@@ -379,6 +378,9 @@ class Passage:
         with self.etape("dossiers") as n:
             # Rattrapage : un Go dont le dossier n'a pas pu se faire au moment du clic.
             lot = dossier.a_produire(self.reg)[:int(self.p.get("dossiers_par_passage", 3))]
+            if lot and self.sans_ia:
+                # Sans IA, chaque dossier échouerait et préviendrait la personne, chaque matin.
+                n["ignoree"], n["en_attente"], lot = "IA non connectée", len(lot), []
             n["a_produire"], n["prets"], n["a_revoir"], n["echecs"] = len(lot), 0, 0, 0
             for f in lot:
                 try:
@@ -406,6 +408,25 @@ class Passage:
         for lieu in c.get("jobup_lieux") or [CANTONS[x] for x in c.get("cantons") or [] if x in CANTONS]:
             out += src.chercher(mots, lieu, jours, requete=etiquette)
         return out
+
+    def _noter_ia(self, connectee):
+        """Pose ou lève IA_NON_CONNECTEE. Seul le premier passage qui voit l'IA non connectée prévient
+        sur le Mac ; les suivants n'ajoutent rien, et l'entrée du volet s'en va dès qu'elle est connectée."""
+        self.sans_ia = not connectee
+        deja = self.reg.meta(IA_NON_CONNECTEE)
+        if connectee:
+            if deja:
+                self.reg.cx.execute("DELETE FROM meta WHERE cle=?", (IA_NON_CONNECTEE,))
+                self.reg.commit()
+            return
+        if deja:
+            return
+        self.reg.poser_meta(IA_NON_CONNECTEE, json.dumps({"passage": self.id, "le": maintenant()}))
+        self.reg.commit()
+        if self.notifier_fin:
+            notifier("Piston · IA à connecter",
+                     "Sans IA, les annonces restent à trancher sans note ni pré-sélection et les dossiers "
+                     "ne s'écrivent pas. Connecte ton IA dans l'application.", lien="/ia")
 
     def _noter_a_configurer(self, nom, e):
         """Une source qui attend un réglage de la personne (connecteur à activer sur claude.ai) :
@@ -518,9 +539,10 @@ def surveiller(reg, maintenant_dt=None):
     derniere_alerte = reg.meta("derniere_alerte_surveillance")
     if derniere_alerte and (now - dt.datetime.fromisoformat(derniere_alerte)).total_seconds() < rappel * 3600:
         return {"alerte": True, "envoyee": False, "age_heures": age and round(age, 1)}
-    texte = ("Aucun passage terminé depuis %d h. Le Mac était-il éteint, en veille, ou l'application "
-             "fermée ? Voir la page Santé du tableau de bord." % age) if age else \
-        "Aucun passage n'a encore eu lieu. Lance un passage depuis l'application (barre des menus)."
+    texte = ("Aucun passage terminé depuis %d h. %s était-il éteint, en veille, ou l'application "
+             "fermée ? Voir la page Santé du tableau de bord." % (age, hote.libelle("le").capitalize())) if age else \
+        "Aucun passage n'a encore eu lieu. Lance un passage depuis l'application (%s)." % (
+            "barre des menus" if hote.SYSTEME == "macos" else "icône près de l'horloge")
     notifier("Piston · passage manquant", texte, urgent=True)
     reg.poser_meta("derniere_alerte_surveillance", now.isoformat(sep=" ", timespec="minutes"))
     reg.commit()

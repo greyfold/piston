@@ -2,7 +2,7 @@
 {% from "_macros.html" import icone, entete_reglage, etat_vide, bouton_ajout, modale_ajout, confirmation %}
 {% block contenu %}
 {% set actions %}{% if depuis_le_mac %}{{ bouton_ajout("ajout-compte", "Ajouter un compte", classe="") }}{% endif %}{% endset %}
-{% call entete_reglage(reglage, actions=actions) %}Les comptes créés par l'application ou enregistrés sur les portails des employeurs ; leurs mots de passe vivent uniquement dans le trousseau macOS.{% endcall %}
+{% call entete_reglage(reglage, actions=actions) %}Les comptes créés par l'application ou enregistrés sur les portails des employeurs ; leurs mots de passe vivent uniquement dans le {{ ordi.coffre }} de {{ ordi.ton }}.{% endcall %}
 
 {% if not depuis_le_mac %}
 <div class="bandeau info"><span class="point"></span><span>Par sécurité, l'affichage des mots de passe et la reconnexion ne sont accessibles que directement sur ton Mac.</span></div>
@@ -69,7 +69,7 @@
 {% if depuis_le_mac %}
 {% for c in comptes %}
 {{ confirmation("modale-retirer-compte-" ~ c.id, "Retirer ce compte ?",
-     "Le compte « " ~ (c.nom or c.hote) ~ " » (" ~ c.identifiant ~ ") et son mot de passe seront retirés du trousseau macOS ; le compte créé chez l'employeur n'est pas supprimé en ligne.",
+     "Le compte « " ~ (c.nom or c.hote) ~ " » (" ~ c.identifiant ~ ") et son mot de passe seront retirés du " ~ ordi.coffre ~ " ; le compte créé chez l'employeur n'est pas supprimé en ligne.",
      "Retirer du trousseau", "form-retirer-compte-" ~ c.id, "confirmer", "1") }}
 {% endfor %}
 {% endif %}

@@ -2,8 +2,8 @@
 
 Les métadonnées non secrètes (hôte du portail, nom lisible, adresse e-mail, date de création et de
 dernière connexion, annonce d'origine) vivent dans `jobsearch.db` (`comptes_plateformes`).
-Les mots de passe ne vivent que dans le trousseau macOS (`security -i` sur l'entrée standard,
-comme `cles.py`), jamais dans la base, le profil, un journal ou les arguments d'une commande.
+Les mots de passe ne vivent que dans le coffre à clés du système (`hote.coffre()`, comme `cles.py`),
+jamais dans la base, le profil, un journal ou les arguments d'une commande.
 
 Chaque portail employeur garde son propre hôte (`entreprise.wd3.myworkdayjobs.com` est distinct
 d'un autre employeur sur Workday) : seules les adresses publiques `http(s)` sont admises.
@@ -15,7 +15,7 @@ import secrets
 import string
 from urllib.parse import urlparse
 
-from . import cles
+from . import hote
 from .db import maintenant
 
 SCHEMA = """
@@ -137,39 +137,31 @@ def generer_mot_de_passe(longueur=20):
     return "".join(tous)
 
 
-def _run(*a, **k):
-    return cles._run(*a, **k)
+def _coffre(coffre):
+    """Le coffre donné (tests), sinon celui du système (que conftest remplace : jamais le vrai)."""
+    return coffre if coffre is not None else hote.coffre()
 
 
-def lire_mot_de_passe(url_ou_hote, executer=None):
-    """Lit le mot de passe du portail dans le trousseau macOS, ou None."""
-    srv = service_trousseau(url_ou_hote)
-    r = (executer or _run)(["security", "find-generic-password", "-s", srv, "-w"],
-                           capture_output=True, text=True)
-    if r.returncode != 0:
-        return None
-    val = r.stdout.rstrip("\r\n")
-    return val or None
+def lire_mot_de_passe(url_ou_hote, coffre=None):
+    """Lit le mot de passe du portail dans le coffre à clés, ou None."""
+    val = _coffre(coffre).lire(service_trousseau(url_ou_hote))
+    return (val or "").rstrip("\r\n") or None
 
 
-def _ecrire_mot_de_passe(hote, mdp, executer=None):
+def _ecrire_mot_de_passe(hote_, mdp, coffre=None):
     mdp = verifier_mot_de_passe(mdp)
-    srv = service_trousseau(hote)
-    cles._retirer_toutes(srv, executer)
-    r = (executer or _run)(
-        ["security", "-i"],
-        input='add-generic-password -U -a %s -s %s -w "%s"\n' % (COMPTE_TROUSSEAU, srv, mdp),
-        capture_output=True, text=True,
-    )
-    if r.returncode != 0 or lire_mot_de_passe(hote, executer) != mdp:
-        raise CompteRefuse("le trousseau macOS a refusé d'enregistrer le mot de passe")
+    srv = service_trousseau(hote_)
+    c = _coffre(coffre)
+    c.retirer(srv)
+    if not c.ecrire(srv, COMPTE_TROUSSEAU, mdp) or lire_mot_de_passe(hote_, c) != mdp:
+        raise CompteRefuse("le %s a refusé d'enregistrer le mot de passe" % hote.libelle("coffre"))
 
 
-def _retirer_mot_de_passe(hote, executer=None):
-    cles._retirer_toutes(service_trousseau(hote), executer)
+def _retirer_mot_de_passe(hote_, coffre=None):
+    _coffre(coffre).retirer(service_trousseau(hote_))
 
 
-def lister(reg, avec_etat_trousseau=False, executer=None):
+def lister(reg, avec_etat_trousseau=False, coffre=None):
     """Les comptes enregistrés, du plus récemment utilisé ou modifié au plus ancien (sans mot de passe)."""
     _schema(reg)
     lignes = [dict(r) for r in reg.cx.execute(
@@ -177,7 +169,7 @@ def lister(reg, avec_etat_trousseau=False, executer=None):
     )]
     if avec_etat_trousseau:
         for c in lignes:
-            c["mot_de_passe_present"] = bool(lire_mot_de_passe(c["hote"], executer))
+            c["mot_de_passe_present"] = bool(lire_mot_de_passe(c["hote"], coffre))
     return lignes
 
 
@@ -199,7 +191,7 @@ def chercher(reg, url_ou_hote):
 
 
 def enregistrer(reg, url_ou_hote, identifiant, mot_de_passe=None, nom="", annonce=None,
-                connecte=False, executer=None):
+                connecte=False, coffre=None):
     """Crée ou met à jour le compte sur `url_ou_hote` et range son mot de passe au trousseau."""
     _schema(reg)
     h = hote_depuis(url_ou_hote)
@@ -211,8 +203,8 @@ def enregistrer(reg, url_ou_hote, identifiant, mot_de_passe=None, nom="", annonc
     if not mdp and not existant:
         mdp = generer_mot_de_passe()
     if mdp:
-        _ecrire_mot_de_passe(h, mdp, executer)
-    elif existant and not lire_mot_de_passe(h, executer):
+        _ecrire_mot_de_passe(h, mdp, coffre)
+    elif existant and not lire_mot_de_passe(h, coffre):
         raise CompteRefuse("indique le mot de passe pour ce compte")
     url_ = url_propre(url_ou_hote) if "://" in (url_ou_hote or "") or not existant else (existant["url"] or url_propre(h))
     nom_ = (nom or "").strip() or (existant["nom"] if existant and existant.get("nom") else nom_plateforme(h))
@@ -244,19 +236,19 @@ def noter_connexion(reg, url_ou_hote):
     return chercher(reg, c["hote"])
 
 
-def retirer(reg, ident, executer=None):
-    """Supprime le compte de la base et son mot de passe du trousseau macOS."""
+def retirer(reg, ident, coffre=None):
+    """Supprime le compte de la base et son mot de passe du coffre à clés."""
     _schema(reg)
     c = lire(reg, ident) if str(ident).isdigit() else chercher(reg, str(ident))
     if not c:
         raise CompteRefuse("compte introuvable")
-    _retirer_mot_de_passe(c["hote"], executer)
+    _retirer_mot_de_passe(c["hote"], coffre)
     reg.cx.execute("DELETE FROM comptes_plateformes WHERE id=?", (c["id"],))
     reg.commit()
     return c
 
 
-def preparer_pour_tache(reg, tache, url, email_defaut="", entreprise="", annonce=None, executer=None):
+def preparer_pour_tache(reg, tache, url, email_defaut="", entreprise="", annonce=None, coffre=None):
     """Prépare ce qu'une session de postulation peut utiliser pour se connecter ou créer un compte :
     le compte existant de ce portail s'il est au trousseau, ainsi qu'un identifiant et un mot de passe
     fort prêts au cas où le portail (ou le portail vers lequel l'annonce redirige) demande de créer un compte."""
@@ -272,7 +264,7 @@ def preparer_pour_tache(reg, tache, url, email_defaut="", entreprise="", annonce
     if hote_initial:
         c = chercher(reg, hote_initial)
         if c:
-            mdp = lire_mot_de_passe(c["hote"], executer)
+            mdp = lire_mot_de_passe(c["hote"], coffre)
             if mdp:
                 existant = {"hote": c["hote"], "nom": c["nom"], "url": c["url"] or url,
                             "identifiant": c["identifiant"], "mot_de_passe": mdp}
@@ -285,7 +277,7 @@ def preparer_pour_tache(reg, tache, url, email_defaut="", entreprise="", annonce
             if existant and c["hote"] == existant["hote"]:
                 continue
             if ent_norm in c["nom"].lower() or any(m in c["hote"] for m in re.findall(r"[a-z0-9]{4,}", ent_norm)):
-                mdp = lire_mot_de_passe(c["hote"], executer)
+                mdp = lire_mot_de_passe(c["hote"], coffre)
                 if mdp:
                     autres.append({"hote": c["hote"], "nom": c["nom"], "url": c["url"],
                                    "identifiant": c["identifiant"], "mot_de_passe": mdp})
@@ -315,7 +307,7 @@ def oublier_tache(tache):
     _ATTENTE.pop(int(tache), None)
 
 
-def appliquer_evenement_tache(reg, tache, evenement, executer=None):
+def appliquer_evenement_tache(reg, tache, evenement, coffre=None):
     """Applique côté Mac un événement `{"type": "compte", "action": "cree"|"connecte", "url": …, "identifiant": …}`
     noté par la session dans la VM. Le mot de passe enregistré vient de ce que le Mac avait préparé."""
     att = _ATTENTE.get(int(tache)) or {}
@@ -336,5 +328,5 @@ def appliquer_evenement_tache(reg, tache, evenement, executer=None):
             return None
         nom = nom_plateforme(cible, att.get("entreprise") or "")
         return enregistrer(reg, cible if "://" in cible else h, ident, mot_de_passe=mdp,
-                           nom=nom, annonce=att.get("annonce"), connecte=True, executer=executer)
+                           nom=nom, annonce=att.get("annonce"), connecte=True, coffre=coffre)
     return None

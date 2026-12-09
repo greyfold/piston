@@ -780,6 +780,55 @@ def test_passage_sans_ia_le_dit_et_le_rattrapage_resserre_le_pre_tri(reg, monkey
     assert reg.stats()["par_statut"] == {"nouvelle": 1, "C": 1}
 
 
+def test_ia_non_connectee_une_seule_notification_persistante(web, reg, monkeypatch, sans_notification):
+    """Sans IA connectée, chaque passage du matin finissait en échec et en notification : l'absence d'IA
+    est un réglage à faire, pas une panne. Une seule notification, qui reste tant que l'IA n'est pas
+    connectée, et que le premier passage qui la retrouve fait disparaître."""
+    from jobsearch import dossier, evaluation, moteur
+    from jobsearch.moteur import FauxMoteur
+    from test_evaluation import _ev
+    monkeypatch.setattr(evaluation, "profil", lambda: "P")
+    def non_connectee():
+        raise moteur.MoteurNonConnecte("Claude n'est pas connecté dans la machine virtuelle (test)")
+    monkeypatch.setattr(moteur, "ouvrir", non_connectee)
+    from jobsearch.web import app as appli
+    etat_ia = {"connecte": False}
+    monkeypatch.setattr(appli, "ia_connectee", lambda: etat_ia["connecte"])
+    produits = []
+    monkeypatch.setattr(dossier, "a_produire", lambda r: [{"empreinte": "e1", "entreprise": "Exemple SA"}])
+    monkeypatch.setattr(dossier, "produire", lambda r, emp: produits.append(emp) or "pret")
+    monkeypatch.setattr(dossier, "prevenir", lambda *a, **k: None)
+    jr = lambda: FausseSource("job-room", [Annonce("job-room", "1", "Exemple SA", "AI Product Manager")])
+    ids = []
+    for _ in range(2):
+        r = pipeline.Passage(reg, sources={"job-room": jr()}).lancer()
+        assert r["statut"] == "complet" and "sans note" not in r["resume"], r
+        ids.append(r["id"])
+    assert produits == []                                   # aucun dossier tenté sans IA
+    ia = [a for a in sans_notification if "IA" in a[0]]
+    assert len(ia) == 1                                     # une seule fois, pas chaque matin
+    assert pipeline.ia_non_connectee(reg)["passage"] == ids[0]
+
+    def volet():
+        html = unescape(web.get("/sante").text)
+        return html[html.index('id="notifications"'):html.index("</dialog>", html.index('id="notifications"'))]
+    v = volet()
+    assert v.count("Ton IA n'est pas connectée") == 1 and 'href="/ia"' in v
+    assert "une étape a échoué" not in v
+    web.cookies.set("notifs_vues", str(ids[-1]))
+    v = volet()
+    assert "Ton IA n'est pas connectée" in v and " nouvelle\"" not in v   # vue, mais toujours là
+    etat_ia["connecte"] = True                              # connectée entre deux passages : l'entrée s'en va
+    assert "Ton IA n'est pas connectée" not in volet() and pipeline.ia_non_connectee(reg)
+
+    monkeypatch.setattr(moteur, "ouvrir", lambda: FauxMoteur([_ev()]))
+    p = pipeline.Passage(reg, sources={"job-room": jr()})
+    r = p.lancer()
+    assert r["statut"] == "complet", r
+    assert pipeline.ia_non_connectee(reg) is None and produits == ["e1"]
+    assert "Ton IA n'est pas connectée" not in volet()
+
+
 def test_passage_avec_ia_pre_selectionne(reg, monkeypatch):
     from jobsearch import evaluation
     from jobsearch.moteur import FauxMoteur
@@ -815,3 +864,24 @@ def test_offres_sans_les_non_et_libelles_oui_peut_etre_non(web, reg):
     page = web.get("/annonce/" + ecartee).text
     assert "Remettre à trancher" in page and "Remettre en B" not in page
 
+
+def test_bandeau_meme_employeur(web, reg):
+    """Plusieurs annonces acceptées chez le même employeur : un bandeau le dit dans le détail de l'annonce (sa page,
+    le volet de droite d'Aujourd'hui) et sur sa carte de tri, avec un lien vers chacune des autres."""
+    oui = annonce(reg, entreprise="Exemple SA", titre="Chef de produit", statut="retenue", texte=FR)
+    envoyee = annonce(reg, entreprise="Exemple", titre="Responsable produit", statut="candidature", texte=FR)
+    a_trancher = annonce(reg, entreprise="Exemple SA", titre="Product Owner", statut="A", texte=FR)
+    seule = annonce(reg, entreprise="Autre Maison AG", titre="Analyste", statut="retenue", texte=FR)
+
+    page = web.get("/annonce/" + oui).text
+    assert "Même employeur : tu as aussi dit oui à" in page and "1 autre annonce de Exemple SA" in page
+    assert '<a href="/annonce/%s">Responsable produit</a> (envoyée)' % envoyee in page
+    assert 'href="/annonce/%s">Product Owner' % a_trancher not in page        # pas encore acceptée
+    assert "Même employeur" not in web.get("/annonce/" + seule).text
+
+    tri = web.get("/trier").text
+    assert "tu as déjà dit oui à" in tri and "2 autres annonces de Exemple SA" in tri
+    assert '<a href="/annonce/%s">Chef de produit</a> (oui)' % oui in tri
+
+    volet = web.get("/?ensuite=1&sel=" + oui).text                           # le détail d'un oui, à droite
+    assert "Même employeur : tu as aussi dit oui à" in volet and '<a href="/annonce/%s">Responsable produit</a>' % envoyee in volet

@@ -1,0 +1,597 @@
+"""Tests de comportement frontend (DOM, JS, formulaires, clavier, modales, erreurs) dans Chromium.
+
+Exécution :
+    uv run pytest -m interface tests/test_interface_comportement.py -v
+
+Couvre tous les scripts de l'application (`champs.js`, `tri.js`, `compositeur.js`, `entretien.js`
+et les comportements globaux de `base.html`) ainsi que les parcours interactifs clés et leurs cas limites.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from playwright.sync_api import expect, sync_playwright
+
+from interface_helpers import ouvrir_contexte, serveur_piston
+
+pytestmark = pytest.mark.interface
+
+
+@pytest.fixture(scope="module")
+def navigateur():
+    with sync_playwright() as p:
+        b = p.chromium.launch(headless=True, args=["--disable-dev-shm-usage"])
+        yield b
+        b.close()
+
+
+def test_authentification_connexion_et_jeton(navigateur, reg, tmp_path, monkeypatch):
+    """Sans cookie, redirection vers /connexion ; mauvais jeton refusé ; bon jeton ouvre Aujourd'hui."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, jeton=None)
+        try:
+            page.goto(f"{srv.url}/", wait_until="networkidle")
+            assert "/connexion" in page.url
+
+            # Mauvais jeton -> reste sur /connexion avec message d'erreur
+            page.fill('input[name="jeton_saisi"]', "mauvais-jeton")
+            page.click('button[type="submit"], form button.go')
+            page.wait_for_load_state("networkidle")
+            assert "/connexion" in page.url
+
+            # Bon jeton -> accès au tableau de bord et cookie posé
+            page.fill('input[name="jeton_saisi"]', srv.jeton)
+            page.click('button[type="submit"], form button.go')
+            page.wait_for_load_state("networkidle")
+            assert "/connexion" not in page.url
+            assert page.locator("h1").is_visible()
+            assert not erreurs["page"]
+        finally:
+            context.close()
+
+
+def test_volet_notifications_cookie_et_focus(navigateur, reg, tmp_path, monkeypatch):
+    """Le volet Notifications s'ouvre, pose `notifs_vues`, masque la pastille et rend le focus à la fermeture."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/?ensuite=1", wait_until="networkidle")
+            bouton = page.locator("[data-ouvrir-notifications]").first
+            pastille = page.locator(".compte-notifs").first
+            assert pastille.is_visible()
+
+            bouton.click()
+            volet = page.locator("dialog#notifications")
+            expect(volet).to_be_visible()
+            expect(pastille).to_be_hidden()
+
+            cookies = {c["name"]: c["value"] for c in context.cookies()}
+            assert "notifs_vues" in cookies and cookies["notifs_vues"]
+
+            # Fermeture par Échap -> dialogue fermé et focus rendu au bouton
+            page.keyboard.press("Escape")
+            expect(volet).to_be_hidden()
+            actif = page.evaluate("() => document.activeElement && document.activeElement.hasAttribute('data-ouvrir-notifications')")
+            assert actif is True
+
+            # Ouverture directe par ancre #notifications, puis nettoyage d'ancre à la fermeture
+            page.goto(f"{srv.url}/offres#notifications", wait_until="networkidle")
+            expect(volet).to_be_visible()
+            volet.locator("[data-fermer-volet]").click()
+            expect(volet).to_be_hidden()
+            # L'événement « close » du <dialog> part en tâche asynchrone : attendre que l'ancre soit retirée.
+            page.wait_for_function("() => location.hash === ''")
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()
+
+
+def test_pile_de_tri_clavier_boutons_glisser_et_erreur(navigateur, reg, tmp_path, monkeypatch):
+    """Éprouve `tri.js` : reprise après erreur serveur 500, clavier, glisser, boutons, raisons et bilan final."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(
+            navigateur, srv.url, srv.jeton, reduced_motion="reduce"
+        )
+        try:
+            page.goto(f"{srv.url}/trier", wait_until="networkidle")
+            assert page.locator("[data-rang]").inner_text().strip() == "1"
+            assert page.locator(".carte-tri").count() == 3
+
+            # 1. Erreur serveur simulée sur /action -> la carte revient, message .ko affiché, rien n'est perdu
+            def echouer_une_fois(route):
+                route.fulfill(status=500, body="erreur test")
+
+            page.route("**/action", echouer_une_fois)
+            page.keyboard.press("ArrowRight")
+            msg = page.locator("[data-message-tri]")
+            expect(msg).to_be_visible()
+            assert "500" in msg.inner_text()
+            assert page.locator(".carte-tri").count() == 3
+            page.unroute("**/action", echouer_une_fois)
+            # L'erreur 500 est voulue : on n'en garde la trace ni côté réseau ni côté console.
+            erreurs["reseau"].clear()
+            erreurs["console"][:] = [m for m in erreurs["console"] if "status of 500" not in m]
+
+            # 2. Glisser court (< 110 px) -> la carte revient sans trancher
+            carte = page.locator(".carte-tri").first
+            boite = carte.bounding_box()
+            assert boite is not None
+            cx, cy = boite["x"] + boite["width"] / 2, boite["y"] + 40
+            page.mouse.move(cx, cy)
+            page.mouse.down()
+            page.mouse.move(cx + 40, cy, steps=4)
+            page.mouse.up()
+            page.wait_for_timeout(120)
+            assert page.locator(".carte-tri").count() == 3
+
+            # 3. Carte 1 : ouvrir les raisons facultatives, cocher une pilule, puis Non via ArrowLeft
+            carte.locator("details.raisons summary").click()
+            pilule_raison = carte.locator("details.raisons .tags label").first
+            pilule_raison.scroll_into_view_if_needed()
+            pilule_raison.click()
+            assert pilule_raison.locator('input[type="checkbox"]').is_checked()
+            # Le clavier ne tranche pas tant que le focus est dans un champ (case cochée) : on le rend.
+            assert page.evaluate("() => !!document.activeElement.closest('input')")
+            page.evaluate("() => document.activeElement.blur()")
+            page.keyboard.press("ArrowLeft")
+            expect(page.locator("[data-rang]")).to_have_text("2")
+            assert page.locator(".carte-tri").count() == 2
+
+            # 4. Carte 2 : Peut-être via clic bouton
+            page.locator('form[data-form-tri] button[value="attendre"]').click()
+            expect(page.locator("[data-rang]")).to_have_text("3")
+            assert page.locator(".carte-tri").count() == 1
+
+            # 5. Carte 3 : glisser franchement à gauche (> 110 px) -> fin du tri et redirection vers /
+            derniere = page.locator(".carte-tri").first
+            b3 = derniere.bounding_box()
+            assert b3 is not None
+            sx, sy = b3["x"] + b3["width"] / 2, b3["y"] + 40
+            page.mouse.move(sx, sy)
+            page.mouse.down()
+            page.mouse.move(sx - 180, sy, steps=8)
+            page.mouse.up()
+
+            page.wait_for_url("**/?ensuite=1&ok=1&msg=*")
+            flash = page.locator("[data-flash-message]")
+            expect(flash).to_be_visible()
+            assert "3 annonces tranchées" in flash.inner_text()
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()
+
+
+def test_telephone_masque_et_pays(navigateur, reg, tmp_path, monkeypatch):
+    """Éprouve PhoneField (`champs.js`) sur /profil/identite : masque CH, collage +41, Retour arrière, changement FR."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/profil/identite", wait_until="networkidle")
+            bloc = page.locator("[data-telephone]").first
+            saisie = bloc.locator("input[type=tel]")
+            cache = bloc.locator("input[type=hidden]")
+            select = bloc.locator("select")
+
+            # Saisie suisse avec 0 national
+            select.select_option("CH")
+            saisie.fill("0791234567")
+            assert saisie.input_value() == "79 123 45 67"
+            assert cache.input_value() == "+41 79 123 45 67"
+
+            # Collage d'un numéro international avec +41
+            saisie.fill("+41 78 555 44 33")
+            assert saisie.input_value() == "78 555 44 33"
+            assert cache.input_value() == "+41 78 555 44 33"
+
+            # Changement de pays vers France -> reformate selon masque FR (# ## ## ## ##)
+            select.select_option("FR")
+            assert bloc.locator(".iso").inner_text().strip() == "FR"
+            assert bloc.locator(".code").inner_text().strip() == "+33"
+            assert cache.input_value().startswith("+33 ")
+
+            # Vidage complet -> champ caché vide
+            saisie.fill("")
+            assert cache.input_value() == ""
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()
+
+
+def test_date_saisie_calendrier_et_validation(navigateur, reg, tmp_path, monkeypatch):
+    """Éprouve DateField (`champs.js`) : format JJ.MM.AAAA, erreurs bornes/invalide, calendrier et clavier."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/profil/identite", wait_until="networkidle")
+            bloc = page.locator("[data-date]").first
+            saisie = bloc.locator("input[type=text]")
+            cache = bloc.locator("input[type=hidden]")
+            erreur = bloc.locator(".erreur-champ")
+            bouton = bloc.locator(".ouvrir-calendrier")
+
+            # Saisie manuelle valide -> ISO dans le champ caché
+            saisie.fill("15.03.1990")
+            saisie.blur()
+            assert cache.input_value() == "1990-03-15"
+            expect(erreur).to_be_hidden()
+
+            # Date impossible -> erreur visible et aria-invalid="true"
+            saisie.fill("31.02.1990")
+            saisie.blur()
+            expect(erreur).to_be_visible()
+            assert saisie.get_attribute("aria-invalid") == "true"
+
+            # Date future sur date de naissance -> refusée
+            saisie.fill("01.01.2099")
+            saisie.blur()
+            expect(erreur).to_be_visible()
+            assert "Choisis une date entre" in erreur.inner_text()
+
+            # Ouverture du calendrier, sélection d'une année + mois + clic sur le jour 10
+            saisie.fill("")
+            bouton.click()
+            panneau = page.locator(".panneau-date")
+            expect(panneau).to_be_visible()
+            panneau.locator("select.annee").select_option("1988")
+            panneau.locator("select.mois").select_option("4")  # mai (0-indexé)
+            panneau.locator("button.jour:not(.hors-mois)", has_text="10").first.click()
+            expect(panneau).to_be_hidden()
+            assert saisie.input_value() == "10.05.1988"
+            assert cache.input_value() == "1988-05-10"
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()
+
+
+def test_liste_recherche_et_lignes_repetables(navigateur, reg, tmp_path, monkeypatch):
+    """Éprouve `select[data-liste-recherche]` (combobox) et `[data-champ-lignes]` sur /profil/langues."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/profil/langues", wait_until="networkidle")
+            bloc = page.locator("[data-champ-lignes]").first
+            lignes = bloc.locator("[data-ligne]")
+            nb_initial = lignes.count()
+            assert nb_initial >= 1
+
+            # Choisir une valeur dans la liste avec recherche (sans accent -> trouve l'option)
+            derniere = lignes.last
+            combo = derniere.locator('.liste-recherche input[role="combobox"]')
+            if combo.count():
+                combo.click()
+                combo.fill("espagn")
+                panneau = derniere.locator(".panneau-liste")
+                expect(panneau).to_be_visible()
+                page.keyboard.press("Enter")
+                expect(panneau).to_be_hidden()
+                val_choisie = derniere.locator(".liste-recherche select").input_value()
+                assert val_choisie
+
+                # Cliquer « Ajouter » ouvre une nouvelle ligne vide où la valeur déjà prise n'est plus proposée
+                bloc.locator("[data-ajouter-ligne]").click()
+                assert lignes.count() == nb_initial + 1
+                nouveau_combo = lignes.last.locator('.liste-recherche input[role="combobox"]')
+                nouveau_combo.click()
+                nouveau_combo.fill(val_choisie)
+                assert lignes.last.locator('.panneau-liste [role="option"]').count() == 0
+                page.keyboard.press("Escape")
+
+                # Retirer la dernière ligne
+                lignes.last.locator("[data-retirer-ligne]").click()
+                assert lignes.count() == nb_initial
+
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()
+
+
+def test_filtres_offres_et_etats_vides(navigateur, reg, tmp_path, monkeypatch):
+    """Éprouve `form[data-filtre-auto]` sur /offres : changement de statut/source immédiat et recherche vide."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/offres", wait_until="networkidle")
+            # Par défaut les annonces C sont masquées
+            assert "Hors Perimetre SA" not in page.content()
+
+            # Sélection « Tous les statuts » soumet automatiquement le formulaire
+            with page.expect_navigation():
+                page.locator('form[data-filtre-auto] select[name="statut"]').select_option("tous")
+            assert "statut=tous" in page.url
+            assert "Hors Perimetre SA" in page.content()
+
+            # Recherche sans résultat -> état vide avec bouton « Tout afficher »
+            champ_q = page.locator('form[data-filtre-auto] input[name="q"]')
+            champ_q.fill("aucune-entreprise-correspondante")
+            with page.expect_navigation():
+                champ_q.press("Enter")
+            assert "Aucun résultat" in page.content()
+            with page.expect_navigation():
+                page.locator('a.bouton.go', has_text="Tout afficher").click()
+            assert "Helvetia Produit SA" in page.content()
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()
+
+
+def test_validation_url_et_divulgation_progressive(navigateur, reg, tmp_path, monkeypatch):
+    """Éprouve `form[data-vide-desactive]`, `[data-format="url"]` et `[data-afficher]`/`[data-afficher-si]`."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/offres/ajouter", wait_until="networkidle")
+            form = page.locator("form[data-vide-desactive]")
+            envoi = form.locator('button:not([type="button"])').first
+            url_input = form.locator('[data-format="url"]')
+            url_err = page.locator(f"#{url_input.get_attribute('id')}-erreur")
+            bloc_texte = page.locator("#ajout-page-bloc-texte, #ajout-annonce-bloc-texte").first
+
+            # Au départ : bouton désactivé, bloc texte masqué
+            expect(envoi).to_be_disabled()
+            expect(bloc_texte).to_be_hidden()
+
+            # URL invalide -> erreur affichée au change/blur, bouton reste désactivé
+            url_input.fill("pas-un-lien")
+            url_input.blur()
+            expect(url_err).to_be_visible()
+            assert url_input.get_attribute("aria-invalid") == "true"
+            expect(envoi).to_be_disabled()
+
+            # URL LinkedIn -> valide + divulgue automatiquement le champ texte collé
+            url_input.fill("https://www.linkedin.com/jobs/view/123456")
+            expect(url_err).to_be_hidden()
+            expect(bloc_texte).to_be_visible()
+            expect(envoi).to_be_enabled()
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()
+
+
+def test_modales_ajout_et_confirmation(navigateur, reg, tmp_path, monkeypatch):
+    """Éprouve l'ouverture/fermeture de `modale_ajout` et la modale `confirmation()` (Annuler vs Confirmer)."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            # 1. Modale d'ajout sur /offres : ouverture, Annuler, Échap
+            page.goto(f"{srv.url}/offres", wait_until="networkidle")
+            page.locator('[data-ouvrir-modale="ajout-annonce"]').first.click()
+            modale = page.locator("dialog#ajout-annonce")
+            expect(modale).to_be_visible()
+            modale.locator("[data-fermer-modale]").click()
+            expect(modale).to_be_hidden()
+
+            # 2. Modale d'import puis modale de confirmation destructrice sur /reglages/parcours
+            page.goto(f"{srv.url}/reglages/parcours", wait_until="networkidle")
+            page.locator('[data-ouvrir-modale="importer-parcours"]').click()
+            dlg_import = page.locator("dialog#importer-parcours")
+            expect(dlg_import).to_be_visible()
+            f_tmp = tmp_path / "export-test.json"
+            f_tmp.write_text('{"format":"jobsearch-parcours","version":1,"elements":[]}', encoding="utf-8")
+            dlg_import.locator("[data-fichier]").set_input_files(str(f_tmp))
+            dlg_import.locator('[data-confirmer-modale="confirmer-remplacer"]').click()
+            dlg_conf = page.locator("dialog#confirmer-remplacer")
+            expect(dlg_conf).to_be_visible()
+            # Annuler referme sans rien détruire
+            dlg_conf.locator("[data-fermer-modale]").click()
+            expect(dlg_conf).to_be_hidden()
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()
+
+
+def test_tableau_de_bord_detail_et_onglets_annonce(navigateur, reg, tmp_path, monkeypatch):
+    """Éprouve la redirection `/` -> `/trier`, la vue liste-détail de `/?ensuite=1` et les onglets d'une annonce."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            # Avec des annonces à trancher, `/` mène d'abord à `/trier`
+            page.goto(f"{srv.url}/", wait_until="networkidle")
+            assert "/trier" in page.url
+
+            # `/?ensuite=1` affiche le tableau de bord complet
+            page.goto(f"{srv.url}/?ensuite=1", wait_until="networkidle")
+            for titre in ("Entretiens à venir", "À trancher", "Dossiers prêts à envoyer", "Courrier des employeurs", "Relances dues"):
+                assert titre in page.content(), f"Section absente sur /?ensuite=1 : {titre}"
+
+            # Cliquer une ligne de la liste met à jour le volet de détail
+            with page.expect_navigation():
+                page.locator('.liste-volet a', has_text="Responsable Plateforme").first.click()
+            assert "sel=" in page.url and "Préparation" in page.content()
+
+            # Onglets de la page annonce
+            emp_ret = srv.donnees["retenue"]
+            page.goto(f"{srv.url}/annonce/{emp_ret}", wait_until="networkidle")
+            # Le dossier existe : c'est l'onglet par défaut (adresse sans « onglet= »), marqué aria-current
+            onglets = page.locator("nav.onglets-annonce a")
+            expect(onglets.filter(has_text="Dossier")).to_have_attribute("aria-current", "page")
+            with page.expect_navigation():
+                onglets.filter(has_text="Sources").click()
+            assert "onglet=sources" in page.url
+            expect(page.locator("nav.onglets-annonce a", has_text="Sources")).to_have_attribute("aria-current", "page")
+            # Revenir au dossier ramène l'adresse par défaut, sans paramètre
+            with page.expect_navigation():
+                page.locator("nav.onglets-annonce a", has_text="Dossier").click()
+            assert "onglet=" not in page.url
+
+            # Action inline « Relancé » + fermeture du FlashMessage par sa croix
+            page.goto(f"{srv.url}/?ensuite=1", wait_until="networkidle")
+            with page.expect_navigation():
+                page.locator("button", has_text="Relancé").first.click()
+            flash = page.locator("[data-flash-message]")
+            expect(flash).to_be_visible()
+            flash.locator("[data-fermer-flash]").click()
+            expect(flash).to_be_hidden()
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()
+
+
+def test_menu_actions_et_filtre_optgroup(navigateur, reg, tmp_path, monkeypatch):
+    """Éprouve `details.menu-actions` (ouverture, Échap, clic extérieur) et `input[data-filtre]` sur le courrier."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            # 1. Menu d'actions sur une annonce retenue
+            emp_ret = srv.donnees["retenue"]
+            page.goto(f"{srv.url}/annonce/{emp_ret}", wait_until="networkidle")
+            menu = page.locator("details.menu-actions").first
+            summary = menu.locator("summary")
+            summary.click()
+            assert menu.get_attribute("open") is not None
+            page.keyboard.press("Escape")
+            assert menu.get_attribute("open") is None
+
+            # Réouverture puis fermeture par clic extérieur
+            summary.click()
+            assert menu.get_attribute("open") is not None
+            page.locator("h1").first.click()
+            assert menu.get_attribute("open") is None
+
+            # 2. Filtre optgroup dans le volet courrier sur /?ensuite=1
+            page.goto(f"{srv.url}/?ensuite=1", wait_until="networkidle")
+            with page.expect_navigation():
+                page.locator('.liste-volet a', has_text="Suite à votre candidature").first.click()
+            filtre = page.locator("input[data-filtre]").first
+            if filtre.count():
+                liste_id = filtre.get_attribute("data-filtre")
+                filtre.fill("vaudoise")
+                val = page.locator(f"#{liste_id}").input_value()
+                assert val == srv.donnees["candidature"]
+                filtre.fill("introuvable-zzzz")
+                assert page.locator(f"#{liste_id}").input_value() == ""
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()
+
+
+def test_entretien_compositeur_echec_et_dictee(navigateur, reg, tmp_path, monkeypatch):
+    """Éprouve `compositeur.js` et `entretien.js` sur /parcours : auto-hauteur, erreur + Modifier ma réponse, dictée simulée."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            # Simuler le pont natif de dictée avant le chargement de compositeur.js
+            page.add_init_script("""
+                window.__dicteeMessages = [];
+                window.piston = {
+                    dictee: { postMessage: (m) => window.__dicteeMessages.push(m) }
+                };
+            """)
+            page.goto(f"{srv.url}/parcours", wait_until="networkidle")
+
+            zone = page.locator("[data-compositeur] textarea")
+            btn_dictee = page.locator("[data-dictee]")
+            expect(btn_dictee).to_be_visible()
+
+            # 1. Dictée locale simulée : démarrage, insertion partielle/finale, arrêt par Échap, erreur avec lien réglages
+            zone.fill("Début :")
+            zone.focus()
+            btn_dictee.click()
+            assert btn_dictee.get_attribute("aria-pressed") == "true"
+            page.evaluate("() => window.dicteeRetour({type: 'pret'})")
+            assert "J'écoute" in page.locator("[data-dictee-etat]").inner_text()
+            page.evaluate("() => window.dicteeRetour({type: 'final', texte: 'hausse de 30 % des conversions'})")
+            assert "hausse de 30 % des conversions" in zone.input_value()
+            page.evaluate("() => window.dicteeRetour({type: 'fin'})")
+            assert btn_dictee.get_attribute("aria-pressed") == "false"
+
+            page.evaluate("() => window.dicteeRetour({type: 'erreur', message: 'micro refusé', reglages: 'micro'})")
+            err_d = page.locator("[data-dictee-erreur]")
+            expect(err_d).to_be_visible()
+            assert "micro refusé" in err_d.inner_text()
+
+            # 2. Envoi qui échoue côté serveur -> message ajouté au fil + erreur avec « Modifier ma réponse »
+            page.route(
+                "**/parcours/repondre",
+                lambda r: r.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"ok": False, "erreur": "IA indisponible (test)"}),
+                ),
+            )
+            texte_reponse = "Nous avons gagné 30 % sur le tunnel en 6 mois."
+            zone.fill(texte_reponse)
+            zone.press("Control+Enter")
+
+            err_fil = page.locator(".erreur-fil")
+            expect(err_fil).to_be_visible()
+            assert "IA indisponible (test)" in err_fil.inner_text()
+            # « Modifier ma réponse » remet le texte intact dans le compositeur et retire l'erreur
+            err_fil.locator("button", has_text="Modifier ma réponse").click()
+            expect(err_fil).to_be_hidden()
+            assert zone.input_value() == texte_reponse
+            assert not erreurs["console"] and not erreurs["page"]
+        finally:
+            context.close()
+
+
+def test_volet_lateral_parcours_et_focus(navigateur, reg, tmp_path, monkeypatch):
+    """Éprouve `Entretien.volet` sur /parcours : ouverture du volet Base, fermeture Échap et restitution du focus."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/parcours", wait_until="networkidle")
+            btn = page.locator('[data-ouvrir-volet="volet-base"]').first
+            btn.click()
+            volet = page.locator("dialog#volet-base")
+            expect(volet).to_be_visible()
+            assert "Product Manager — Exemple SA" in volet.inner_text()
+
+            page.keyboard.press("Escape")
+            expect(volet).to_be_hidden()
+            assert page.evaluate("() => document.activeElement && document.activeElement.getAttribute('data-ouvrir-volet') === 'volet-base'")
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()
+
+
+def test_zone_depot_fichier_et_postes_proposes(navigateur, reg, tmp_path, monkeypatch):
+    """Éprouve `.depot [data-fichier]` (nom du fichier affiché) et `proposerPostes` / `reprendrePoste`."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            # 1. Zone de dépôt sur /reglages/parcours
+            page.goto(f"{srv.url}/reglages/parcours", wait_until="networkidle")
+            champ_fichier = page.locator(".depot [data-fichier]").first
+            if champ_fichier.count():
+                f_tmp = tmp_path / "mon-export.json"
+                f_tmp.write_text("{}", encoding="utf-8")
+                champ_fichier.set_input_files(str(f_tmp))
+                nom_affiche = page.locator(".depot [data-nom-fichier]").first.inner_text()
+                assert "mon-export.json" in nom_affiche
+
+            # 2. Postes proposés par l'IA sur /profil/recherche (réponse JSON simulée)
+            page.goto(f"{srv.url}/profil/recherche", wait_until="networkidle")
+            btn_prop = page.locator("[data-proposer-postes]").first
+            if btn_prop.count():
+                html_mock = (
+                    '<div data-postes-proposes>'
+                    '<p class="champ-intro">Proposés</p>'
+                    '<ul><li>'
+                    '<button type="button" data-ajouter-poste data-intitule="Head of Product" data-variantes="VP Product">Ajouter</button>'
+                    '</li></ul>'
+                    '<span data-attente hidden></span><span data-erreur hidden></span>'
+                    '</div>'
+                )
+                page.route(
+                    "**/profil/postes/proposer",
+                    lambda r: r.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps({"ok": True, "html": html_mock}),
+                    ),
+                )
+                btn_prop.click()
+                btn_add = page.locator("[data-ajouter-poste]").first
+                expect(btn_add).to_be_visible()
+                btn_add.click()
+                # Le poste repris apparaît dans le champ lignes juste au-dessus
+                valeurs = page.eval_on_selector_all(
+                    "[data-champ-lignes] [data-ligne] input",
+                    "els => els.map(e => e.value)",
+                )
+                assert "Head of Product" in valeurs
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()

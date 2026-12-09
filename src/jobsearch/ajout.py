@@ -41,7 +41,7 @@ _JOBROOM = re.compile(r"job-room\.ch/(?:[a-z]{2}/)?job-detail/([0-9a-f-]{36})", 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 # Paramètres de suivi (campagnes, clics, site d'origine) : retirés du lien gardé.
 _SUIVI = re.compile(r"^(utm_\w+|gclid|gbraid|wbraid|fbclid|msclkid|mc_cid|mc_eid|_hsenc|_hsmi|igbtracker|referer|"
-                    r"referrer|trk|trackingid|refid|li_fat_id|ga_\w+|_ga|_gl)$", re.I)
+                    r"referrer|trk|trackingid|refid|li_fat_id|ga_\w+|_ga|_gl|inv)$", re.I)
 _SANS_LECTURE = {"linkedin.com": "LinkedIn", "indeed.com": "Indeed", "indeed.ch": "Indeed"}
 
 # Annonces dont l'évaluation tourne en arrière-plan (processus du tableau de bord).

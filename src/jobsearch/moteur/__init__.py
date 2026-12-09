@@ -47,6 +47,33 @@ class MoteurImpossible(Exception):
         self.bloquant = bloquant
 
 
+# Ce que répondent les commandes des fournisseurs quand l'offre du compte n'inclut pas leur outil de
+# code (offre gratuite, offre sans accès) : l'outil est installé et connecté, mais refusé. Lu après
+# les limites d'usage, dont les messages proposent aussi de changer d'offre.
+SANS_ACCES = ("not included in your plan", "not available on your plan", "not available for your plan",
+              "not available on the free plan", "not available on free", "upgrade your plan", "upgrade to a paid",
+              "requires a paid", "requires a subscription", "subscription is required", "subscription required",
+              "requires an active subscription", "plan does not include", "does not include access",
+              "does not have access to claude code", "not eligible")
+
+# Les offres de Claude qui ouvrent Claude Code (`claude auth status`, subscriptionType).
+OFFRES_SANS_CLAUDE_CODE = ("free",)
+
+
+def sans_acces(texte):
+    """Vrai si la réponse d'un moteur dit que l'abonnement du compte n'inclut pas sa commande."""
+    bas = (texte or "").lower()
+    return any(x in bas for x in SANS_ACCES)
+
+
+class MoteurNonConnecte(MoteurImpossible):
+    """Aucun moteur d'IA connecté (ou l'offre du compte n'ouvre pas sa commande) : un réglage que la
+    personne n'a pas encore fait, pas une panne. Le passage ne le compte pas en échec chaque jour."""
+
+    def __init__(self, message):
+        super().__init__(message, bloquant=True)
+
+
 class LancementImpossible(MoteurImpossible):
     """Claude Code (ou ce dont une session a besoin) est introuvable."""
 
@@ -202,6 +229,9 @@ def etat_claude(executer=subprocess.run):
         d = {}
     ok = d.get("loggedIn") is True
     abonnement = d.get("subscriptionType") if d.get("authMethod") == "claude.ai" else None
+    if ok and str(abonnement or "").lower() in OFFRES_SANS_CLAUDE_CODE:
+        return {"installe": True, "connecte": False, "abonnement": abonnement, "abonnement_insuffisant": True,
+                "message": fournisseur("claude").abonnement_insuffisant()}
     if not ok:
         message = "Claude Code n'est pas connecté : « Se connecter à Claude… » dans le menu de l'application"
     elif d.get("authMethod") != "claude.ai":
@@ -249,6 +279,8 @@ def _erreur(t, texte, code=None):
     if "usage limit" in bas or "limit reached" in bas or "rate limit" in bas:
         return MoteurImpossible("limite d'usage de l'abonnement Claude atteinte (%s)" % (texte or "").strip()[:120],
                                 bloquant=True)
+    if sans_acces(texte):
+        return MoteurImpossible(fournisseur("claude").abonnement_insuffisant(), bloquant=True)
     return MoteurImpossible("%s : %s" % (t.nom, (texte or "sans message").strip()[:300]
                                          + (" (code %s)" % code if code not in (None, 0) else "")))
 
@@ -368,10 +400,16 @@ def ouvrir(verifier=None):
     if travailleur.distant():
         return Protege(travailleur.Distant.depuis_reglages().verifie(f.id))
     f.executable()                   # LancementImpossible hors de la machine virtuelle
-    ok = verifier() if verifier is not None else (connecte() if f.id == "claude" else f.etat().get("connecte"))
+    if verifier is None:
+        e = etat() if f.id == "claude" else f.etat()
+        if e.get("abonnement_insuffisant"):
+            raise MoteurNonConnecte(e.get("message") or f.abonnement_insuffisant())
+        ok = e.get("connecte")
+    else:
+        ok = verifier()
     if not ok:
-        raise MoteurImpossible("%s n'est pas connecté : te connecter à ton compte %s" % (
-            "Claude Code" if f.id == "claude" else f.nom, f.nom if f.id == "claude" else f.editeur), bloquant=True)
+        raise MoteurNonConnecte("%s n'est pas connecté : te connecter à ton compte %s" % (
+            "Claude Code" if f.id == "claude" else f.nom, f.nom if f.id == "claude" else f.editeur))
     return Protege(Moteur())
 
 

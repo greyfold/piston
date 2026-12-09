@@ -6,7 +6,7 @@ Tâches :
   dès qu'une candidature est notée envoyée ; une seule session traite toutes les preuves en
   attente, l'une après l'autre.
 - « formulaire » : remplir le formulaire de l'employeur après un Go, sans l'envoyer ; gérer la
-  connexion ou la création de compte sur le portail (identifiants gardés au trousseau macOS) ;
+  connexion ou la création de compte sur le portail (identifiants gardés au coffre à clés du système) ;
   importer les documents générés et remplir les données personnelles ; inscrire chaque jalon au
   journal de l'annonce ; mettre la tâche en pause si une action de la personne est requise
   (lien de confirmation e-mail, code, captcha) et reprendre dès confirmation ; notifier quand
@@ -30,11 +30,10 @@ import datetime as dt
 import json
 import os
 import shutil
-import stat
 import tempfile
 from pathlib import Path
 
-from . import profil
+from . import hote, profil
 from .config import DATA, reglages
 from .db import ENVOYEES, maintenant
 from .moteur import LancementImpossible, connecte, environnement, executable  # noqa: F401 (repris par cli et web)
@@ -115,115 +114,35 @@ class PreparationRefusee(Exception):
     pass
 
 
-_REP = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-
-
-def _taches_fd(creer=False):
-    """Le dossier `taches/` du partage, ouvert sans suivre de lien (la VM pourrait en poser un)."""
-    racine = partage()
-    if creer:
-        racine.mkdir(parents=True, exist_ok=True)
-    fr = os.open(racine, os.O_RDONLY | os.O_DIRECTORY)          # le partage lui-même : côté Mac
-    try:
-        if creer:
-            try:
-                os.mkdir("taches", 0o755, dir_fd=fr)
-            except FileExistsError:
-                pass
-        return os.open("taches", _REP, dir_fd=fr)
-    finally:
-        os.close(fr)
-
-
 def _deposer(source, tache):
     """Déplace d'un coup le dossier préparé hors du partage vers `taches/<id>`. Refuse un dossier
     (ou un lien) déjà là : la VM aurait pu le poser pour détourner les écritures."""
-    ft = _taches_fd(creer=True)
     try:
-        try:
-            os.lstat(str(tache), dir_fd=ft)
-        except FileNotFoundError:
-            pass
-        else:
-            raise PreparationRefusee("le dossier de la tâche %s existe déjà dans le dossier partagé" % tache)
-        os.rename(source, str(tache), dst_dir_fd=ft)
-    finally:
-        os.close(ft)
+        hote.partage_deposer(partage(), "taches", source, str(tache))
+    except FileExistsError:
+        raise PreparationRefusee("le dossier de la tâche %s existe déjà dans le dossier partagé" % tache)
 
 
 def _ecrire_reprise(tache, note=""):
     """Écrit `reprise.json` dans `taches/<id>/` sans suivre aucun lien symbolique."""
-    try:
-        ft = _taches_fd()
-    except OSError:
-        return False
-    try:
-        fd = os.open(str(tache), _REP, dir_fd=ft)
-    except OSError:
-        return False
-    finally:
-        os.close(ft)
-    try:
-        try:
-            os.unlink("reprise.json", dir_fd=fd)
-        except FileNotFoundError:
-            pass
-        fe = os.open("reprise.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
-        with os.fdopen(fe, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps({"reprise_le": maintenant(), "note": (note or "").strip()[:300]}, ensure_ascii=False))
-        return True
-    except OSError:
-        return False
-    finally:
-        os.close(fd)
+    octets = json.dumps({"reprise_le": maintenant(), "note": (note or "").strip()[:300]},
+                        ensure_ascii=False).encode("utf-8")
+    return hote.partage_ecrire(partage(), "taches", str(tache), "reprise.json", octets)
 
 
 def purger(tache):
     """Efface `taches/<id>/` du partage (CV, lettre, coordonnées), sans suivre aucun lien."""
     from . import comptes
     comptes.oublier_tache(tache)
-    try:
-        ft = _taches_fd()
-    except OSError:
-        return False
-    try:
-        nom = str(tache)
-        try:
-            st = os.lstat(nom, dir_fd=ft)
-        except FileNotFoundError:
-            return False
-        if stat.S_ISDIR(st.st_mode):
-            shutil.rmtree(nom, dir_fd=ft)
-        else:
-            os.unlink(nom, dir_fd=ft)
-        return True
-    finally:
-        os.close(ft)
+    return hote.partage_purger(partage(), "taches", str(tache))
 
 
 def _lire_evenements(tache):
     """Les lignes complètes de `taches/<id>/evenements.jsonl`, ou None. Ni lien symbolique, ni
     autre chose qu'un fichier ordinaire ; une ligne pas encore terminée attend la relève suivante."""
-    try:
-        ft = _taches_fd()
-    except OSError:
+    brut = hote.partage_lire(partage(), "taches", str(tache), "evenements.jsonl", EVENEMENTS_MAX)
+    if brut is None:
         return None
-    try:
-        fd = os.open(str(tache), _REP, dir_fd=ft)
-    except OSError:
-        return None
-    finally:
-        os.close(ft)
-    try:
-        fe = os.open("evenements.jsonl", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-    except OSError:
-        return None
-    finally:
-        os.close(fd)
-    with os.fdopen(fe, "rb") as fh:
-        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
-            return None
-        brut = fh.read(EVENEMENTS_MAX)
     return brut.decode("utf-8", errors="replace").split("\n")[:-1]
 
 
@@ -308,7 +227,7 @@ def lancer_reconnexion(reg, compte_id, executer=None):
         raise LancementImpossible("compte introuvable")
     mdp = comptes.lire_mot_de_passe(c["hote"])
     if not mdp:
-        raise LancementImpossible("mot de passe absent du trousseau macOS pour %s" % c["hote"])
+        raise LancementImpossible("mot de passe absent du %s pour %s" % (hote.libelle("coffre"), c["hote"]))
     if occupante(reg):
         raise LancementImpossible("le navigateur est occupé par une postulation en cours : attends qu'elle finisse")
     cur = reg.cx.execute("INSERT INTO taches_claude (type, empreinte, etat, debut, maj, message) VALUES (?,?,?,?,?,?)",
@@ -562,14 +481,9 @@ def _balayer(reg, heures=12):
     installation précédente…). Une tâche encore active mais sans nouvelle depuis `heures` est d'abord
     notée « arret » (chemin normal : notification, file suivante), puis purgée ; une tâche active
     plus récente garde son dossier, la session l'attend peut-être encore."""
-    try:
-        ft = _taches_fd()
-    except OSError:
+    noms = hote.partage_lister(partage(), "taches")
+    if noms is None:
         return
-    try:
-        noms = os.listdir(ft)
-    finally:
-        os.close(ft)
     for nom in noms:
         if not nom.isdigit():
             continue

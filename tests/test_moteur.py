@@ -5,6 +5,7 @@ import os
 import subprocess
 
 import pytest
+from conftest import invite_linux
 from pydantic import BaseModel
 
 from jobsearch import moteur
@@ -41,6 +42,7 @@ def succes(**k):
                  "usage": {"input_tokens": 3, "output_tokens": 5, "cache_read_input_tokens": 1500}}, **k)
 
 
+@invite_linux
 def test_tache_cadree_sans_outils_ni_reglages(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-ne-doit-pas-servir")
     vus = {}
@@ -82,6 +84,8 @@ def test_reponse_hors_format_refusee():
     ("", 1, "Not logged in · Please run /login", "pas connecté", True),
     (succes(is_error=True, subtype="error_during_execution", result="Claude AI usage limit reached|1762470000"),
      1, "", "limite d'usage", True),
+    ("", 1, "Claude Code is not available on the Free plan. Upgrade your plan to continue.",
+     "abonnement ne suffit pas", True),
     (succes(stop_reason="refusal"), 0, "", "refus du modèle", False),
     (succes(stop_reason="max_tokens"), 0, "", "tronquée", False),
     (succes(is_error=True, subtype="error_max_turns", result=""), 1, "", "error_max_turns", False),
@@ -117,6 +121,9 @@ def test_etat_de_la_connexion():
     assert not ETAT(statut({"loggedIn": False}))["connecte"]
     api = ETAT(statut({"loggedIn": True, "authMethod": "api_key"}))
     assert not api["connecte"] and "autrement" in api["message"]
+    gratuit = ETAT(statut({"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": "free"}))
+    assert not gratuit["connecte"] and gratuit["abonnement_insuffisant"]
+    assert "ne suffit pas" in gratuit["message"] and "Claude Pro ou Max" in gratuit["message"]
 
 
 def test_hors_de_la_vm_le_mac_ne_lance_jamais_claude(monkeypatch):

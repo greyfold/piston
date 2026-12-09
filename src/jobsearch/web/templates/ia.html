@@ -9,6 +9,7 @@
     <div class="texte-carte">
     <div class="tete"><span class="titre">{{ f.nom }}
       {% if f.etat.connecte %}<span class="puce B">connecté{% if f.etat.abonnement %} · {{ f.etat.abonnement }}{% endif %}</span>
+      {% elif f.etat.abonnement_insuffisant %}<span class="puce retard">abonnement insuffisant</span>
       {% else %}<span class="puce retard">{{ "non connecté" if f.etat.installe else "non installé" }}</span>{% endif %}</span></div>
     <div class="meta">{{ f.detail }}. Évaluation des annonces, dossiers de candidature et formulaires{% if f.id == "claude" %}, Indeed et Gmail{% else %} ; Indeed et Gmail restent réservés à Claude{% endif %}.{% if distant %} Tourne dans la machine virtuelle.{% endif %}</div>
     <div class="petit muet ligne-carte">{{ f.etat.message }}</div>
