@@ -28,8 +28,8 @@ def _plier(t):
     return "".join(c for c in t if not unicodedata.combining(c)).lower()
 
 
-# Avec et sans accents : « décembre », « février », « août » n'étaient pas reconnus (1.12 : date en double).
-_MOIS_TOUS = sorted({v for ms in MOIS.values() for m in ms for v in (m.lower(), _plier(m))}, key=len, reverse=True)
+# Avec et sans accents : « décembre » tel qu'écrit, « decembre » tel que tapé sans accent.
+_MOIS_TOUS = sorted({f(m) for ms in MOIS.values() for m in ms for f in (_plier, str.lower)}, key=len, reverse=True)
 # « Lausanne, le 25 octobre 2026 », « Lausanne, novembre 2026 », « Lausanne, 12 October 2026 »,
 # « Lausanne, October 12, 2026 », « Lausanne, 25.10.2026 », « Lausanne, 25. Oktober 2026 ».
 _LIGNE = re.compile(

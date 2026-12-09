@@ -24,7 +24,7 @@ from functools import lru_cache
 
 import yaml
 
-from . import config, pays, telephone
+from . import config, hote, pays, telephone
 
 
 # Les niveaux de poste que la recherche peut viser : la liste du champ et ce que l'import du CV peut en déduire.
@@ -95,7 +95,7 @@ ETAPES = [
     {"id": "identite", "titre": "Identité",
      "resume": "Nom, adresse, téléphone, e-mail et liens.",
      "intro": "Ce qui figure en tête du CV et des lettres, et sert à pré-remplir les formulaires des employeurs. "
-              "L'IA ne le voit jamais : elle écrit avec des balises, remplacées sur ton Mac.",
+              "L'IA ne le voit jamais : elle écrit avec des balises, remplacées %s." % hote.libelle("sur"),
      "champs": [
          champ("identite.civilite", "Civilité", type="choix", choix=["Madame", "Monsieur", "Mx"],
                vide="Ne pas préciser",
@@ -106,7 +106,7 @@ ETAPES = [
          champ("identite.npa", "NPA"),
          champ("identite.ville", "Localité", requis=True, aide="Aussi la ville en tête des lettres."),
          champ("identite.pays", "Pays", type="choix", choix=list(pays.PAYS_DE_RECHERCHE.values()),
-               aide="Proposé d'après les réglages de région de ton Mac."),
+               aide="Proposé d'après les réglages de région de %s." % hote.libelle("ton")),
          champ("identite.telephone", "Téléphone", type="tel",
                aide="Choisis l'indicatif, puis tape le numéro : il se met en forme tout seul."),
          champ("identite.email", "E-mail", type="email", requis=True),
@@ -500,7 +500,7 @@ TACHES = {
     "identite": {"titre": "Tes coordonnées", "etapes": ["identite"], "icone": "identite",
                  "intro": "Elles figurent en tête de tes CV et de tes lettres, et servent à pré-remplir "
                           "les formulaires des employeurs. Rien n'est envoyé sans toi, et l'IA ne les voit "
-                          "jamais : elle écrit avec des balises, remplacées sur ton Mac."},
+                          "jamais : elle écrit avec des balises, remplacées %s." % hote.libelle("sur")},
     "criteres": {"titre": "Ce qui compte pour toi", "etapes": ["criteres"], "icone": "criteres", "entretien": True,
                  "intro": "L'IA note chaque annonce d'après ces critères, comme tu le ferais. "
                           "Tu pourras les ajuster quand tu veux."},
@@ -645,6 +645,31 @@ def poser_option(nom, valeur):
     ecrire(p)
 
 
+# Apparence de l'interface (page Réglages › Apparence) : auto suit le système, par défaut.
+APPARENCES = (
+    {"valeur": "auto", "libelle": "Auto", "description": "Suit ton ordinateur : clair ou sombre selon son réglage."},
+    {"valeur": "clair", "libelle": "Clair", "description": "Fond clair et texte foncé, à toute heure."},
+    {"valeur": "sombre", "libelle": "Sombre", "description": "Fond foncé et texte clair, plus doux le soir."},
+)
+
+
+def apparence(p=None):
+    """auto · clair · sombre ; auto pour une valeur absente ou inconnue."""
+    v = lire(charger() if p is None else p, "interface.apparence")
+    return v if v in {a["valeur"] for a in APPARENCES} else "auto"
+
+
+def poser_apparence(valeur):
+    if valeur not in {a["valeur"] for a in APPARENCES}:
+        raise ProfilInvalide("apparence inconnue")
+    p = copy.deepcopy(charger())
+    if valeur == "auto":
+        _retirer(p, "interface.apparence")
+    else:
+        _poser(p, "interface.apparence", valeur)
+    ecrire(p)
+
+
 def fonctions(p=None, ia_connectee=False):
     """{fonction: ouverte} et, pour chacune, ce qui manque : [(id, libellé, lien)]."""
     p = charger() if p is None else p
@@ -727,6 +752,91 @@ def poser_fournisseur(fid):
     else:
         _poser(p, "ia.fournisseur", fid)
     ecrire(p)
+
+
+MODELE_CV = "cv.modele"          # le modèle de mise en page des CV (page « Personnalisation du CV »)
+
+
+def modele_cv(p=None):
+    """L'identifiant du modèle de CV choisi (« personnel » : le Word importé, tant qu'il existe) ; le modèle par
+    défaut si rien n'est choisi."""
+    from . import modeles
+    return modeles.choix_cv(lire(charger() if p is None else p, MODELE_CV))
+
+
+def poser_modele_cv(ident):
+    from . import modeles
+    if ident not in modeles.MODELES_CV and not (ident == modeles.PERSONNEL and modeles.a_un_personnel()):
+        raise ProfilInvalide("modèle de CV inconnu")
+    p = copy.deepcopy(charger())
+    if ident == modeles.DEFAUT_CV:
+        _retirer(p, MODELE_CV)                     # la valeur par défaut
+    else:
+        _poser(p, MODELE_CV, ident)
+    ecrire(p)
+
+
+# La photo du CV (page « Personnalisation du CV ») : un fichier à côté du profil, effacé avec lui ; la clé dit
+# seulement si elle va sur les CV. Elle ne part jamais vers l'IA : seul le rendu du Word et du PDF la lit.
+PHOTO_CV = "cv.photo"
+PHOTO_MAX = 5 * 1024 * 1024
+FORMATS_PHOTO = {b"\xff\xd8\xff": "jpg", b"\x89PNG\r\n\x1a\n": "png"}
+
+
+def fichier_photo_cv():
+    """Le fichier de la photo du CV s'il y en a une, sinon None."""
+    dossier = config.chemin_profil().parent
+    return next((f for f in (dossier / ("photo-cv." + ext) for ext in FORMATS_PHOTO.values()) if f.is_file()), None)
+
+
+def photo_cv_affichee(p=None):
+    """Vrai si la personne veut sa photo sur ses CV (qu'elle en ait déposé une ou non)."""
+    return bool(lire(charger() if p is None else p, PHOTO_CV))
+
+
+def photo_cv():
+    """La photo à mettre sur les CV : le fichier, s'il existe et que la personne l'a voulu ; sinon None."""
+    return fichier_photo_cv() if photo_cv_affichee() else None
+
+
+def poser_photo_cv(contenu):
+    """Enregistre la photo (JPEG ou PNG, PHOTO_MAX au plus) à la place de l'ancienne et la met sur les CV."""
+    ext = next((e for signature, e in FORMATS_PHOTO.items() if contenu.startswith(signature)), None)
+    if ext is None:
+        raise ProfilInvalide("la photo doit être un JPEG ou un PNG")
+    if len(contenu) > PHOTO_MAX:
+        raise ProfilInvalide("la photo dépasse 5 Mo")
+    try:
+        from docx.image.image import Image
+        Image.from_blob(contenu)                     # Word doit savoir la lire : dimensions, résolution
+    except Exception:
+        raise ProfilInvalide("cette image est illisible")
+    ancienne = fichier_photo_cv()
+    cible = config.chemin_profil().parent / ("photo-cv." + ext)
+    cible.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cible.with_suffix(".tmp")
+    tmp.write_bytes(contenu)
+    os.chmod(tmp, 0o600)
+    tmp.replace(cible)
+    if ancienne and ancienne != cible:
+        ancienne.unlink()
+    poser_photo_cv_affichee(True)
+
+
+def poser_photo_cv_affichee(oui):
+    p = copy.deepcopy(charger())
+    if oui:
+        _poser(p, PHOTO_CV, True)
+    else:
+        _retirer(p, PHOTO_CV)                          # la valeur par défaut : pas de photo
+    ecrire(p)
+
+
+def retirer_photo_cv():
+    f = fichier_photo_cv()
+    if f:
+        f.unlink()
+    poser_photo_cv_affichee(False)
 
 
 def poser_comptes_courrier(texte):

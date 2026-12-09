@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from jobsearch import vm
+from jobsearch import hote, vm
 
 
 @pytest.fixture
@@ -27,6 +27,7 @@ def lima(monkeypatch, tmp_path):
             etat["instance"]["status"] = "Stopped"
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
     monkeypatch.setattr(vm, "EXECUTER", executer)
+    monkeypatch.setattr(vm, "HYPERVISEUR", "lima")
     monkeypatch.setattr(vm, "limactl", lambda: "/opt/homebrew/bin/limactl")
     monkeypatch.setattr(vm, "DATA", tmp_path)
     monkeypatch.setattr("jobsearch.travailleur.jeton.DATA", tmp_path)
@@ -38,20 +39,21 @@ def test_la_vm_ne_voit_que_le_dossier_partage(tmp_path, monkeypatch):
     c = vm.configuration()
     assert c["vmType"] == "vz" and c["mounts"] == [
         {"location": str(tmp_path / "partage-vm"), "mountPoint": "/donnees", "writable": True}]
-    assert (tmp_path / "partage-vm").stat().st_mode & 0o777 == 0o700
+    from conftest import POSIX
+    assert not POSIX or (tmp_path / "partage-vm").stat().st_mode & 0o777 == 0o700
     assert c["portForwards"][0] == {"guestPort": 8776, "hostIP": "127.0.0.1", "hostPort": 8776}
     assert c["portForwards"][1] == {"guestPort": 8777, "hostIP": "127.0.0.1", "hostPort": 8777}   # l'écran
     assert c["portForwards"][2]["ignore"] is True and c["portForwards"][3]["ignore"] is True   # aucun autre port
     assert "claude.ai/install.sh" in c["provision"][1]["script"] and "astral.sh/uv" in c["provision"][1]["script"]
     systeme = c["provision"][0]["script"]
-    assert "dl.google.com/linux/direct/google-chrome-stable_current_arm64.deb" in systeme
+    assert "dl.google.com/linux/direct/google-chrome-stable_current_${ARCH}.deb" in systeme
+    assert "dpkg --print-architecture" in systeme and "linux-${NODE_ARCH}.tar.xz" in systeme
     assert "sha256sum -c" in systeme and vm.MCP_CHROME in systeme
 
 
 def test_lancer_ecran_et_chrome_sur_la_seule_boucle_locale():
-    s = vm.LANCER % {"donnees": "/donnees", "code": "c", "port": 8776, "ecran": 8777, "vnc": 5901, "devtools": 9222,
-                     "politique": __import__("json").dumps(vm.POLITIQUE_CHROME)}
-    assert '"PasswordManagerEnabled": false' in s and '"BrowserSignin": 0' in s
+    s = vm.LANCER % {"donnees": "/donnees", "code": "c", "port": 8776, "ecran": 8777, "vnc": 5901, "devtools": 9222}
+    assert '"PasswordManagerEnabled": false' in vm.POSER_POLITIQUE and '"BrowserSignin": 0' in vm.POSER_POLITIQUE
     assert "-localhost yes" in s and "-rfbauth" in s                  # VNC : boucle locale de la VM, mot de passe
     assert "--remote-debugging-address=127.0.0.1" in s               # DevTools jamais exposé
     assert "JOBSEARCH_VM=1" in s
@@ -69,7 +71,8 @@ def test_mot_de_passe_de_l_ecran(monkeypatch, tmp_path):
     monkeypatch.setattr("jobsearch.travailleur.jeton.DATA", tmp_path)
     m = vm.ecran_motdepasse()
     f = tmp_path / "partage-vm" / "ecran.motdepasse"
-    assert len(m) == 8 and f.stat().st_mode & 0o777 == 0o600 and vm.ecran_motdepasse() == m
+    from conftest import POSIX
+    assert len(m) == 8 and (not POSIX or f.stat().st_mode & 0o777 == 0o600) and vm.ecran_motdepasse() == m
     assert vm.adresse_ecran().startswith("http://127.0.0.1:8777/vnc.html?") and "password=" + m in vm.adresse_ecran()
 
 
@@ -88,7 +91,7 @@ def test_demarrer_cree_installe_et_lance(lima, monkeypatch, tmp_path):
 
 def test_copie_du_code_sans_donnees(tmp_path):
     vm.copie_du_code(tmp_path)
-    assert (tmp_path / "pyproject.toml").exists() and (tmp_path / "src" / "jobsearch" / "vm.py").exists()
+    assert (tmp_path / "pyproject.toml").exists() and (tmp_path / "src" / "jobsearch" / "vm" / "__init__.py").exists()
     assert (tmp_path / "config" / "settings.yaml").exists()
     assert not (tmp_path / "data").exists() and not list(tmp_path.rglob("__pycache__"))
 
@@ -128,7 +131,7 @@ def test_vm_eteinte_et_demarrage_en_arriere_plan(lima, monkeypatch, tmp_path):
     assert not vm.eteinte()                                   # un démarrage est déjà en route
     lances = []
     vm.demarrer_en_arriere_plan(popen=lambda cmd, **kw: lances.append((cmd, kw)))
-    assert "'vm', 'demarrer'" in lances[0][0][-1] and lances[0][1]["start_new_session"]
+    assert "'vm', 'demarrer'" in lances[0][0][-1] and all(lances[0][1][k] == v for k, v in hote.options_groupe().items())
 
 
 def test_deconnexion_dans_la_vm(lima):
@@ -222,9 +225,11 @@ def test_arret_force_si_la_vm_ne_s_eteint_pas(lima, monkeypatch):
     assert ["stop", "--force", "jobsearch"] in commandes
 
 
+@pytest.mark.skipif(not __import__("conftest").POSIX, reason="Lima et ses signaux : Mac et Linux")
 def test_agents_orphelins_termines(monkeypatch, tmp_path):
     """Des agents Lima restés derrière (le 25.11 : quatre pour une VM) sont terminés, SIGKILL s'il le faut."""
     monkeypatch.setattr(vm, "DATA", tmp_path)
+    monkeypatch.setattr(vm, "HYPERVISEUR", "lima")
     prise = str(tmp_path / "lima" / vm.nom() / "ha.sock")
     vivants = {101, 102}
     ps = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stderr="", stdout="".join(
@@ -286,12 +291,12 @@ def test_avancement_plafonne_dans_une_etape(tmp_path, monkeypatch):
 
 
 def test_en_demarrage_suit_le_verrou(tmp_path, monkeypatch):
-    import fcntl
+    from jobsearch import hote
     monkeypatch.setattr(vm, "DATA", tmp_path)
     assert not vm.en_demarrage()
     (tmp_path / "vm").mkdir()
-    with open(tmp_path / "vm" / "demarrer.lock", "w") as v:
-        fcntl.flock(v, fcntl.LOCK_EX)
+    with open(tmp_path / "vm" / "demarrer.lock", "a+") as v:
+        assert hote.prendre(v)
         assert vm.en_demarrage()
     assert not vm.en_demarrage()
 
@@ -301,7 +306,8 @@ def test_disque_plein_avant_la_creation(lima, monkeypatch):
     (sinon la VM ne rend que des « Input/output error »)."""
     etat, commandes = lima
     monkeypatch.setattr(vm, "espace_libre_go", lambda: 0.2)
-    with pytest.raises(vm.VMImpossible, match="disque de ton Mac est presque plein \\(204 Mo libres\\).*15 Go"):
+    from jobsearch import hote
+    with pytest.raises(vm.VMImpossible, match="disque de %s est presque plein \\(204 Mo libres\\).*15 Go" % hote.libelle("ton")):
         vm.demarrer(attente_s=1)
     assert not any(c[0] in ("create", "start") for c in commandes)
 

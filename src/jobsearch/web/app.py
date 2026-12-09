@@ -25,8 +25,8 @@ from starlette.concurrency import run_in_threadpool
 import jobsearch
 
 from .. import moteur as moteur_mod
-from .. import actions, adequation, ajout, ce_qui_compte, cles, courrier, dossier, entretiens, evaluation, followups, parcours
-from .. import postes_proposes
+from .. import actions, adequation, ajout, ce_qui_compte, cles, courrier, dossier, doublons, entretiens, evaluation, followups, parcours
+from .. import hote, postes_proposes
 from .. import profil as profil_mod
 from .. import repertoire as repertoire_mod
 from ..formatage import annonce_html, nettoyer
@@ -174,8 +174,11 @@ def _date_suisse(iso):
 tpl.env.globals["decomposer_tel"] = _decomposer_tel
 # La vue web de l'application Mac se signale dans son agent utilisateur (PageWeb.swift,
 # `applicationNameForUserAgent`). Sa fenêtre n'a pas de barre de titre : la page laisse la place aux boutons
-# de la fenêtre (base.html, `fenetre-mac`). Un navigateur ordinaire n'a rien de plus.
+# de la fenêtre (base.html, `fenetre-mac`). Celle de Windows (plateformes/windows) garde la barre de titre du
+# système : rien à laisser. Un navigateur ordinaire n'a rien de plus.
 tpl.env.globals["dans_fenetre_mac"] = lambda request: "RechercheEmploi" in request.headers.get("user-agent", "")
+# Les mots qui nomment l'ordinateur où tourne l'application (« ton Mac », « ton PC »…) : hote.LIBELLES.
+tpl.env.globals["ordi"] = hote.LIBELLES
 # Le moteur d'IA choisi (Claude, Codex, Antigravity, Grok) : les textes des pages le nomment.
 tpl.env.globals["ia_active"] = lambda: moteur_mod.fournisseur().vue
 tpl.env.globals["noms_ia"] = lambda: {f["id"]: f["nom"] for f in moteur_mod.FOURNISSEURS}
@@ -205,7 +208,7 @@ async def garde(request: Request, call_next):
         if reponse.status_code == 200 and ("v" in request.query_params or request.url.path.startswith("/static/polices/")):
             reponse.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return reponse
-    if request.url.path == "/connexion":
+    if request.url.path in ("/connexion", "/entree"):
         return await call_next(request)
     if not autorise(request):
         if request.url.path.startswith("/api/") or "x-jobsearch-jeton" in request.headers:
@@ -235,6 +238,7 @@ def page(request, nom, **ctx):
     ctx["notifs"] = {"liste": [], "nouvelles": 0} if ctx["accueil"] else _notifications(request)
     p = profil_mod.charger()
     ctx["premiers_pas_affiches"] = p.get(profil_mod.PREMIERS_PAS) == "affichee"
+    ctx["apparence"] = profil_mod.apparence(p)
     ctx["fonctions"] = profil_mod.fonctions(p, ia_connectee() if profil_mod.progressif(p) else True)
     if "a_configurer" not in ctx:            # le bandeau ne paraît que sur ces pages (base.html)
         ctx["a_configurer"] = _a_configurer() if ctx["nav"] in ("/", "/sante") else []
@@ -471,7 +475,8 @@ def trier(request: Request):
             if request.query_params.get("msg"):
                 suite.update(msg=request.query_params["msg"], ok=request.query_params.get("ok", ""))
             return RedirectResponse("/?" + urlencode(suite), status_code=303)
-        return page(request, "trier.html", a_trancher=a_trancher, evals=evals, concentre=True)
+        return page(request, "trier.html", a_trancher=a_trancher, evals=evals, concentre=True,
+                    meme_employeur=doublons.acceptees_meme_employeur(reg, a_trancher))
     finally:
         reg.fermer()
 
@@ -505,7 +510,7 @@ def contexte_annonce(reg, emp, onglet="", doc="", base=None):
                 jr_limite=jr_limite, envoyee=f["statut"] in ENVOYEES, ent=ent,
                 evaluation_en_cours=plein in ajout.EN_COURS, onglet=onglet, onglet_defaut=defaut,
                 base_onglets=base, retour_detail=base if onglet == defaut else base + sep + "onglet=" + onglet,
-                **contexte)
+                meme_employeur=doublons.acceptees_meme_employeur(reg, [f]).get(plein, []), **contexte)
 
 
 def detail_liste(reg, request, emps, base, section=None):
@@ -1206,7 +1211,7 @@ def navigateur_vm(request: Request):
     from .. import vm
     adresse, erreur = None, None
     if not depuis_le_mac(request):           # le mot de passe de l'écran ne sort pas du Mac
-        return page(request, "navigateur.html", adresse=None, erreur="L'écran de la machine virtuelle ne s'ouvre que sur le Mac.")
+        return page(request, "navigateur.html", adresse=None, erreur="L'écran de la machine virtuelle ne s'ouvre que %s." % hote.libelle("sur"))
     from ..travailleur import client as travailleur
     try:
         if travailleur.distant():                # la copie en mémoire, sans attendre `limactl`
@@ -1275,6 +1280,7 @@ def connecteurs_page(request: Request):
 
 
 @app.post("/connecteurs/apple-mail/comptes")
+@app.post("/connecteurs/outlook/comptes")
 async def connecteurs_comptes_mail(request: Request):
     form = await request.form()
     return await run_in_threadpool(_connecteurs_comptes_mail, request, form)
@@ -1283,8 +1289,9 @@ async def connecteurs_comptes_mail(request: Request):
 def _connecteurs_comptes_mail(request, form):
     """Les comptes de Mail où chercher les réponses des employeurs."""
     comptes = profil_mod.poser_comptes_courrier("\n".join(form.getlist("comptes")))
-    msg = "Apple Mail : %s." % ("comptes enregistrés" if comptes else "aucun compte choisi")
-    return RedirectResponse("/connecteurs?msg=%s&ok=1#apple-mail" % quote(msg), status_code=303)
+    msg = "%s : %s." % (hote.libelle("courrier") or "Courrier", "comptes enregistrés" if comptes else "aucun compte choisi")
+    ancre = "outlook" if request.url.path.startswith("/connecteurs/outlook") else "apple-mail"
+    return RedirectResponse("/connecteurs?msg=%s&ok=1#%s" % (quote(msg), ancre), status_code=303)
 
 
 _ETAT_IA = {"t": 0.0, "v": None}
@@ -1451,7 +1458,7 @@ GROUPES_REGLAGES = (
     ("Toi", (
         ("/profil", "Ma recherche", "identite", "Identité, poste recherché, pré-tri, critères, formation, langues et objectifs."),
         ("/reglages/parcours", "Ton parcours", "base", "Expériences, formations et compétences ; export et import d'un fichier."),
-        ("/reglages/modele-cv", "Modèle de CV", "dossier", "La mise en page Word de tes CV ; export et import d'un modèle."),
+        ("/reglages/cv", "Personnalisation du CV", "dossier", "Le modèle de mise en page de tes CV, ou ton propre modèle Word."),
     )),
     ("Services connectés", (
         ("/sources", "Sources", "globe", "Les sites et pages carrière interrogés à chaque passage."),
@@ -1459,9 +1466,11 @@ GROUPES_REGLAGES = (
         ("/connecteurs", "Connecteurs", "prise", "Ce que l'application peut lire pour toi : courrier et navigateur."),
     )),
     ("Application", (
+        ("/apparence", "Apparence", "contraste", "Clair, sombre, ou comme ton ordinateur."),
         ("/confidentialite", "Confidentialité", "cadenas", "Ce que l'IA voit de toi, et ce qui lui est masqué."),
         ("/sante", "Système", "systeme", "Les 30 derniers matins, les sauvegardes et les clés d'accès."),
         ("/conditions", "Conditions d'utilisation", "info", "Ce que l'application fait et ne fait pas, et les limites de responsabilité."),
+        ("/reglages/effacer", "Effacer mes données", "corbeille", "Tout effacer de l'application pour repartir de zéro."),
     )),
 )
 # Textes écrits ici, sans rien de saisi : Markup, pour que l'apostrophe sorte telle quelle comme dans un gabarit.
@@ -1490,6 +1499,154 @@ def conditions_accepter():
 def reglages_page(request: Request):
     """La page Réglages : les sections, chacune ouvrant sa page."""
     return page(request, "reglages.html")
+
+
+@app.get("/apparence", response_class=HTMLResponse)
+def apparence_page(request: Request):
+    """Clair, sombre ou auto (le réglage du système) : trois cartes, chacune avec l'aperçu de l'écran."""
+    return page(request, "apparence.html", apparences=profil_mod.APPARENCES)
+
+
+@app.post("/apparence")
+def apparence_post(apparence: str = Form("auto")):
+    try:
+        profil_mod.poser_apparence(apparence)
+    except profil_mod.ProfilInvalide:
+        return RedirectResponse("/apparence?msg=%s&ok=0" % quote("Apparence inconnue."), status_code=303)
+    return RedirectResponse("/apparence", status_code=303)
+
+
+@app.get("/reglages/cv", response_class=HTMLResponse)
+def reglages_cv_page(request: Request):
+    """Personnalisation du CV : le modèle de mise en page (cinq, tous lisibles par les logiciels de tri),
+    avec l'aperçu d'un CV d'exemple."""
+    from .. import modeles
+    photo = profil_mod.fichier_photo_cv()
+    return page(request, "reglages_cv.html", modeles_cv=list(modeles.MODELES_CV.items()),
+                modele_choisi=profil_mod.modele_cv(), modele_defaut=modeles.DEFAUT_CV, regles_ats=modeles.REGLES_ATS,
+                photo=photo, photo_version=photo.stat().st_mtime_ns if photo else 0,
+                photo_affichee=profil_mod.photo_cv_affichee(), personnel=modeles.etat_personnel(),
+                ident_personnel=modeles.PERSONNEL, styles_attendus=modeles.STYLES_ATTENDUS,
+                taille_max_modele=modeles.TAILLE_MAX // (1024 * 1024))
+
+
+@app.post("/reglages/cv")
+def reglages_cv_post(modele: str = Form("")):
+    try:
+        profil_mod.poser_modele_cv(modele)
+    except profil_mod.ProfilInvalide:
+        return RedirectResponse("/reglages/cv?msg=%s&ok=0" % quote("Modèle de CV inconnu."), status_code=303)
+    return RedirectResponse("/reglages/cv?msg=%s&ok=1" % quote("Modèle enregistré : il s'applique aux prochains CV."),
+                            status_code=303)
+
+
+def _retour_cv(msg, ok=True):
+    return RedirectResponse("/reglages/cv?msg=%s&ok=%d" % (quote(msg), 1 if ok else 0), status_code=303)
+
+
+@app.post("/reglages/cv/photo")
+async def reglages_cv_photo(request: Request):
+    """Dépose la photo du CV (JPEG ou PNG) et la met sur les prochains CV."""
+    form = await request.form()
+    fichier = form.get("fichier")
+    if fichier is None or not getattr(fichier, "filename", ""):
+        return _retour_cv("Choisis une photo (JPEG ou PNG).", False)
+    contenu = await fichier.read(profil_mod.PHOTO_MAX + 1)
+    try:
+        await run_in_threadpool(profil_mod.poser_photo_cv, contenu)
+    except profil_mod.ProfilInvalide as e:
+        return _retour_cv("Photo refusée : %s." % e, False)
+    return _retour_cv("Photo enregistrée : elle figure sur les prochains CV.")
+
+
+@app.get("/reglages/cv/photo")
+def reglages_cv_photo_fichier():
+    """La photo déposée, pour sa vignette ; rien ne la sert ailleurs."""
+    from fastapi.responses import FileResponse
+    photo = profil_mod.fichier_photo_cv()
+    if not photo:
+        return Response(status_code=404)
+    return FileResponse(photo, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/reglages/cv/photo/affichee")
+def reglages_cv_photo_affichee(actif: str = Form("0")):
+    profil_mod.poser_photo_cv_affichee(actif == "1" and profil_mod.fichier_photo_cv() is not None)
+    return RedirectResponse("/reglages/cv", status_code=303)
+
+
+@app.post("/reglages/cv/photo/retirer")
+def reglages_cv_photo_retirer():
+    profil_mod.retirer_photo_cv()
+    return _retour_cv("Photo retirée : les prochains CV n'en ont plus.")
+
+
+@app.get("/reglages/cv/apercu/{ident}", response_class=HTMLResponse)
+def reglages_cv_apercu(ident: str):
+    """Un CV d'exemple (le nom et les coordonnées de la personne, le reste en exemple) rendu dans le modèle
+    `ident`, comme l'est le PDF d'un dossier. Rien n'est écrit dans les données."""
+    import tempfile
+    from .. import apercu, modeles
+    if modeles.choix_cv(ident) != ident:
+        return HTMLResponse("Modèle introuvable.", status_code=404)
+    with tempfile.TemporaryDirectory() as tmp:
+        cible = Path(tmp) / "CV-exemple.docx"
+        dossier.rendre_docx(modeles.exemple_cv(profil_mod.identite()), cible, "cv", modele=ident)
+        return HTMLResponse(apercu.docx_en_html(cible, "fr", modele=ident))
+
+
+# --- Modèle personnel : exporter un modèle vers Word, importer le Word retouché, le supprimer -------------
+
+
+@app.get("/reglages/cv/exporter/{ident}")
+def reglages_cv_exporter(ident: str):
+    """Le modèle `ident` (l'un des cinq, ou le modèle personnel) rempli d'un CV d'exemple qui montre chaque style,
+    à retoucher dans Word puis à importer. Sans photo : elle se règle à part."""
+    import tempfile
+    from .. import modeles
+    if modeles.choix_cv(ident) != ident:
+        return HTMLResponse("Modèle introuvable.", status_code=404)
+    exemple = modeles.exemple_cv(profil_mod.identite()) + "\n" + "\n".join(modeles.NOTE_EXPORT)
+    with tempfile.TemporaryDirectory() as tmp:
+        cible = Path(tmp) / "Modele-CV.docx"
+        dossier.rendre_docx(exemple, cible, "cv", modele=ident, photo=False)
+        contenu = cible.read_bytes()
+    nom = "Modele-CV-%s.docx" % ident
+    return Response(contenu, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": 'attachment; filename="%s"' % nom})
+
+
+@app.post("/reglages/cv/importer")
+async def reglages_cv_importer(request: Request):
+    """Garde le Word reçu comme modèle personnel et le met en service pour les prochains CV."""
+    from .. import modeles
+    form = await request.form()
+    fichier = form.get("fichier")
+    if fichier is None or not getattr(fichier, "filename", ""):
+        return _retour_cv("Choisis un document Word (.docx).", False)
+    contenu = await fichier.read(modeles.TAILLE_MAX + 1)
+    try:
+        absents = await run_in_threadpool(modeles.importer, contenu)
+    except modeles.ModeleInvalide as e:
+        return _retour_cv("Modèle non importé : %s." % e, False)
+    profil_mod.poser_modele_cv(modeles.PERSONNEL)
+    if absents:
+        return _retour_cv("Modèle importé et mis en service. Il lui manque %s : un style voisin %s." % (
+            ", ".join("« %s »" % st for st in absents), "les remplace" if len(absents) > 1 else "le remplace"))
+    return _retour_cv("Modèle importé et mis en service : il s'applique aux prochains CV.")
+
+
+@app.post("/reglages/cv/supprimer-modele")
+def reglages_cv_supprimer_modele():
+    """Efface le modèle personnel ; s'il était en service, les CV reviennent au modèle par défaut."""
+    from .. import modeles
+    en_service = profil_mod.modele_cv() == modeles.PERSONNEL
+    modeles.supprimer_personnel()
+    if en_service:
+        profil_mod.poser_modele_cv(modeles.DEFAUT_CV)
+        return _retour_cv("Ton modèle est supprimé : tes prochains CV prennent le modèle %s."
+                          % modeles.MODELES_CV[modeles.DEFAUT_CV]["nom"])
+    return _retour_cv("Ton modèle est supprimé.")
 
 
 @app.get("/reglages/parcours", response_class=HTMLResponse)
@@ -1548,74 +1705,32 @@ def _reglages_parcours_importer(contenu, remplacer):
     return _retour_parcours(("Base remplacée : " if remplacer else "Import terminé : ") + " · ".join(morceaux) + ".", True)
 
 
+@app.get("/reglages/effacer", response_class=HTMLResponse)
+def reglages_effacer_page(request: Request):
+    """Effacer mes données : ce qui part, ce qui reste, et le bouton (confirmé dans une modale)."""
+    return page(request, "reglages_effacer.html", depuis_le_mac=depuis_le_mac(request))
+
+
+@app.post("/reglages/effacer")
+def reglages_effacer(request: Request, confirmer: str = Form("")):
+    # Seulement depuis l'ordinateur : un téléphone du réseau local ne vide pas l'application.
+    if not depuis_le_mac(request):
+        return _retour("/reglages/effacer", "Tes données s'effacent %s uniquement." % hote.libelle("sur"), False)
+    if confirmer != "tout":
+        return _retour("/reglages/effacer", "Rien n'a été effacé : confirme dans la fenêtre qui s'ouvre.", False)
+    from .. import effacement
+    try:
+        restes = effacement.effacer()
+    except effacement.EffacementRefuse as e:
+        return _retour("/reglages/effacer", "Rien n'a été effacé : %s." % e, False)
+    if restes:
+        return _retour("/reglages/effacer", "Effacement incomplet, reste : %s. Ferme l'application, rouvre-la et recommence."
+                       % ", ".join(restes), False)
+    return _retour("/", "Tes données sont effacées. L'application repart de zéro.", True)
+
+
 def _retour_parcours(msg, ok):
     return RedirectResponse("/reglages/parcours?msg=%s&ok=%d" % (quote(msg), int(ok)), status_code=303)
-
-
-# --- Modèle de CV : export, import, retour au modèle livré -------------------------------------------
-
-
-@app.get("/reglages/modele-cv", response_class=HTMLResponse)
-def reglages_modele_cv_page(request: Request):
-    """Le modèle Word des CV : personnel ou livré, l'export, l'import et un aperçu d'exemple."""
-    from .. import modeles
-    return page(request, "reglages_modele_cv.html", modele=modeles.etat("cv"),
-                styles_attendus=modeles.STYLES_ATTENDUS, taille_max=modeles.TAILLE_MAX // (1024 * 1024))
-
-
-def _exemple_cv(dossier_tmp):
-    return dossier.exemple_docx(Path(dossier_tmp) / "Modele-CV.docx", "cv")
-
-
-@app.get("/reglages/modele-cv/exporter")
-def reglages_modele_cv_exporter():
-    """Le modèle en usage, rempli d'un CV d'exemple qui montre chaque style, à modifier dans Word."""
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        contenu = _exemple_cv(tmp).read_bytes()
-    return Response(contenu, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                    headers={"Content-Disposition": 'attachment; filename="Modele-CV.docx"'})
-
-
-@app.get("/reglages/modele-cv/apercu", response_class=HTMLResponse)
-def reglages_modele_cv_apercu():
-    """Le CV d'exemple mis en page comme le seront l'aperçu et le PDF de chaque CV."""
-    import tempfile
-    from .. import apercu
-    with tempfile.TemporaryDirectory() as tmp:
-        try:
-            return HTMLResponse(apercu.docx_en_html(_exemple_cv(tmp), "fr"))
-        except Exception as e:
-            return HTMLResponse("Aperçu impossible : %s" % type(e).__name__, status_code=500)
-
-
-@app.post("/reglages/modele-cv/importer")
-async def reglages_modele_cv_importer(request: Request):
-    from .. import modeles
-    form = await request.form()
-    fichier = form.get("fichier")
-    if fichier is None or not getattr(fichier, "filename", ""):
-        return _retour_modele_cv("Choisis un document Word (.docx).", False)
-    contenu = await fichier.read(modeles.TAILLE_MAX + 1)
-    try:
-        absents = await run_in_threadpool(modeles.importer, "cv", contenu)
-    except modeles.ModeleInvalide as e:
-        return _retour_modele_cv("Modèle non importé : %s." % e, False)
-    if absents:
-        return _retour_modele_cv("Modèle importé. Il lui manque %s : un style voisin les remplace." % ", ".join(
-            "« %s »" % s for s in absents), True)
-    return _retour_modele_cv("Modèle importé : tes prochains CV le suivront.", True)
-
-
-@app.post("/reglages/modele-cv/retablir")
-def reglages_modele_cv_retablir():
-    from .. import modeles
-    modeles.retablir("cv")
-    return _retour_modele_cv("Modèle livré rétabli : tes prochains CV le suivront.", True)
-
-
-def _retour_modele_cv(msg, ok):
-    return RedirectResponse("/reglages/modele-cv?msg=%s&ok=%d" % (quote(msg), int(ok)), status_code=303)
 
 
 @app.post("/cles/{nom}/{action}")
@@ -1624,7 +1739,7 @@ def cles_action(request: Request, nom: str, action: str, cle: str = Form("")):
     # réseau local en clair (le tableau de bord n'est pas en HTTPS).
     # La clé Apify sert à LinkedIn : elle se règle sur la page de la source.
     if not depuis_le_mac(request):
-        return _retour("/sources/linkedin#jeton", "Les clés se saisissent sur ton Mac uniquement.", False)
+        return _retour("/sources/linkedin#jeton", "Les clés se saisissent %s uniquement." % hote.libelle("sur"), False)
     try:
         if action == "enregistrer":
             msg = cles.enregistrer(nom, cle)
@@ -2533,4 +2648,35 @@ def connexion_post(request: Request, jeton_saisi: str = Form("")):
         return page_connexion(request, erreur=True)
     r = RedirectResponse("/", status_code=303)
     r.set_cookie(COOKIE, jeton(), max_age=90 * 86400, httponly=True, samesite="strict")
+    return r
+
+
+# L'entrée de l'enveloppe (superviseur.py) : elle demande, avec le jeton, un code à usage unique valable deux
+# minutes, puis ouvre /entree?code=… dans sa vue web, qui reçoit le cookie du jeton sans que l'enveloppe ait à
+# poser de cookie elle-même (WebView2, WebKitGTK). Le code ne sert qu'une fois ; il ne vaut jamais le jeton.
+_CODES_ENTREE = {}
+DUREE_CODE_ENTREE = 120
+
+
+@app.post("/api/entree")
+def api_entree():
+    import secrets
+    import time
+    maintenant_s = time.monotonic()
+    for c, fin in list(_CODES_ENTREE.items()):
+        if fin < maintenant_s:
+            _CODES_ENTREE.pop(c, None)
+    code = secrets.token_urlsafe(24)
+    _CODES_ENTREE[code] = maintenant_s + DUREE_CODE_ENTREE
+    return {"code": code}
+
+
+@app.get("/entree")
+def entree(request: Request, code: str = "", suivant: str = "/"):
+    import time
+    fin = _CODES_ENTREE.pop(code, None) if code else None
+    if fin is None or fin < time.monotonic():
+        return RedirectResponse("/connexion", status_code=303)
+    r = RedirectResponse(retour_sur(suivant), status_code=303)
+    r.set_cookie(COOKIE, jeton(), httponly=True, samesite="strict")     # le temps de la session de la vue web
     return r

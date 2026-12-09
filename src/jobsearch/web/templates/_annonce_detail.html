@@ -5,7 +5,7 @@
    Le contexte vient de `contexte_annonce` (app.py) : `base_onglets` est l'adresse de la page qui le montre,
    `retour_detail` celle de l'onglet ouvert ; `retour_entete` (lien, nom) et `niveau_titre` sont posés par
    l'appelant. #}
-{% from "_macros.html" import icone, bouton_action, bouton_ajout, meta, decision, notes, detail_avis, categories, detail_categories, alertes, delais, annuler_go, postuler, entete_page, etat_vide %}
+{% from "_macros.html" import icone, bouton_action, bouton_ajout, meta, decision, notes, detail_avis, categories, detail_categories, alertes, delais, annuler_go, postuler, entete_page, etat_vide, meme_employeur as bandeau_employeur %}
 {% set retour = retour_detail %}
 {% set sep = "&" if "?" in base_onglets else "?" %}
 {% set lien_officiel = f.url_postuler or f.url %}
@@ -15,6 +15,7 @@
 {% call entete_page(f.titre, f.entreprise, retour=retour_entete, actions=actions, menu=menu, niveau=niveau_titre) %}
   <p class="meta-entete">{{ meta(f) }}</p>
   {{ delais(f) }}
+  {{ bandeau_employeur(f, meme_employeur) }}
   {% if f.statut in ("A", "B", "nouvelle") and fonctions.trancher %}{{ decision(f, raisons, retour, fonctions) }}{% endif %}
 {% endcall %}
 

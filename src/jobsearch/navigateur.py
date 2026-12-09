@@ -17,12 +17,12 @@ bouton cliqué est le refus des cookies non essentiels.
 """
 
 import datetime as dt
-import fcntl
 import re
 import time
 import unicodedata
 from pathlib import Path
 
+from . import hote
 from .config import DATA
 
 PORT_DEVTOOLS = 9222                # le Chrome de la VM (vm.py), sur 127.0.0.1 de la VM
@@ -166,10 +166,8 @@ class NavigateurOccupe(Exception):
 
 def _verrou():
     DATA.mkdir(parents=True, exist_ok=True)
-    v = open(DATA / "navigateur.lock", "w")
-    try:
-        fcntl.flock(v, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+    v = open(DATA / "navigateur.lock", "a+")
+    if not hote.prendre(v):                       # libéré par close(), ou à la mort du processus
         v.close()
         raise NavigateurOccupe("une fenêtre de pré-remplissage est déjà ouverte : ferme-la d'abord")
     return v
@@ -217,7 +215,8 @@ class Onglets:
 
 def _ouvrir(p):
     """Le contexte du profil de Chrome de la VM (ses connexions aux sites), par DevTools."""
-    b = p.chromium.connect_over_cdp("http://127.0.0.1:%d" % PORT_DEVTOOLS)
+    from .vm.invite import adresse_devtools
+    b = p.chromium.connect_over_cdp(adresse_devtools())
     return Onglets(b.contexts[0] if b.contexts else b.new_context())
 
 

@@ -302,3 +302,15 @@ def test_date_avec_mois_accentue_reconnue_et_non_doublee():
     sortie = dater_markdown(texte, dt.date(2027, 2, 3))
     assert sortie.count("Lausanne, le") == 1
     assert "Lausanne, le 3 février 2027" in sortie
+
+
+def test_ligne_date_reconnue_tous_les_mois():
+    # Mois accentués (décembre, février, août, März) compris : sinon la lettre n'est plus redatée ce mois-là.
+    import datetime as dt
+    from jobsearch import lettre
+    for langue in ("fr", "en", "de"):
+        for mois in range(1, 13):
+            for jour in (1, 15):
+                ligne = lettre.ligne_date("Ville", dt.date(2026, mois, jour), langue)
+                assert lettre.est_ligne_date(ligne), ligne
+                assert lettre.nouvelle_ligne(ligne, dt.date(2027, 1, 2), langue).startswith("Ville, ")

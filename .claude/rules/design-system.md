@@ -50,7 +50,7 @@ interface qui ne les respecte pas est à refaire, même si elle « marche ».
 
 | Usage | Jeton |
 |---|---|
-| Action principale, sélection, focus, succès | `--vert` (Forêt en clair, Pêche en sombre), `--vert-survol` (survol du bouton principal), `--vert-fonce` (texte sur fond pâle), `--vert-pale` / `--ok-pale` (fond) ; texte sur fond `--vert` plein : `--sur-vert` |
+| Action principale, sélection, focus, succès | `--vert` (Forêt en clair, vert clair en sombre : jamais de rose ni de pêche pour l'action), `--vert-survol` (survol du bouton principal), `--vert-fonce` (texte sur fond pâle), `--vert-pale` / `--ok-pale` (fond) ; texte sur fond `--vert` plein : `--sur-vert` |
 | Liens, titres de carte qui mènent à l'annonce, lien ouvert du menu | `--lien` |
 | Fond de page / surfaces | `--fond` (gris très clair), `--surface` (carte, champ, menu), `--surface-2` (fond neutre d'un gris chaud : survol, lien ouvert du menu ; jamais de sauge pour la structure) |
 | Bordures et séparateurs | `--bord` (cartes, séparateurs : décor seul) ; contour des boutons secondaires : `--contour` ; contour de ce qui se remplit ou se coche (champs, compositeur, pilules à cocher, étiquettes) : `--contour-champ` (3:1 au moins, WCAG 1.4.11), survol `--texte` |
@@ -150,6 +150,6 @@ interface qui ne les respecte pas est à refaire, même si elle « marche ».
    couleur en dur, jeton inconnu ou sans valeur sombre, `!important`, SVG ou glyphe hors `icone()`, icône
    absente d'`ICONES`, ressource externe, vouvoiement. Les écarts anciens y sont comptés comme une dette :
    en corriger un oblige à baisser le chiffre ; ne jamais monter un chiffre pour faire passer un test.
-2. `scripts/construire-app.sh --ouvrir`, puis regarder la page en **mode clair et en mode sombre**, et à
+2. `plateformes/macos/construire.sh --ouvrir`, puis regarder la page en **mode clair et en mode sombre**, et à
    une largeur étroite (≤ 640px).
 3. Relire le diff : aucune couleur en dur, aucun `style=`, aucun nouveau composant qui double un existant.
