@@ -1,0 +1,560 @@
+"""Retouches du CV et de la lettre : demande, vérification, décision, préférences apprises ; accord des intitulés."""
+
+import os
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from conftest import annonce
+from jobsearch import dossier, profil, retouches
+from jobsearch.moteur import FauxMoteur, MoteurImpossible
+from jobsearch.retouches import Changement, Lecon, Reponse, RetoucheImpossible
+
+ANALYSE = "## Angle proposé\nProduit et IA.\n## Écarts assumés\nAucun.\n"
+CV = ("# Camille Exemple\n## AI Product Manager\n## Experience\n### Product Manager\n**Exemple SA** | Lausanne | 01.2020 – 12.2025\n"
+      "- Led AI adoption for 300 employees\n- Launched e-commerce in 2 weeks\n## Skills\n- **Product :** roadmap, discovery\n")
+LETTRE = ("Note : anecdote P-03.\n---\nLausanne, le 24 octobre 2026\n\nDear Hiring Team,\n\nYour AI roadmap needs a product "
+          "lead who can frame problems.\n\nKind regards,\nCamille Exemple\n")
+ENVOI = "## 0. Avant d'envoyer\n## 1. Formulaire\n## 2. Pièces\n## 3. Réponses aux questions standard\n## 4. Prétentions salariales\n"
+
+
+@pytest.fixture
+def isole(tmp_path, monkeypatch):
+    monkeypatch.setattr(dossier, "DATA", tmp_path)
+    monkeypatch.setattr(dossier, "contexte_fixe", lambda: "Preuves : 300 employés formés, équipe de 6.")
+    monkeypatch.setattr("jobsearch.apercu.en_pdf", lambda docx, langue="fr": None)
+    return tmp_path
+
+
+@pytest.fixture
+def dos(reg, isole):
+    e = annonce(reg, entreprise="Exemple SA", titre="AI Product Manager", statut="retenue",
+                texte="We are looking for an AI Product Manager to lead teams and own the roadmap. " * 5, langue="en")
+    dossier.produire(reg, e, c=FauxMoteur([ANALYSE, CV, LETTRE, ENVOI]))
+    return e
+
+
+def reponse(document, **k):
+    k.setdefault("resume", "La première puce dit la taille de l'équipe.")
+    k.setdefault("changements", [Changement(avant="Led AI adoption for 300 employees",
+                                            apres="Led AI adoption for 300 employees with a team of 6",
+                                            raison="La demande veut l'équipe chiffrée.")])
+    k.setdefault("refus", "")
+    k.setdefault("lecon", Lecon(texte="Chiffrer la taille des équipes dirigées", portee="generale"))
+    k.setdefault("faits_nouveaux", [])
+    return Reponse(document=document, **k)
+
+
+def chemin(reg, e):
+    return Path(dossier.etat(reg, e)["chemin"])
+
+
+CV_EQUIPE = CV.replace("for 300 employees", "for 300 employees with a team of 6")
+
+
+# --- Retouche : nominal -------------------------------------------------------------------
+
+
+def test_retouche_du_cv_gardee_et_preference_retenue(reg, dos):
+    e = dos
+    ident = retouches.demarrer(reg, e, "cv", "Dis la taille de mon équipe", "Led AI adoption for 300 employees",
+                               "Les recruteurs veulent voir que je dirige")
+    assert dossier.etat(reg, e)["etat"] == "en_cours" and dossier.etat(reg, e)["etape"] == "retouche du CV"
+    c = FauxMoteur([reponse(CV_EQUIPE)])
+    assert retouches.retoucher(reg, ident, c=c) == "a_valider"
+    tache, message = c.appels[0]
+    assert tache.nom == "retouche" and tache.schema is Reponse and tache.outils == []
+    assert "Rien d'inventé" in tache.consigne and "Tu ne changes que ce que les commentaires visent" in tache.consigne
+    assert "Réponds uniquement par le contenu Markdown" not in tache.consigne          # la réponse est en JSON
+    assert "<demande>\nDis la taille de mon équipe" in message and 'retrouve="oui"' in message
+    assert "<pourquoi>\nLes recruteurs veulent voir que je dirige" in message and "<analyse>" in message
+    d = chemin(reg, e)
+    assert "with a team of 6" in (d / "CV.md").read_text() and (d / ("CV.avant-retouche-%d.md" % ident)).read_text() == CV
+    r = retouches.lire(reg, ident)
+    assert r["etat"] == "a_valider" and r["ecart"] == [{"avant": ["- Led AI adoption for 300 employees"],
+                                                        "apres": ["- Led AI adoption for 300 employees with a team of 6"]}]
+    assert r["changements"][0]["verifie"] and not r["alertes"] and r["controles_avant"] and r["controles_apres"]
+    assert dossier.etat(reg, e)["etat"] in ("pret", "a_revoir")
+    assert retouches.bloc_preferences(reg, "cv") == ""                    # rien de retenu avant la décision
+    assert retouches.decider(reg, ident, True, retenir=True, lecon=" Toujours chiffrer  la taille des équipes ") == "gardee"
+    r = retouches.lire(reg, ident)
+    assert r["etat"] == "gardee" and r["lecon_active"] == 1 and r["lecon"] == "Toujours chiffrer la taille des équipes"
+    bloc = retouches.bloc_preferences(reg, "cv")
+    assert "Toujours chiffrer la taille des équipes (explication : Les recruteurs veulent voir que je dirige)" in bloc
+    assert retouches.bloc_preferences(reg, "lettre") == ""
+    assert any("retouche CV gardée · préférence retenue" in j["texte"] for j in reg.journal(e))
+    with pytest.raises(RetoucheImpossible, match="déjà tranchée"):
+        retouches.decider(reg, ident, False)
+
+
+def test_les_preferences_retenues_entrent_dans_le_prochain_dossier(reg, dos):
+    ident = retouches.demarrer(reg, dos, "cv", "Dis la taille de mon équipe")
+    retouches.retoucher(reg, ident, c=FauxMoteur([reponse(CV_EQUIPE)]))
+    retouches.decider(reg, ident, True, retenir=True)
+    autre = annonce(reg, entreprise="Autre SA", titre="AI Product Manager", statut="retenue",
+                    texte="We need an AI Product Manager. " * 5, langue="en")
+    c = FauxMoteur([ANALYSE, CV, LETTRE, ENVOI])
+    dossier.produire(reg, autre, c=c)
+    messages = [m for _, m in c.appels]
+    assert "Chiffrer la taille des équipes dirigées" in messages[1]                 # le CV
+    assert "<preferences_apprises" not in messages[0] and "<preferences_apprises" not in messages[2]
+    assert "Chiffrer la taille" not in c.appels[1][0].contexte                     # contexte en cache inchangé
+    retouches.activer(reg, ident, False)
+    assert retouches.bloc_preferences(reg, "cv") == ""
+
+
+def test_annuler_retablit_la_version_d_avant(reg, dos):
+    ident = retouches.demarrer(reg, dos, "cv", "Dis la taille de mon équipe")
+    retouches.retoucher(reg, ident, c=FauxMoteur([reponse(CV_EQUIPE)]))
+    assert retouches.decider(reg, ident, False, retenir=True) == "annulee"
+    assert (chemin(reg, dos) / "CV.md").read_text() == CV
+    r = retouches.lire(reg, ident)
+    assert r["etat"] == "annulee" and r["lecon_active"] == 1           # la préférence peut valoir, même mal appliquée
+
+
+def test_annuler_ne_defait_que_cette_retouche(reg, dos):
+    ident = retouches.demarrer(reg, dos, "cv", "Dis la taille de mon équipe")
+    retouches.retoucher(reg, ident, c=FauxMoteur([reponse(CV_EQUIPE)]))
+    suite = CV_EQUIPE.replace("in 2 weeks", "in two weeks")              # une retouche plus récente, ailleurs
+    (chemin(reg, dos) / "CV.md").write_text(suite)
+    assert retouches.decider(reg, ident, False) == "annulee"
+    assert (chemin(reg, dos) / "CV.md").read_text() == CV.replace("in 2 weeks", "in two weeks")
+
+
+def test_annuler_refuse_si_la_meme_ligne_a_change_depuis(reg, dos):
+    ident = retouches.demarrer(reg, dos, "cv", "Dis la taille de mon équipe")
+    retouches.retoucher(reg, ident, c=FauxMoteur([reponse(CV_EQUIPE)]))
+    (chemin(reg, dos) / "CV.md").write_text(CV_EQUIPE.replace("team of 6", "team of six"))
+    with pytest.raises(RetoucheImpossible, match="mêmes lignes"):
+        retouches.decider(reg, ident, False)
+    assert retouches.lire(reg, ident)["etat"] == "a_valider"
+
+
+@pytest.mark.parametrize("avant, apres, courant, attendu", [
+    ("a\nb\nc\n", "a\nB\nc\n", "a\nB\nc\n", "a\nb\nc\n"),               # rien d'autre depuis
+    ("a\nb\nc\n", "a\nB\nc\n", "A\nB\nc\n", "A\nb\nc\n"),               # une autre ligne changée depuis
+    ("a\nb\nc\n", "a\nb\nx\nc\n", "z\na\nb\nx\nc\n", "z\na\nb\nc\n"),  # ajout défait, ligne ajoutée avant
+    ("a\nb\n", "a\n", "a\nc\n", "a\nb\nc\n"),                            # suppression défaite
+    ("a\nb\nc\n", "a\nB\nc\n", "a\nBB\nc\n", None),                       # même ligne retouchée depuis
+])
+def test_defaire(avant, apres, courant, attendu):
+    assert retouches.defaire(avant, apres, courant) == attendu
+
+
+def test_retouche_de_la_lettre_garde_la_note_de_travail(reg, dos):
+    ident = retouches.demarrer(reg, dos, "lettre", "Accroche plus directe")
+    lettre = LETTRE.split("---\n", 1)[1].replace("Your AI roadmap needs", "Your AI roadmap deserves")
+    c = FauxMoteur([reponse(lettre, changements=[], lecon=Lecon(texte="", portee="annonce"))])
+    assert retouches.retoucher(reg, ident, c=c) == "a_valider"
+    texte = (chemin(reg, dos) / "Lettre.md").read_text()
+    assert texte.startswith("Note : anecdote P-03.\n---\n") and "deserves" in texte
+    assert "<cv>" in c.appels[0][1] and "Le CV est aussi" not in c.appels[0][1]      # le CV à côté, pour la cohérence
+    assert retouches.lire(reg, ident)["lecon"] == ""
+
+
+def test_une_nouvelle_retouche_laisse_la_precedente_a_valider(reg, dos):
+    premiere = retouches.demarrer(reg, dos, "cv", "Dis la taille de mon équipe")
+    retouches.retoucher(reg, premiere, c=FauxMoteur([reponse(CV_EQUIPE)]))
+    seconde = retouches.demarrer(reg, dos, "lettre", "Plus court")
+    assert retouches.lire(reg, premiere)["etat"] == "a_valider"
+    with pytest.raises(RetoucheImpossible, match="retouche est en cours"):
+        retouches.decider(reg, premiere, False)                            # défaire attend la fin de l'autre
+    assert retouches.decider(reg, premiere, True) == "gardee"              # garder, oui
+    assert retouches.lire(reg, seconde)["etat"] == "en_cours"
+
+
+# --- Vérification de ce que l'IA rend ----------------------------------------------------------
+
+
+def test_sans_effet_ne_touche_rien(reg, dos):
+    avant = dossier.etat(reg, dos)
+    ident = retouches.demarrer(reg, dos, "cv", "Ajoute que j'ai un doctorat")
+    c = FauxMoteur([reponse(CV, changements=[], refus="Aucun doctorat dans ton parcours : je n'invente rien.")])
+    assert retouches.retoucher(reg, ident, c=c) == "sans_effet"
+    r = retouches.lire(reg, ident)
+    assert r["etat"] == "sans_effet" and "doctorat" in r["refus"] and not r["version_avant"]
+    assert (chemin(reg, dos) / "CV.md").read_text() == CV
+    assert dossier.etat(reg, dos)["etat"] == avant["etat"]
+    assert not any(n.startswith("CV.avant-retouche") for n in os.listdir(chemin(reg, dos)))
+
+
+def test_echec_du_moteur_laisse_le_dossier_tel_quel(reg, dos):
+    avant = dossier.etat(reg, dos)
+    ident = retouches.demarrer(reg, dos, "cv", "Dis la taille de mon équipe")
+    with pytest.raises(RetoucheImpossible, match="abonnement"):
+        retouches.retoucher(reg, ident, c=FauxMoteur([MoteurImpossible("abonnement épuisé")]))
+    assert retouches.lire(reg, ident)["etat"] == "echec"
+    apres = dossier.etat(reg, dos)
+    assert apres["etat"] == avant["etat"] and apres["etape"] == avant["etape"] and apres["erreur"] == avant["erreur"]
+    assert (chemin(reg, dos) / "CV.md").read_text() == CV
+
+
+def test_cv_hors_format_refuse(reg, dos):
+    ident = retouches.demarrer(reg, dos, "cv", "Dis la taille de mon équipe")
+    with pytest.raises(RetoucheImpossible, match="format"):
+        retouches.retoucher(reg, ident, c=FauxMoteur([reponse("Voici le CV retouché : ...")]))
+    assert (chemin(reg, dos) / "CV.md").read_text() == CV
+
+
+def test_alertes_controle_casse_passage_introuvable_et_ampleur(reg, dos):
+    ident = retouches.demarrer(reg, dos, "cv", "Reformule la puce", "Led AI adoption for 300 employees")
+    tout = CV.replace("Led AI", "Drove AI").replace("Launched", "Shipped").replace("roadmap, discovery", "roadmap — discovery")
+    c = FauxMoteur([reponse(tout, changements=[Changement(avant="phrase inventée", apres="Drove AI", raison="x")])])
+    retouches.retoucher(reg, ident, c=c)
+    alertes = " ".join(retouches.lire(reg, ident)["alertes"])
+    assert "CQ-02" in alertes                         # tiret cadratin : le contrôle passait avant la retouche
+    assert "mot pour mot" in alertes and "touche" in alertes
+
+
+def test_les_sections_du_cv_qui_changent_sont_signalees():
+    doc, _, alertes = retouches._verifier_reponse("cv", CV, reponse(CV.replace("## Skills\n", "")))
+    assert any("sections" in a for a in alertes)
+
+
+def test_passage_retrouve_malgre_la_mise_en_forme():
+    assert retouches.contient(CV, "Exemple SA | Lausanne")
+    assert retouches.contient(CV, "led ai adoption\nfor 300 employees")
+    assert not retouches.contient(CV, "Led AI adoption for 400 employees") and not retouches.contient(CV, "  ")
+
+
+def test_ecart_compte_les_lignes_touchees():
+    blocs, part = retouches.ecart("a\nb\nc\nd\n", "a\nB\nc\nd\ne\n")
+    assert blocs == [{"avant": ["b"], "apres": ["B"]}, {"avant": [], "apres": ["e"]}] and part == 0.5
+    assert retouches.ecart("a\n", "a\n") == ([], 0.0)
+
+
+# --- Demande : cas limites --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("piece, demande, passage, pourquoi, attendu", [
+    ("envoi", "x", "", "", "CV ou la lettre"),
+    ("cv", "   ", "", "", "ce qu'il faut changer"),
+    ("cv", "x" * 2001, "", "", "2000 caractères"),
+    ("cv", "x", "y" * 2001, "", "2000 caractères"),
+    ("cv", "x", "", "z" * 1001, "1000 caractères"),
+    ("cv", "Ajoute mes prétentions : 120 000", "", "", "salaire"),
+    ("lettre", "Plus chaleureux", "", "mon salaire actuel est de 95000", "salaire"),
+])
+def test_demande_refusee(piece, demande, passage, pourquoi, attendu):
+    with pytest.raises(RetoucheImpossible, match=attendu):
+        retouches.verifier_demande(piece, demande, passage, pourquoi)
+
+
+def test_un_budget_n_est_pas_un_salaire():
+    assert retouches.verifier_demande("cv", "Mets le budget de CHF 2 mio et l'équipe de 12", "", "")
+    assert not retouches.montant_salaire("Responsable de la paie de 300 collaborateurs")
+
+
+def test_demarrer_refuse_dossier_absent_ou_en_cours(reg, dos):
+    with pytest.raises(RetoucheImpossible, match="introuvable"):
+        retouches.demarrer(reg, "inconnue", "cv", "x")
+    retouches.demarrer(reg, dos, "cv", "x")
+    with pytest.raises(RetoucheImpossible, match="déjà en préparation"):
+        retouches.demarrer(reg, dos, "cv", "y")
+
+
+def test_retouche_morte_se_lit_en_echec(reg, dos):
+    ident = retouches.demarrer(reg, dos, "cv", "x")
+    reg.cx.execute("UPDATE dossiers SET etat='pret' WHERE empreinte=?", (dos,))     # tableau de bord redémarré
+    reg.commit()
+    r = retouches.du_dossier(reg, dos)[0]
+    assert r["id"] == ident and r["etat"] == "echec"
+
+
+def test_preference_sans_salaire_ni_trop_longue(reg, dos):
+    ident = retouches.demarrer(reg, dos, "cv", "Dis la taille de mon équipe")
+    retouches.retoucher(reg, ident, c=FauxMoteur([reponse(CV_EQUIPE)]))
+    with pytest.raises(RetoucheImpossible, match="300"):
+        retouches.decider(reg, ident, True, True, "x" * 301)
+    with pytest.raises(RetoucheImpossible, match="salaire"):
+        retouches.decider(reg, ident, True, True, "Toujours viser un salaire de 120000")
+    with pytest.raises(RetoucheImpossible):
+        retouches.activer(reg, ident, True)                 # pas encore tranchée
+
+
+# --- Accord des intitulés (civilité du profil) ------------------------------------------------
+
+
+@pytest.mark.parametrize("cv, annonce_, ok", [
+    ("Cheffe de projet", "Chef de projet (h/f)", True),
+    ("Projektleiterin", "Projektleiter/in (m/w/d)", True),
+    ("Directrice marketing", "Directeur·rice marketing", True),
+    ("Collaboratrice RH", "Collaborateur RH", True),
+    ("Kauffrau", "Kaufmann (m/w)", True),
+    ("AI Product Manager", "AI Product Manager (m/f/d)", True),
+    ("Chef de produit", "Chef de projet", False),
+    ("Responsable vente", "Responsable marketing", False),
+    ("Product Manager", "Senior Product Manager", False),
+    ("", "Chef de projet", False),
+])
+def test_le_titre_accorde_reste_le_titre_de_l_annonce(cv, annonce_, ok):
+    assert dossier._meme_titre(cv, annonce_) is ok
+
+
+@pytest.mark.parametrize("civilite, attendu", [("Madame", "Cheffe de projet"), ("Monsieur", "Chef de projet"),
+                                               ("Mx", "forme épicène")])
+def test_l_accord_suit_la_civilite(civilite, attendu):
+    profil._poser_civilite(p := profil.charger(), civilite)
+    profil.ecrire(p)
+    c = dossier.consigne()
+    assert attendu in c and "accordé selon la règle d'accord ci-dessous" in c and "%(" not in c
+    assert attendu in dossier.regles_absolues()
+
+
+def test_sans_civilite_aucun_accord():
+    p = profil.charger()
+    profil._poser_civilite(p, "")
+    profil.ecrire(p)
+    assert profil.accord() == "" and "Accord" not in dossier.consigne()
+
+
+def test_l_accueil_pose_la_civilite(monkeypatch):
+    profil.enregistrer_recherche("fixe", "Cheffe de projet", ["VD"], civilite="Madame")
+    assert profil.identite()["civilite"] == "Madame" and profil.accord() == "feminin"
+    assert profil.identite()["prenom"] == "Camille"                       # le reste de l'identité est gardé
+    profil.enregistrer_recherche("fixe", "Cheffe de projet", ["VD"], civilite="")
+    assert "civilite" not in profil.identite()
+    profil.enregistrer_recherche("fixe", "Cheffe de projet", ["VD"])                     # question non posée
+    assert "civilite" not in profil.identite()
+    with pytest.raises(profil.ProfilInvalide, match="forme d'intitulé"):
+        profil.enregistrer_recherche("fixe", "Cheffe de projet", ["VD"], civilite="Madame la Présidente")
+
+
+def test_la_civilite_ne_masque_pas_l_identite_lue_ailleurs(tmp_path, monkeypatch):
+    p = {}
+    monkeypatch.setattr(profil, "identite", lambda q=None: (q or {}).get("identite") or {"prenom": "Alex", "nom": "Test"})
+    profil._poser_civilite(p, "Mx")
+    assert p["identite"] == {"prenom": "Alex", "nom": "Test", "civilite": "Mx"}
+
+
+# --- Tableau de bord ------------------------------------------------------------------------
+
+
+@pytest.fixture
+def web(reg, monkeypatch):
+    from jobsearch.web import app as appmod
+    monkeypatch.setattr(appmod, "_reg", lambda: type(reg)(reg.chemin))
+    return TestClient(appmod.app)
+
+
+def test_onglet_dossier_montre_la_retouche_a_valider(web, reg, dos, monkeypatch):
+    page = web.get("/annonce/%s?onglet=dossier" % dos).text
+    assert 'id="retouches"' in page and "Commentaire général" in page and 'action="/dossier/%s/commentaire"' % dos in page
+    assert "data-bouton-commenter" in page and 'data-commenter="cv"' in page            # sélection dans l'aperçu
+    lances = []
+    monkeypatch.setattr(retouches, "lancer_file", lances.append)
+    r = web.post("/dossier/%s/commentaire" % dos, data={"piece": "cv", "texte": "Dis la taille de mon équipe",
+                                                         "retour": "/annonce/%s?onglet=dossier" % dos}, follow_redirects=False)
+    assert r.status_code == 303 and "ok=1" in r.headers["location"] and r.headers["location"].endswith("#retouches")
+    [(ident, _)] = retouches.traiter_file(reg, dos, c=FauxMoteur([reponse(CV_EQUIPE, faits_nouveaux=["Équipe de 6 personnes"])]),
+                                          prevenir=False)
+    lances = [ident]
+    page = web.get("/annonce/%s?onglet=dossier" % dos).text
+    assert "Garder la retouche" in page and "Revenir à la version d'avant" in page
+    assert "with a team of 6" in page and "Chiffrer la taille des équipes dirigées" in page
+    assert "Absent de ton parcours\u00a0: Équipe de 6 personnes" in page and 'href="/parcours/ajout"' in page
+    r = web.post("/dossier/%s/retouche/%d" % (dos, lances[0]),
+                 data={"decision": "garder", "retenir": "1", "lecon": "Chiffrer les équipes"}, follow_redirects=False)
+    assert "ok=1" in r.headers["location"]
+    page = web.get("/annonce/%s?onglet=dossier" % dos).text
+    assert "Garder la retouche" not in page and "Retouches précédentes (1)" in page
+    page = web.get("/reglages/preferences").text
+    assert "Chiffrer les équipes" in page and 'aria-checked="true"' in page and "Aucune préférence pour la lettre" in page
+    r = web.post("/reglages/preferences/%d" % lances[0], data={"actif": "0"}, follow_redirects=False)
+    assert "ok=1" in r.headers["location"] and retouches.bloc_preferences(reg, "cv") == ""
+
+
+def test_routes_de_retouche_refusent_l_impossible(web, reg, dos, monkeypatch):
+    monkeypatch.setattr(retouches, "lancer_file", lambda emp: None)
+    r = web.post("/dossier/%s/commentaire" % dos, data={"piece": "cv", "texte": ""}, follow_redirects=False)
+    assert "ok=0" in r.headers["location"]
+    r = web.post("/dossier/inconnue/commentaire", data={"piece": "cv", "texte": "x"}, follow_redirects=False)
+    assert "ok=0" in r.headers["location"]
+    r = web.post("/dossier/%s/retouche/999/lu" % dos)
+    assert r.status_code == 204                                                   # sans effet, sans erreur
+    ident = retouches.demarrer(reg, dos, "cv", "x")
+    retouches.retoucher(reg, ident, c=FauxMoteur([reponse(CV_EQUIPE)]))
+    autre = annonce(reg, entreprise="Autre SA", titre="Autre poste")
+    r = web.post("/dossier/%s/retouche/%d" % (autre, ident), data={"decision": "garder"}, follow_redirects=False)
+    assert "ok=0" in r.headers["location"] and retouches.lire(reg, ident)["etat"] == "a_valider"
+    r = web.post("/dossier/%s/retouche/%d" % (dos, ident), data={"decision": "supprimer"}, follow_redirects=False)
+    assert "ok=0" in r.headers["location"]
+    r = web.post("/reglages/preferences/999", data={"actif": "1"}, follow_redirects=False)
+    assert "ok=0" in r.headers["location"]
+    r = web.post("/dossier/%s/commentaire" % dos, data={"piece": "cv", "texte": "x", "retour": "https://ailleurs.example"},
+                 follow_redirects=False)
+    assert r.headers["location"].startswith("/")                         # jamais de retour hors du site
+
+
+def test_texte_de_la_demande_echappe(web, reg, dos):
+    ident = retouches.demarrer(reg, dos, "cv", "<script>alert(1)</script>")
+    retouches.retoucher(reg, ident, c=FauxMoteur([reponse(CV_EQUIPE, resume="<img src=x onerror=alert(1)>")]))
+    page = web.get("/annonce/%s?onglet=dossier" % dos).text
+    assert "<script>alert(1)</script>" not in page and "<img src=x" not in page
+
+
+# --- Commentaires sur l'aperçu : file du dossier ----------------------------------------------
+
+
+def test_file_traitee_un_par_un_dans_l_ordre(reg, dos):
+    un = retouches.commenter(reg, dos, "cv", "Dis la taille de mon équipe", "Led AI adoption\nfor 300 employees")
+    deux = retouches.commenter(reg, dos, "lettre", "Accroche plus directe")
+    assert [retouches.lire(reg, i)["etat"] for i in (un, deux)] == ["en_attente", "en_attente"]
+    assert dossier.etat(reg, dos)["etat"] != "en_cours"                          # rien n'est parti encore
+    lettre = LETTRE.split("---\n", 1)[1].replace("Your AI roadmap needs", "Your AI roadmap deserves")
+    c = FauxMoteur([reponse(CV_EQUIPE), reponse(lettre, changements=[])])
+    assert retouches.traiter_file(reg, dos, c=c, prevenir=False) == [(un, "a_valider"), (deux, "a_valider")]
+    assert 'retrouve="oui"' in c.appels[0][1] and "Accroche plus directe" in c.appels[1][1]
+    assert "with a team of 6" in c.appels[1][1]                    # la seconde part de la version laissée par la première
+    assert retouches.traiter_file(reg, dos, c=FauxMoteur([]), prevenir=False) == []
+    rs = retouches.du_dossier(reg, dos)
+    assert all(r["non_lu"] for r in rs)
+    fr = retouches.file_affichee(rs)
+    assert [r["id"] for r in fr["resultats"]] == [deux, un] and not fr["attente"]   # le dernier arrivé en tête
+    retouches.marquer_lu(reg, dos, deux)
+    assert not retouches.lire(reg, deux)["non_lu"] and retouches.lire(reg, un)["non_lu"]
+
+
+def test_file_affichee_et_cle_de_suivi():
+    rs = [{"id": 1, "etat": "gardee", "non_lu": False}, {"id": 2, "etat": "sans_effet", "non_lu": True, "fini_le": "b"},
+          {"id": 3, "etat": "a_valider", "non_lu": False, "fini_le": "c"}, {"id": 4, "etat": "en_cours", "non_lu": False},
+          {"id": 6, "etat": "en_attente", "non_lu": False}, {"id": 5, "etat": "en_attente", "non_lu": False},
+          {"id": 7, "etat": "echec", "non_lu": False, "fini_le": "d"}]
+    fr = retouches.file_affichee(rs)
+    assert [r["id"] for r in fr["resultats"]] == [3, 2] and [r["id"] for r in fr["en_cours"]] == [4]
+    assert [r["id"] for r in fr["attente"]] == [5, 6] and [r["id"] for r in fr["passees"]] == [1, 7]
+    assert retouches.cle_suivi(rs) == "1:gardee,2:sans_effet,3:a_valider,4:en_cours,5:en_attente,6:en_attente,7:echec"
+
+
+def test_la_file_attend_un_dossier_en_preparation(reg, dos):
+    retouches.commenter(reg, dos, "cv", "x")
+    reg.cx.execute("UPDATE dossiers SET etat='en_cours', etape='2/4 · CV', debut=? WHERE empreinte=?",
+                   (retouches.maintenant(), dos))
+    reg.commit()
+    with pytest.raises(retouches.DossierOccupe):
+        retouches.traiter_file(reg, dos, c=FauxMoteur([]), prevenir=False)
+    with pytest.raises(RetoucheImpossible, match="en préparation"):
+        retouches.commenter(reg, dos, "cv", "y")                                  # pas pendant un Refaire
+
+
+def test_commenter_pendant_une_retouche(reg, dos):
+    retouches.demarrer(reg, dos, "cv", "x")
+    assert retouches.en_retouche(dossier.etat(reg, dos))
+    assert retouches.commenter(reg, dos, "lettre", "Plus court")                  # il attend son tour
+
+
+def test_un_seul_travailleur_par_dossier_qui_attend_un_dossier_occupe(reg, monkeypatch):
+    import threading
+    retouches._schema(reg)
+    feu, appels = threading.Event(), []
+
+    def traiter(r, emp, c=None, prevenir=True):
+        appels.append(emp)
+        if len(appels) < 3:
+            raise retouches.DossierOccupe()                # un Refaire en cours : la file réessaie
+        feu.wait(2)
+    monkeypatch.setattr(retouches, "traiter_file", traiter)
+    monkeypatch.setattr(retouches, "Registre", lambda: type(reg)(reg.chemin))
+    monkeypatch.setattr(retouches, "ATTENTE_DOSSIER_S", 0.01)
+    t = retouches.lancer_file("e")
+    for _ in range(200):
+        if len(appels) >= 3:
+            break
+        threading.Event().wait(0.01)
+    assert retouches.lancer_file("e") is t                 # déjà au travail : pas de second
+    feu.set()
+    t.join(3)
+    assert appels == ["e", "e", "e"] and "e" not in retouches._TRAVAILLEURS
+
+
+def test_retirer_de_la_file(reg, dos):
+    ident = retouches.commenter(reg, dos, "cv", "Un")
+    with pytest.raises(RetoucheImpossible, match="n'existe plus"):
+        retouches.retirer(reg, "autre", ident)                                    # pas ce dossier
+    retouches.retirer(reg, dos, ident)
+    assert retouches.lire(reg, ident) is None
+    with pytest.raises(RetoucheImpossible, match="n'existe plus"):
+        retouches.retirer(reg, dos, ident)
+
+
+def test_commentaire_refuse(reg, dos):
+    with pytest.raises(RetoucheImpossible, match="introuvable"):
+        retouches.commenter(reg, "inconnue", "cv", "x")
+    with pytest.raises(RetoucheImpossible, match="salaire"):
+        retouches.commenter(reg, dos, "cv", "Mets mon salaire de 120 000")
+    with pytest.raises(RetoucheImpossible, match="CV ou la lettre"):
+        retouches.commenter(reg, dos, "envoi", "x")
+    for i in range(retouches.FILE_MAX):
+        retouches.commenter(reg, dos, "cv", "c%d" % i)
+    with pytest.raises(RetoucheImpossible, match="attendent déjà"):
+        retouches.commenter(reg, dos, "cv", "un de trop")
+
+
+def test_reprise_au_demarrage(reg, dos, monkeypatch):
+    morte = retouches.demarrer(reg, dos, "cv", "x")
+    d = chemin(reg, dos)
+    (d / ("CV.avant-retouche-%d.md" % morte)).write_text(CV)                     # coupée en pleine écriture
+    (d / "CV.md").write_text(CV_EQUIPE)
+    attend = retouches.commenter(reg, dos, "lettre", "Plus court")
+    lances = []
+    monkeypatch.setattr(retouches, "lancer_file", lances.append)
+    assert retouches.reprendre(reg) == [dos] and lances == [dos]
+    r = retouches.lire(reg, morte)
+    assert r["etat"] == "echec" and "redémarré" in r["erreur"] and (d / "CV.md").read_text() == CV
+    assert dossier.etat(reg, dos)["etat"] in ("pret", "a_revoir") and retouches.lire(reg, attend)["etat"] == "en_attente"
+
+
+def test_passage_copie_du_pdf_retrouve():
+    assert retouches.contient("Takes generative AI to production, including an open-source AI agent connector",
+                              "including an open- source AI agent")                   # coupure de fin de ligne
+    assert not retouches.contient(CV, "Le dAI")                                          # trop court pour le compact
+
+
+def test_base_d_avant_les_commentaires(reg):
+    reg.cx.execute("CREATE TABLE retouches (id INTEGER PRIMARY KEY AUTOINCREMENT, empreinte TEXT NOT NULL, "
+                   "piece TEXT NOT NULL, passage TEXT DEFAULT '', demande TEXT NOT NULL, pourquoi TEXT DEFAULT '', "
+                   "etat TEXT NOT NULL, cree_le TEXT NOT NULL, lecon TEXT DEFAULT '', lecon_active INTEGER DEFAULT 0)")
+    reg.cx.execute("INSERT INTO retouches (empreinte, piece, passage, demande, etat, cree_le) "
+                   "VALUES ('e', 'cv', 'p', 'd', 'gardee', '2026-12-01')")
+    retouches._schema(reg)
+    assert retouches.lire(reg, 1)["commentaires"] == [{"passage": "p", "texte": "d"}]
+
+
+def test_routes_des_commentaires(web, reg, dos, monkeypatch):
+    lances = []
+    monkeypatch.setattr(retouches, "lancer_file", lances.append)
+    retour = "/annonce/%s?onglet=dossier" % dos
+    r = web.post("/dossier/%s/commentaire" % dos, data={"piece": "cv", "texte": "Dis la taille de mon équipe",
+                                                         "passage": "Led AI adoption", "retour": retour}, follow_redirects=False)
+    assert "ok=1" in r.headers["location"] and r.headers["location"].endswith("#apercu") and lances == [dos]
+    r = web.post("/dossier/%s/commentaire" % dos, data={"piece": "cv", "texte": "<b>Plus court</b>", "retour": retour},
+                 follow_redirects=False)
+    assert r.headers["location"].endswith("#retouches")
+    page = web.get(retour).text
+    assert "en attente · 1er" in page and "en attente · 2e" in page and "&lt;b&gt;Plus court&lt;/b&gt;" in page
+    assert '<blockquote class="citation-commentaire" lang="en">Led AI adoption</blockquote>' in page
+    assert 'data-suivi-retouches="%s"' % dos in page                              # la page suit la file
+    un, deux = [x["id"] for x in retouches.file_affichee(retouches.du_dossier(reg, dos))["attente"]]
+    assert web.get("/dossier/%s/retouches/suivi" % dos).json() == {
+        "cle": "%d:en_attente,%d:en_attente" % (un, deux), "actives": 2}
+    r = web.post("/dossier/%s/commentaire/%d/retirer" % (dos, deux), follow_redirects=False)
+    assert "ok=1" in r.headers["location"]
+    r = web.post("/dossier/%s/commentaire/%d/retirer" % (dos, deux), follow_redirects=False)
+    assert "ok=0" in r.headers["location"]
+    # Traitée : en tête, non lue ; ouverte, elle est lue
+    retouches.traiter_file(reg, dos, c=FauxMoteur([reponse(CV_EQUIPE)]), prevenir=False)
+    page = web.get(retour).text
+    assert "data-non-lu" in page and "non-lue" in page and "data-suivi-retouches" not in page
+    assert web.post("/dossier/%s/retouche/%d/lu" % (dos, un)).status_code == 204
+    assert "data-non-lu" not in web.get(retour).text
+    r = web.post("/dossier/%s/commentaire" % dos, data={"piece": "cv", "texte": ""}, follow_redirects=False)
+    assert "ok=0" in r.headers["location"]
+
+
+def test_accueil_demande_la_civilite(web):
+    p = profil.charger()
+    p[profil.ACCUEIL] = "en_cours"
+    profil.ecrire(p)
+    page = web.get("/bienvenue/recherche").text
+    assert 'name="civilite" value="Madame"' in page and "Ne pas préciser" in page

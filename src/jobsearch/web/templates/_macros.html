@@ -321,6 +321,7 @@
   "systeme": '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
   "fermer": '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   "envoyer": '<path d="M21 3 3 9.75l8.25 3 3 8.25L21 3Z"/><path d="M11.25 12.75 21 3"/>',
+  "commentaire": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6"/><path d="M9 10h6"/>',
   "plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
   "points": '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   "externe": '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
@@ -389,8 +390,9 @@
   {%- if action | trim %}<div class="action-ligne">{{ action }}</div>{% endif %}
 </li>
 {%- endmacro %}
-{# Une puce de statut (.puce et sa variante) à passer à ligne_liste. #}
-{% macro puce_statut(texte, classe="") -%}<span class="puce {{ classe }}">{{ texte }}</span>{%- endmacro %}
+{# Une puce de statut (.puce et sa variante) à passer à ligne_liste. `en_cours` : un travail tourne (dossier en
+   préparation) ; un petit .spinner précède le texte. #}
+{% macro puce_statut(texte, classe="", en_cours=false) -%}<span class="puce {{ classe }}{{ ' en-cours' if en_cours }}">{% if en_cours %}<span class="spinner" aria-hidden="true"></span>{% endif %}{{ texte }}</span>{%- endmacro %}
 {# Le repère d'une ligne : une petite étiquette en capitales (jour, mois) au-dessus d'une valeur (heure, jour). #}
 {% macro repere_date(haut, bas) -%}<span class="repere-haut">{{ haut | upper }}</span><span class="repere-bas">{{ bas }}</span>{%- endmacro %}
 {% macro flash_message(texte, ok=true) -%}

@@ -1,21 +1,35 @@
-{# Onglet Dossier de l'annonce (annonce.html) : état du dossier, documents avec aperçu, mots-clés, contrôles et
-   pièces. Reçoit f, dos, fichiers, apercu, motscles, date_lettre, pieces, envoyee. #}
+{# Onglet Dossier de l'annonce (annonce.html) : état du dossier, documents avec aperçu, retouches, mots-clés,
+   contrôles et pièces. Reçoit f, dos, fichiers, apercu, motscles, date_lettre, pieces, envoyee, retouches,
+   file_retouches, cle_retouches, en_retouche, piece_apercu, texte_pages. #}
+{% from "_macros.html" import icone, bouton_ajout, modale_ajout, champ_puces %}
 {% set base_dossier = (base_onglets ~ ("&" if "?" in base_onglets else "?") ~ "onglet=dossier") if base_onglets is defined else "/annonce/" ~ f.empreinte ~ "?onglet=dossier" %}
-<div class="bandeau {{ 'ok' if dos.etat == 'pret' else 'alerte' if dos.etat in ('echec', 'interrompu') else 'attention' }} bandeau-dossier">
+<div class="bandeau {{ 'ok' if dos.etat in ('pret', 'importe') else 'alerte' if dos.etat in ('echec', 'interrompu') else 'attention' }} bandeau-dossier">
   <span class="point"></span>
-  {% if dos.etat == "en_cours" %}<span data-suivi-dossier="{{ f.empreinte }}">{{ libelle_dossier(dos) }}</span>
-  {% else %}<span>{{ {"interrompu": "Interrompu : la tâche s'est arrêtée (tableau de bord redémarré ?). Refaire le dossier.", "pret": "Prêt : relis-le, puis postule sur le site.", "a_revoir": "À revoir avant envoi : voir les contrôles.", "echec": "Échec : " ~ (dos.erreur or "")}.get(dos.etat) }}
+  {# Pendant une retouche, c'est la file des retouches (colonne de droite) qui suit l'avancement. #}
+  {% if dos.etat == "en_cours" %}<span{% if not en_retouche %} data-suivi-dossier="{{ f.empreinte }}"{% endif %}>{{ libelle_dossier(dos) }}</span>
+  {% else %}<span>{{ {"interrompu": "Interrompu : la tâche s'est arrêtée (tableau de bord redémarré ?). Refaire le dossier.", "pret": "Prêt : relis-le, puis postule sur le site.", "a_revoir": "À revoir avant envoi : voir les contrôles.", "echec": "Échec : " ~ (dos.erreur or ""), "importe": "Repris de l'ancienne recherche : les pièces telles qu'elles étaient, sans retouche."}.get(dos.etat) }}
   {% if dos.couverture is not none %} · couverture des mots-clés {{ dos.couverture }} %{% endif %}</span>{% endif %}
-  {% if dos.etat != "en_cours" %}<form method="post" action="/dossier/{{ f.empreinte }}/refaire" class="action-bandeau"><input type="hidden" name="retour" value="{{ base_dossier }}"><button class="discret">Refaire</button></form>{% endif %}
+  {% if dos.etat != "en_cours" and not (dos.etat == "importe" and envoyee) %}<form method="post" action="/dossier/{{ f.empreinte }}/refaire" class="action-bandeau"><input type="hidden" name="retour" value="{{ base_dossier }}"><button class="discret">Refaire</button></form>{% endif %}
 </div>
 
+{# Documents à gauche, retouches à droite (au-dessus de 900 px de large) : on lit l'aperçu en demandant ou en
+   validant une retouche. La colonne des retouches reste en vue pendant que l'aperçu défile. #}
+{% set avec_retouches = retouches is defined and dos.etat != "importe" and pieces | selectattr(0, "in", ["CV.md", "Lettre.md"]) | list %}
+{# Commenter en sélectionnant : l'aperçu (calque de texte du PDF, Word converti) et le texte des pièces portent
+   data-commenter avec la pièce visée ; champs.js montre « Commenter » sous la sélection. #}
+{% set commentable = avec_retouches and (dos.etat != "en_cours" or en_retouche) %}
+{# Après un commentaire ou une décision, on revient au document qu'on regardait. #}
+{% set retour_doc = base_dossier ~ (("&doc=" ~ (apercu | urlencode)) if apercu else "") %}
+{% set deux_colonnes = fichiers and avec_retouches %}
+<div{% if deux_colonnes %} class="documents-retouches"{% endif %}><div{% if deux_colonnes %} class="grille-retouches"{% endif %}>
 {% if fichiers %}
+<div class="colonne-documents">
 <h2>Documents</h2>
-<p class="petit intro-documents">
+{% if dos.etat != "importe" %}<p class="petit intro-documents">
   Lettre datée du <b>{{ date_lettre | date_fr }}</b>
   {% if envoyee %}<span class="muet">· date d'envoi, figée</span>
   {% else %}<span class="muet">· date du jour, mise à jour jusqu'à l'envoi puis figée par « Marquer envoyée »</span>{% endif %}
-</p>
+</p>{% endif %}
 <div class="docs">
   <nav class="onglets-docs" aria-label="Documents">
     {% for n in fichiers %}
@@ -28,10 +42,18 @@
   {# Rien ne défile dans l'aperçu : le volet ou la page défile seul. Un PDF montre une page à la fois, en image, et
      des boutons passent de l'une à l'autre ; un Word converti prend toute sa hauteur (champs.js). #}
   {% if apercu_pages %}{% set nb_pages = apercu_pages | length %}
-  <div class="apercu apercu-pages" id="apercu" data-apercu-pages>
+  <div class="apercu apercu-pages" id="apercu" data-apercu-pages{% if commentable %} data-commenter="{{ piece_apercu }}"{% endif %}>
     {% for largeur, hauteur in apercu_pages %}
-    <img src="/dossier/{{ f.empreinte }}/page/{{ apercu | urlencode }}/{{ loop.index }}" width="{{ largeur }}" height="{{ hauteur }}"
-         alt="{{ apercu }}, page {{ loop.index }} sur {{ nb_pages }}"{% if not loop.first %} hidden{% endif %}>
+    <div class="page-apercu"{% if not loop.first %} hidden{% endif %}>
+      <img src="/dossier/{{ f.empreinte }}/page/{{ apercu | urlencode }}/{{ loop.index }}" width="{{ largeur }}" height="{{ hauteur }}"
+           alt="{{ apercu }}, page {{ loop.index }} sur {{ nb_pages }}">
+      {% if texte_pages and texte_pages[loop.index0] %}
+      {# Le texte de la page, invisible, posé sur l'image (champs.js le place) : il se sélectionne et se copie. #}
+      <div class="calque-texte" data-calque-texte{% if f.langue %} lang="{{ f.langue }}"{% endif %}>
+        {%- for x, y, l, h, t in texte_pages[loop.index0] %}<span data-boite="{{ x }} {{ y }} {{ l }} {{ h }}">{{ t }} </span>{% endfor -%}
+      </div>
+      {% endif %}
+    </div>
     {% endfor %}
   </div>
   {% if nb_pages > 1 %}
@@ -43,7 +65,7 @@
   {% endif %}
   {% else %}
   <div class="apercu" id="apercu">
-    <iframe src="/dossier/{{ f.empreinte }}/apercu/{{ apercu | urlencode }}" title="Aperçu de {{ apercu }}" loading="lazy"{% if apercu.endswith(".docx") %} scrolling="no" data-hauteur-contenu{% endif %}></iframe>
+    <iframe src="/dossier/{{ f.empreinte }}/apercu/{{ apercu | urlencode }}" title="Aperçu de {{ apercu }}" loading="lazy"{% if apercu.endswith(".docx") %} scrolling="no" data-hauteur-contenu{% if commentable %} data-commenter="{{ piece_apercu }}"{% endif %}{% endif %}></iframe>
   </div>
   {% endif %}
   <div class="boutons">
@@ -53,7 +75,143 @@
   {% if apercu.endswith(".docx") %}<p class="petit muet">Aperçu du contenu et de la structure du Word ; la mise en page exacte se voit dans le PDF (produit dès que LibreOffice est installé).</p>{% endif %}
   {% endif %}
 </div>
+</div>
 {% endif %}
+
+{# Retouches (retouches.py) : la personne dit ce qu'il faut changer dans le CV ou la lettre, et pourquoi ; l'IA
+   reprend la pièce, l'application vérifie l'écart et les contrôles, la personne garde ou revient en arrière, et
+   retient la préférence pour les dossiers suivants (Réglages › Préférences d'écriture). #}
+{% if avec_retouches %}
+<section class="colonne-retouches" aria-labelledby="retouches">
+<h2 id="retouches">Retouches</h2>
+{% set fr = file_retouches %}
+{% if dos.etat == "en_cours" and not en_retouche %}
+<p class="petit muet">Tu pourras commenter le CV et la lettre dès que le dossier sera prêt.</p>
+{% else %}
+<p class="petit muet">Sélectionne un passage dans l'aperçu pour le commenter : l'IA traite tes commentaires un par un, et retient tes préférences.</p>
+<div class="boutons">{{ bouton_ajout("modale-commentaire-general", "Commentaire général", classe="discret petit") }}</div>
+
+{# Commentaire sur un passage : champs.js remplit la pièce, le passage et sa citation à partir de la sélection. #}
+{% call modale_ajout("modale-commentaire", "Commenter ce passage", "/dossier/" ~ f.empreinte ~ "/commentaire", libelle="Envoyer à l'IA",
+     texte="L'IA s'y met dès que les commentaires d'avant sont traités ; tu peux continuer à commenter.", occupe="Envoi…") %}
+  <input type="hidden" name="retour" value="{{ retour_doc }}">
+  <input type="hidden" name="piece" value="{{ piece_apercu }}" data-commentaire-piece>
+  <input type="hidden" name="passage" value="" data-commentaire-passage>
+  <blockquote class="citation-commentaire" data-commentaire-citation{% if f.langue %} lang="{{ f.langue }}"{% endif %}></blockquote>
+  <div class="grille-champs">
+    <div class="champ large">
+      <label for="commentaire-texte">Ton commentaire <span class="requis" title="obligatoire">*</span></label>
+      <textarea id="commentaire-texte" name="texte" rows="4" required maxlength="2000" aria-describedby="commentaire-texte-aide"></textarea>
+      <div class="aide" id="commentaire-texte-aide">Ce qui ne va pas, ce que tu voudrais à la place, et pourquoi : c'est le pourquoi qui apprend le plus à l'IA.</div>
+    </div>
+  </div>
+{% endcall %}
+{% call modale_ajout("modale-commentaire-general", "Commentaire général", "/dossier/" ~ f.empreinte ~ "/commentaire", libelle="Envoyer à l'IA",
+     texte="Pour ce qui ne tient pas dans un passage : le ton, la longueur, l'ordre.", occupe="Envoi…") %}
+  <input type="hidden" name="retour" value="{{ retour_doc }}">
+  <div class="grille-champs">
+    {{ champ_puces("piece", "Quel document ?", [("cv", "CV"), ("lettre", "Lettre")], [piece_apercu], "commentaire-general-piece", multiple=false, requis=true) }}
+    <div class="champ large">
+      <label for="commentaire-general-texte">Ton commentaire <span class="requis" title="obligatoire">*</span></label>
+      <textarea id="commentaire-general-texte" name="texte" rows="4" required maxlength="2000" aria-describedby="commentaire-general-texte-aide"></textarea>
+      <div class="aide" id="commentaire-general-texte-aide">Ce qui ne va pas, ce que tu voudrais à la place, et pourquoi.</div>
+    </div>
+  </div>
+{% endcall %}
+<button type="button" class="petit avec-icone bouton-commenter" data-bouton-commenter aria-haspopup="dialog" aria-controls="modale-commentaire" hidden>{{ icone("commentaire") }}<span>Commenter</span></button>
+{% endif %}
+
+{# La file du dossier, dans l'ordre où on la lit : les résultats en tête (le dernier arrivé d'abord, « non lu »
+   tant qu'on ne l'a pas ouvert), la retouche en cours, puis les commentaires qui attendent leur tour. Tant que
+   la file travaille, la page la suit (champs.js) et se met à jour quand une retouche change d'état. #}
+<div class="file-retouches"{% if fr.en_cours or fr.attente %} data-suivi-retouches="{{ f.empreinte }}" data-cle="{{ cle_retouches }}"{% endif %}>
+{% for r in fr.resultats %}
+<article class="carte carte-retouche{{ ' non-lue' if r.non_lu }}" id="retouche-{{ r.id }}" aria-labelledby="retouche-{{ r.id }}-titre">
+  <div class="tete"><b id="retouche-{{ r.id }}-titre">{{ "CV" if r.piece == "cv" else "Lettre" }}</b>
+    <span class="pile-puces">{% if r.non_lu %}<span class="puce nouvelle" data-non-lu>non lu</span>{% endif %}
+      <span class="puce {{ 'retard' if r.etat == 'echec' }}">{{ "à valider" if r.etat == "a_valider" else r.libelle_etat }}</span></span></div>
+  {% for c in r.commentaires %}{% if c.passage %}<blockquote class="citation-commentaire"{% if f.langue %} lang="{{ f.langue }}"{% endif %}>{{ c.passage }}</blockquote>{% endif %}
+  <p class="texte-commentaire">{{ c.texte }}</p>{% endfor %}
+  {% if r.pourquoi %}<p class="meta">Parce que « {{ r.pourquoi }} »</p>{% endif %}
+  <details class="detail-retouche"{% if r.non_lu %} data-lire-retouche="/dossier/{{ f.empreinte }}/retouche/{{ r.id }}/lu"{% endif %}>
+    <summary>{{ "Voir la retouche" if r.etat == "a_valider" else "Voir le résultat" }}{{ icone("chevron", "icone chevron") }}</summary>
+    {% if r.etat == "echec" %}
+    <div class="bandeau alerte"><span class="point"></span><span>Retouche impossible : {{ r.erreur or "tâche arrêtée" }}. Le document n'a pas changé.</span></div>
+    {% elif r.etat == "sans_effet" %}
+    <div class="bandeau info"><span class="point"></span><span>Rien n'a changé : {{ r.refus or r.resume or "rien à changer" }}</span></div>
+    {% else %}
+  {% if r.couverture_avant is not none and r.couverture_apres is not none and r.couverture_avant != r.couverture_apres %}<p class="meta">Mots-clés {{ r.couverture_avant }} % → {{ r.couverture_apres }} %</p>{% endif %}
+  <p class="ligne-carte"><span class="badge-ia">{{ icone("modele") }}Ce que l'IA a changé</span> {{ r.resume }}</p>
+  {% for a in r.alertes %}<div class="bandeau attention"><span class="point"></span><span>{{ a }}</span></div>{% endfor %}
+  {% if r.refus %}<div class="bandeau info"><span class="point"></span><span>Pas appliqué : {{ r.refus }}</span></div>{% endif %}
+  {% for x in r.faits_nouveaux %}<div class="bandeau info"><span class="point"></span><span>Absent de ton parcours : {{ x }} <a href="/parcours/ajout">Ajoute-le</a> pour qu'il serve à tes prochains dossiers.</span></div>{% endfor %}
+  {% if r.ecart %}
+  <div class="tableau"><table>
+    <thead><tr><th>Avant</th><th>Après</th></tr></thead>
+    <tbody>{% for b in r.ecart %}<tr><td class="petit muet"{% if f.langue %} lang="{{ f.langue }}"{% endif %}>{% for l in b.avant %}{{ l }}{% if not loop.last %}<br>{% endif %}{% else %}(ajout){% endfor %}</td>
+      <td class="petit"{% if f.langue %} lang="{{ f.langue }}"{% endif %}>{% for l in b.apres %}{{ l }}{% if not loop.last %}<br>{% endif %}{% else %}(retiré){% endfor %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  {% if r.changements %}
+  <ul class="petit ligne-carte">{% for c in r.changements if c.raison %}<li>{{ c.raison }}</li>{% endfor %}</ul>
+  {% endif %}
+  <form method="post" action="/dossier/{{ f.empreinte }}/retouche/{{ r.id }}">
+    <input type="hidden" name="retour" value="{{ retour_doc }}">
+    <div class="grille-champs">
+      <div class="champ large">
+        <label for="lecon-{{ r.id }}">Préférence à retenir</label>
+        <input type="text" id="lecon-{{ r.id }}" name="lecon" value="{{ r.lecon }}" maxlength="300" aria-describedby="lecon-{{ r.id }}-aide">
+        <div class="aide" id="lecon-{{ r.id }}-aide">Proposée par l'IA d'après ta demande{% if r.portee != "generale" %}, qui semble ne valoir que pour cette annonce{% endif %} ; reformule-la si besoin.</div>
+      </div>
+      <div class="champ large">
+        <fieldset class="cases"><legend class="cache">Préférence</legend>
+          <label><input type="checkbox" name="retenir" value="1"{% if r.portee == "generale" and r.lecon %} checked{% endif %}>Retenir pour mes prochains dossiers</label>
+        </fieldset>
+      </div>
+    </div>
+    <div class="boutons">
+      <button class="go" name="decision" value="garder">Garder la retouche</button>
+      <button class="discret" name="decision" value="annuler">Revenir à la version d'avant</button>
+    </div>
+  </form>
+    {% endif %}
+  </details>
+</article>
+{% endfor %}
+
+{% for r in fr.en_cours %}
+<article class="carte carte-retouche" id="retouche-{{ r.id }}" aria-busy="true" aria-labelledby="retouche-{{ r.id }}-titre">
+  <div class="tete"><b id="retouche-{{ r.id }}-titre">{{ "CV" if r.piece == "cv" else "Lettre" }}</b><span class="puce B">en cours</span></div>
+  {% for c in r.commentaires %}{% if c.passage %}<blockquote class="citation-commentaire"{% if f.langue %} lang="{{ f.langue }}"{% endif %}>{{ c.passage }}</blockquote>{% endif %}
+  <p class="texte-commentaire">{{ c.texte }}</p>{% endfor %}
+  <div class="etat-tache" role="status"><span class="spinner" aria-hidden="true"></span>
+    <div><p class="fort">L'IA retouche {{ "le CV" if r.piece == "cv" else "la lettre" }}</p>
+      <p>Une à deux minutes ; le résultat remontera en tête, non lu.</p></div></div>
+</article>
+{% endfor %}
+
+{% for r in fr.attente %}
+<article class="carte carte-retouche en-attente" id="retouche-{{ r.id }}" aria-labelledby="retouche-{{ r.id }}-titre">
+  <div class="tete"><b id="retouche-{{ r.id }}-titre">{{ "CV" if r.piece == "cv" else "Lettre" }}</b><span class="puce">en attente{% if fr.attente | length > 1 %} · {{ loop.index }}{{ "er" if loop.first else "e" }}{% endif %}</span></div>
+  {% for c in r.commentaires %}{% if c.passage %}<blockquote class="citation-commentaire"{% if f.langue %} lang="{{ f.langue }}"{% endif %}>{{ c.passage }}</blockquote>{% endif %}
+  <p class="texte-commentaire">{{ c.texte }}</p>{% endfor %}
+  <form method="post" action="/dossier/{{ f.empreinte }}/commentaire/{{ r.id }}/retirer">
+    <input type="hidden" name="retour" value="{{ retour_doc }}">
+    <button class="lien-danger">Retirer<span class="cache"> ce commentaire de la file</span></button>
+  </form>
+</article>
+{% endfor %}
+</div>
+
+{% if fr.passees %}
+<details class="petit detail-retouches"><summary>Retouches précédentes ({{ fr.passees | length }}){{ icone("chevron", "icone chevron") }}</summary>
+  <ul>{% for r in fr.passees %}<li><span class="puce {{ 'B' if r.etat == 'gardee' else 'retard' if r.etat == 'echec' }}">{{ r.libelle_etat }}</span>
+    {{ r.nom_piece }} · {{ r.cree_le | date_fr }} · « {{ r.demande }} »{% if r.lecon_active %} · préférence retenue : {{ r.lecon }}{% endif %}</li>{% endfor %}</ul>
+</details>
+{% endif %}
+</section>
+{% endif %}
+</div></div>
 
 {% if motscles %}
 <h2 id="mots-cles">Mots-clés de l'annonce</h2>
@@ -98,5 +256,5 @@
 
 {% for nom, texte in pieces %}
 <h2>{{ nom }}</h2>
-<div class="texte-annonce"{% if f.langue and nom in ("CV.md", "Lettre.md") %} lang="{{ f.langue }}"{% endif %}>{{ texte | texte_html }}</div>
+<div class="texte-annonce"{% if f.langue and nom in ("CV.md", "Lettre.md") %} lang="{{ f.langue }}"{% endif %}{% if commentable and nom in ("CV.md", "Lettre.md") %} data-commenter="{{ 'cv' if nom == 'CV.md' else 'lettre' }}"{% endif %}>{{ texte | texte_html }}</div>
 {% endfor %}

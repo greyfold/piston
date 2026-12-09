@@ -25,7 +25,7 @@ from starlette.concurrency import run_in_threadpool
 import jobsearch
 
 from .. import moteur as moteur_mod
-from .. import actions, adequation, ajout, ce_qui_compte, cles, courrier, dossier, doublons, entretiens, evaluation, followups, parcours
+from .. import actions, adequation, ajout, ce_qui_compte, cles, courrier, dossier, doublons, entretiens, evaluation, followups, parcours, retouches
 from .. import hote, postes_proposes
 from .. import profil as profil_mod
 from .. import repertoire as repertoire_mod
@@ -46,6 +46,17 @@ async def demarrage(app):
     from ..travailleur import client as travailleur
     if travailleur.distant():
         etat_distant.prechauffer()            # la première page trouve l'état de la VM déjà lu
+    reg = Registre()
+    try:                                      # retouche morte avec l'ancien serveur, files qui attendaient
+        retouches.reprendre(reg)
+    except Exception:
+        pass
+    try:                                      # dossiers en préparation quand l'application a été quittée
+        dossier.reprendre(reg)
+    except Exception:
+        pass
+    finally:
+        reg.fermer()
     yield
 
 
@@ -571,23 +582,33 @@ def contexte_dossier(reg, f, d, choix=""):
     if choix not in fichiers:
         cvs = [n for n in fichiers if "-CV-" in n]
         choix = next((n for n in cvs if n.endswith(".pdf")), cvs[0] if cvs else (fichiers[0] if fichiers else None))
+    from ..motscles import VERSION, analyser
     motscles = None
     if (chemin / "motscles.json").exists():
         motscles = json.loads((chemin / "motscles.json").read_text(encoding="utf-8"))
-    elif (chemin / "CV.md").exists() and (chemin / "Annonce.md").exists():
-        from ..motscles import analyser         # mesure absente : faite à la volée, rien n'est écrit
+    if (not motscles or motscles.get("version") != VERSION) and (chemin / "CV.md").exists() \
+            and (chemin / "Annonce.md").exists():
+        # Mesure absente ou d'une version plus ancienne : refaite à la volée, rien n'est écrit.
         motscles = analyser((chemin / "CV.md").read_text(encoding="utf-8"),
-                            (chemin / "Annonce.md").read_text(encoding="utf-8"), f.get("entreprise"))
+                            (chemin / "Annonce.md").read_text(encoding="utf-8"), f.get("entreprise"),
+                            lieu=f.get("lieu"))
     # Un PDF s'affiche une page à la fois (_dossier.html) : la taille de chacune, pour réserver sa place.
-    pages = None
+    # Son texte, ligne par ligne, devient un calque sélectionnable sur chaque page : on y choisit le passage à
+    # commenter.
+    pages = texte_pages = None
     if choix and choix.endswith(".pdf"):
         from .. import apercu
         try:
             pages = apercu.pages_pdf(chemin / choix)
+            texte_pages = apercu.texte_pdf(chemin / choix)
         except Exception:                       # PDF illisible : l'aperçu du navigateur, tel quel
-            pages = None
-    return {"pieces": pieces, "fichiers": fichiers, "apercu": choix, "apercu_pages": pages, "motscles": motscles,
-            "date_lettre": date_cible(f)}
+            pages = texte_pages = None
+    toutes = retouches.du_dossier(reg, emp)
+    return {"pieces": pieces, "fichiers": fichiers, "apercu": choix, "apercu_pages": pages,
+            "texte_pages": texte_pages, "motscles": motscles, "date_lettre": date_cible(f),
+            "retouches": toutes, "file_retouches": retouches.file_affichee(toutes),
+            "cle_retouches": retouches.cle_suivi(toutes), "en_retouche": retouches.en_retouche(d),
+            "piece_apercu": "lettre" if choix and ("Letter" in choix or "Lettre" in choix) else "cv"}
 
 
 def _vers(retour, defaut, msg, ok, ancre=""):
@@ -788,6 +809,82 @@ def _dossier_mots_cles(request, emp: str, form):
         dossier.reviser_en_tache(emp, termes, form.get("precision") or "")
         msg, ok = "CV en révision avec %d mot(s)-clé(s) (une à deux minutes)." % len(termes), True
     return _vers(form.get("retour"), adresse_dossier(emp), msg, ok, "mots-cles")
+
+
+@app.post("/dossier/{emp}/commentaire")
+def dossier_commentaire(emp: str, piece: str = Form(""), texte: str = Form(""), passage: str = Form(""),
+                        retour: str = Form("")):
+    """Un commentaire sur un passage du CV ou de la lettre (ou sur la pièce entière) : il entre dans la file du
+    dossier, que l'IA traite un commentaire après l'autre."""
+    reg = _reg()
+    try:
+        retouches.commenter(reg, emp, piece, texte, passage)
+        retouches.lancer_file(emp)
+        msg, ok = "Commentaire envoyé : l'IA le traite après ceux d'avant.", True
+    except retouches.RetoucheImpossible as e:
+        msg, ok = "Commentaire impossible : %s." % e, False
+    finally:
+        reg.fermer()
+    return _vers(retour, adresse_dossier(emp), msg, ok, "apercu" if passage.strip() else "retouches")
+
+
+@app.post("/dossier/{emp}/commentaire/{ident}/retirer")
+def dossier_commentaire_retirer(emp: str, ident: int, retour: str = Form("")):
+    """Retire un commentaire de la file, avant que l'IA ne le prenne."""
+    reg = _reg()
+    try:
+        retouches.retirer(reg, emp, ident)
+        msg, ok = "Commentaire retiré.", True
+    except retouches.RetoucheImpossible as e:
+        msg, ok = "Impossible : %s." % e, False
+    finally:
+        reg.fermer()
+    return _vers(retour, adresse_dossier(emp), msg, ok, "retouches")
+
+
+@app.post("/dossier/{emp}/retouche/{ident}/lu")
+def dossier_retouche_lue(emp: str, ident: int):
+    """Le résultat d'une retouche a été ouvert : il n'est plus « non lu » (appelé par la page, sans recharger)."""
+    reg = _reg()
+    try:
+        retouches.marquer_lu(reg, emp, ident)
+    finally:
+        reg.fermer()
+    return Response(status_code=204)
+
+
+@app.get("/dossier/{emp}/retouches/suivi")
+def dossier_retouches_suivi(emp: str):
+    """Où en est la file des commentaires, lu par la page toutes les quelques secondes tant qu'elle travaille :
+    `cle` change dès qu'une retouche change d'état."""
+    reg = _reg()
+    try:
+        rs = retouches.du_dossier(reg, emp)
+    finally:
+        reg.fermer()
+    return {"cle": retouches.cle_suivi(rs), "actives": sum(r["etat"] in ("en_attente", "en_cours") for r in rs)}
+
+
+@app.post("/dossier/{emp}/retouche/{ident}")
+def dossier_retouche_decider(emp: str, ident: int, decision: str = Form(""), retenir: str = Form(""),
+                             lecon: str = Form(None), retour: str = Form("")):
+    """Garder la retouche ou revenir à la version d'avant ; retenir sa préférence pour les prochains dossiers."""
+    reg = _reg()
+    try:
+        r = retouches.lire(reg, ident)
+        if not r or r["empreinte"] != emp or decision not in ("garder", "annuler"):
+            raise retouches.RetoucheImpossible("retouche introuvable")
+        fin = retouches.decider(reg, ident, decision == "garder", retenir == "1", lecon)
+        msg = ("Retouche gardée." if fin == "gardee" else "Version d'avant rétablie.") + (
+            " Préférence retenue pour tes prochains dossiers." if retenir == "1" and (lecon or r["lecon"]) else "")
+        ok = True
+    except retouches.RetoucheImpossible as e:
+        msg, ok = "Impossible : %s." % e, False
+    except Exception as e:                        # rendu Word ou PDF impossible : le dossier reste lisible
+        msg, ok = "Impossible : %s." % str(e)[:200], False
+    finally:
+        reg.fermer()
+    return _vers(retour, adresse_dossier(emp), msg, ok, "retouches")
 
 
 @app.post("/annonce/{emp}/preremplir")
@@ -1459,6 +1556,7 @@ GROUPES_REGLAGES = (
         ("/profil", "Ma recherche", "identite", "Identité, poste recherché, pré-tri, critères, formation, langues et objectifs."),
         ("/reglages/parcours", "Ton parcours", "base", "Expériences, formations et compétences ; export et import d'un fichier."),
         ("/reglages/cv", "Personnalisation du CV", "dossier", "Le modèle de mise en page de tes CV, ou ton propre modèle Word."),
+        ("/reglages/preferences", "Préférences d'écriture", "modele", "Ce que l'IA a retenu de tes retouches de CV et de lettres."),
     )),
     ("Services connectés", (
         ("/sources", "Sources", "globe", "Les sites et pages carrière interrogés à chaque passage."),
@@ -1528,6 +1626,33 @@ def reglages_cv_page(request: Request):
                 photo_affichee=profil_mod.photo_cv_affichee(), personnel=modeles.etat_personnel(),
                 ident_personnel=modeles.PERSONNEL, styles_attendus=modeles.STYLES_ATTENDUS,
                 taille_max_modele=modeles.TAILLE_MAX // (1024 * 1024))
+
+
+@app.get("/reglages/preferences", response_class=HTMLResponse)
+def reglages_preferences(request: Request):
+    """Les préférences apprises des retouches, par pièce : chacune se retient ou s'écarte d'un interrupteur."""
+    reg = _reg()
+    try:
+        prefs = retouches.preferences(reg, actives=False)
+    finally:
+        reg.fermer()
+    return page(request, "reglages_preferences.html",
+                groupes=[(cle, "CV" if cle == "cv" else "Lettre", [x for x in prefs if x["piece"] == cle])
+                         for cle in retouches.PIECES])
+
+
+@app.post("/reglages/preferences/{ident}")
+def reglages_preferences_activer(ident: int, actif: str = Form("")):
+    reg = _reg()
+    try:
+        retouches.activer(reg, ident, actif == "1")
+        msg, ok = ("Préférence retenue pour tes prochains dossiers." if actif == "1" else "Préférence écartée."), True
+    except retouches.RetoucheImpossible as e:
+        msg, ok = "Impossible : %s." % e, False
+    finally:
+        reg.fermer()
+    return RedirectResponse("/reglages/preferences?msg=%s&ok=%d#preference-%d" % (quote(msg), int(ok), ident),
+                            status_code=303)
 
 
 @app.post("/reglages/cv")
@@ -1922,6 +2047,11 @@ def demarrage(request: Request):
 ORDRE_ACCUEIL = ["recherche", "sources", "ia", "offres"]
 
 
+# « Tes intitulés de poste » : la civilité du profil (identite.civilite), dite par ce qu'elle change dans le CV.
+CIVILITES_ACCUEIL = (("Madame", "Au féminin"), ("Monsieur", "Au masculin"), ("Mx", "Forme neutre"),
+                     ("", "Ne pas préciser"))
+
+
 def _recherche_faite(p=None):
     p = profil_mod.charger() if p is None else p
     return bool(profil_mod.postes_saisis(p)) and bool(profil_mod.lire(p, "recherche.cantons"))
@@ -1977,6 +2107,7 @@ def bienvenue_recherche(request: Request):
     p = profil_mod.charger()
     o = profil_mod.objectifs_rythme()
     return _page_accueil(request, "recherche", objectifs=profil_mod.OBJECTIFS, objectif=profil_mod.objectif(p),
+                         civilite=profil_mod.identite(p).get("civilite") or "", civilites=CIVILITES_ACCUEIL,
                          rythme="oui" if any(o.values()) else "non", semaine=o["semaine"] or "", mois=o["mois"] or "",
                          poste=next((x["intitule"] for x in profil_mod.postes_saisis(p)), ""),
                          cantons_choisis=profil_mod.lire(p, "recherche.cantons") or [],
@@ -1998,9 +2129,11 @@ def _bienvenue_recherche_enregistrer(request, form):
     try:
         if choix == "oui" and not (semaine.strip("0") or mois.strip("0")):
             raise profil_mod.ProfilInvalide("un nombre de postulations par semaine ou par mois")
-        profil_mod.enregistrer_recherche(form.get("objectif"), form.get("poste"), form.getlist("cantons"), rythme)
+        profil_mod.enregistrer_recherche(form.get("objectif"), form.get("poste"), form.getlist("cantons"), rythme,
+                                         form.get("civilite"))
     except profil_mod.ProfilInvalide as e:
         return _page_accueil(request, "recherche", objectifs=profil_mod.OBJECTIFS, objectif=form.get("objectif") or "fixe",
+                             civilite=form.get("civilite") or "", civilites=CIVILITES_ACCUEIL,
                              rythme=choix or "non", semaine=semaine, mois=mois,
                              poste=form.get("poste") or "", cantons_choisis=form.getlist("cantons"),
                              cantons=pays.CANTONS, romands=pays.CANTONS_ROMANDS,

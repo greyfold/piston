@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icone, avancement_vm %}
+{% from "_macros.html" import icone, avancement_vm, champ_puces %}
 {% block titre %}Bienvenue · Piston{% endblock %}
 {% block contenu %}
 {# Accueil selon la spec Nexus « 03 Onboarding » : un écran par étape, une action principale,
@@ -113,6 +113,10 @@
       <input type="text" id="poste" name="poste" value="{{ poste }}" required autocomplete="organization-title" aria-describedby="poste-aide">
       <div class="aide" id="poste-aide">Un intitulé comme tu le taperais sur un site d'emploi. Tu pourras en ajouter d'autres ensuite.</div>
     </div>
+
+    {# La civilité du profil : elle accorde les intitulés de poste du CV et la lettre (dossier.ACCORDS). #}
+    {{ champ_puces("civilite", "Tes intitulés de poste, au féminin ou au masculin ?", civilites, [civilite], "civilite",
+                   multiple=false, aide="Pour accorder ton CV et tes lettres : « Cheffe de projet » ou « Chef de projet ». Tu pourras le changer dans ton profil.") }}
 
     <fieldset class="cantons" aria-describedby="cantons-aide">
       <legend>Où ? <span class="requis" title="obligatoire">*</span></legend>

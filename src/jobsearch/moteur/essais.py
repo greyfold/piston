@@ -180,7 +180,7 @@ def essai_dossier(c, ctx):
         (cible / "CV.md").write_text(pieces["cv"], encoding="utf-8")
         pdf = rendre("cv")
         pages = d.nombre_pages(pdf)
-    couverture = d.mesurer(cible, f.get("entreprise"))
+    couverture = d.mesurer(cible, f.get("entreprise"), f.get("lieu"))
     certifications = "\n".join(sum((d.profil.lire(d.profil.charger(), "dossier." + k) or []
                                     for k in ("formations", "certifications", "langues")), []))
     controles = d.controler(f, cible, pieces, couverture, fixe + "\n" + certifications, pages)

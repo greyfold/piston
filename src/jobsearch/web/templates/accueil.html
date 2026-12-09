@@ -103,7 +103,7 @@
     {% set classe = 'retard' if d and d.etat in ('echec', 'a_revoir', 'interrompu') else 'B' if (d and d.etat == 'pret') or (not d and f.cv_genere) else '' if d else 'nouvelle' %}
     {% set note %}{% if e %}<span class="note-glob {{ 'haute' if e.note_globale >= 80 else 'moyenne' if e.note_globale >= 50 else 'basse' }}" title="Adéquation globale : profil, annonce et critères">{{ e.note_globale }}<small>/100</small></span>{% endif %}{% endset %}
     {{ ligne_liste(ici ~ f.empreinte, f.titre, f.entreprise ~ (" · " ~ f.lieu if f.lieu else ""),
-         actif=f.empreinte == choisie, repere=note, puce=puce_statut(etat, classe)) }}
+         actif=f.empreinte == choisie, repere=note, puce=puce_statut(etat, classe, en_cours=d and d.etat == 'en_cours')) }}
   {% endfor %}
   </ul>
 {% endif %}

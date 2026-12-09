@@ -127,6 +127,7 @@ fonctionnalites:
       - tests/test_installation.py
       - tests/test_pipeline_web.py
       - tests/test_cas_limites_web.py
+      - tests/test_retouches.py
     tests_interface:
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
     cas_limites:
@@ -266,6 +267,27 @@ fonctionnalites:
       - Bannière d'alerte IA déconnectée et modale de connexion
     hors_automate:
       - "Banc d'essai réel d'un moteur connecté : `uv run jobsearch moteur-essais`"
+
+  reprise_ancienne_recherche:
+    nom: Reprise d'une ancienne recherche (export annonces, pièces, parcours, profil)
+    domaine: coeur
+    description: Import d'un dossier export-piston (jobsearch-annonces, jobsearch-parcours, jobsearch-profil) sans rien écraser ; fusion avec les fiches connues, pièces en dossier « importe », parcours rattaché aux expériences saisies, profil complété.
+    fichiers:
+      - src/jobsearch/reprise.py
+    dependances:
+      - registre_et_base
+      - dossiers_candidature
+      - parcours_et_criteres_ia
+    routes: []
+    tests:
+      - tests/test_reprise.py
+      - tests/test_dossier.py
+    cas_limites:
+      - Fichier d'un autre format, version future, JSON illisible, dossier vide
+      - Annonce sans référence, sans intitulé ou au statut interne (A, doublon)
+      - Pièce hors du dossier de l'export (traversée de chemin) ou absente
+      - Reprise relancée deux fois (rien ne double), fiche existante plus avancée (rien ne recule)
+      - Doublon de Piston comme cible, identifiant de plateforme déjà connu sous un autre intitulé
 
   parcours_et_criteres_ia:
     nom: Entretiens IA (Ton parcours, Ce qui compte) et postes proposés
@@ -656,6 +678,53 @@ fonctionnalites:
       - Modèle personnel refusé s'il est vide, dépasse 5 Mo, n'est pas un .docx lisible (.doc, .dotx, macros) ; l'ancien reste
       - Styles absents d'un modèle personnel remplacés par un voisin, sans puce doublée, et nom de police filtré avant le CSS du PDF
       - "Modèle personnel supprimé alors qu'en service : retour au modèle par défaut ; effacé avec les données"
+
+  retouches_et_preferences:
+    nom: Retouches du CV et de la lettre, préférences d'écriture apprises
+    domaine: candidatures
+    description: Onglet Dossier › Retouches — la personne sélectionne un passage dans l'aperçu (calque de texte du PDF, Word converti, texte des pièces) et le commente, ou fait un commentaire général ; chaque commentaire entre dans la file du dossier, traitée un par un (chacun part de la version laissée par le précédent), le résultat remonte en tête, non lu, et la page suit la file en direct ; l'IA reprend la pièce sous les règles du dossier, l'application vérifie le format, les passages cités, l'écart réel et les contrôles avant/après ; la personne garde ou revient à la version d'avant et retient la préférence, journalisée (table retouches) et reprise dans les dossiers suivants ; Réglages › Préférences d'écriture les retient ou les écarte. Accord des intitulés de poste selon la civilité du profil, demandée à l'accueil.
+    fichiers:
+      - src/jobsearch/retouches.py
+      - src/jobsearch/web/templates/reglages_preferences.html
+      - src/jobsearch/web/templates/_dossier.html
+      - src/jobsearch/web/templates/bienvenue.html
+    dependances:
+      - dossiers_candidature
+      - profil_et_configuration
+    routes:
+      - /dossier/{emp}/retouche/{ident}
+      - /dossier/{emp}/retouche/{ident}/lu
+      - /dossier/{emp}/retouches/suivi
+      - /dossier/{emp}/commentaire
+      - /dossier/{emp}/commentaire/{ident}/retirer
+      - /reglages/preferences
+      - /reglages/preferences/{ident}
+    tests:
+      - tests/test_retouches.py
+      - tests/test_dossier.py
+      - tests/test_profil.py
+      - tests/test_reglages.py
+    tests_interface:
+      - tests/test_interface_comportement.py::test_tableau_de_bord_detail_et_onglets_annonce
+      - tests/test_interface_comportement.py::test_commenter_un_passage_selectionne_dans_l_apercu
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - Demande vide, trop longue, pièce inconnue ou montant de salaire refusés avant tout appel ; un budget reste permis
+      - Dossier introuvable ou déjà en préparation ; retouche morte (tableau de bord redémarré) lue en échec
+      - L'IA ne change rien (sans effet), rend un CV hors format ou échoue — le document et l'état du dossier restent tels quels
+      - Passage cité introuvable mot pour mot, changement décrit mais absent, sections du CV modifiées, contrôle cassé par la retouche, retouche trop large — signalés
+      - Une nouvelle retouche laisse la précédente à valider ; garder reste possible pendant qu'une autre travaille
+      - Préférence trop longue ou avec un salaire refusée ; retouche d'un autre dossier refusée ; texte de la demande échappé (XSS)
+      - Titre du CV accordé (Cheffe, Projektleiterin, Directeur·rice) accepté par CQ-04, un autre intitulé non
+      - La file traite un commentaire à la fois, dans l'ordre ; 15 en attente au plus ; retirer avant qu'il parte ; la file attend un dossier en préparation (Refaire), refusé pendant celle-ci ; retouche morte au redémarrage défaite, la file reprend
+      - Revenir sur une retouche recouverte par d'autres ne défait que ses lignes, refusé si une plus récente les a touchées ; défaire attend la fin de la retouche en cours
+      - Non lu jusqu'à l'ouverture du résultat ; rechargement de la page jamais pendant une saisie, une modale ou une sélection
+      - Passage sélectionné dans le PDF (traits d'union de fin de ligne, espaces perdues) retrouvé dans la pièce ; base d'avant les commentaires migrée
+    controles_visuels:
+      - Sélection dans l'aperçu PDF et Word, bouton « Commenter » sous la sélection, modale avec le passage cité
+      - Documents à gauche, retouches à droite au-dessus de 900 px ; cartes non lu, en cours (indicateur), en attente lisibles en clair et sombre
+      - Carte de retouche à valider, tableau Avant / Après et bandeaux lisibles en clair et sombre, sans débordement sur mobile
+      - Page Préférences d'écriture avec interrupteurs et états vides
 
   effacement_donnees:
     nom: Effacer mes données

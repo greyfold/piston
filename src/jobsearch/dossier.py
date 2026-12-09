@@ -20,9 +20,11 @@ import datetime as dt
 import json
 import re
 import threading
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
-from . import adresses, evaluation, moteur, profil
+from . import adresses, evaluation, hote, moteur, profil
 from .config import DATA
 from .db import Registre, maintenant
 from .prefilter import langue
@@ -36,19 +38,34 @@ CREATE TABLE IF NOT EXISTS dossiers (
 MOTS_PAR_PAGE = 430      # constat du 27.10 : CV JTI, 365 et 511 mots sur ses deux premières pages A4
 RACCOURCIS_MAX = 2       # demandes de raccourci au plus, après quoi le contrôle CQ-13 signale le dépassement
 INTERROMPU_MIN = 30      # un dossier « en cours » plus vieux : sa tâche est morte (tableau de bord redémarré)
+REPRISE_ATTENTE_MIN = 25  # à la réouverture, le temps laissé à la VM et à l'IA pour répondre (< INTERROMPU_MIN)
+REPRISE_PAUSE_S = 15
+ETAPE_REVISION = "révision du CV"   # l'étape d'un dossier « en cours » dont seul le CV se révise
 
 FICHIERS = (("analyse", "Analyse.md"), ("cv", "CV.md"), ("lettre", "Lettre.md"), ("envoi", "Envoi.md"))
 ETAPES = {"analyse": "analyse de l'annonce", "cv": "CV adapté", "lettre": "lettre", "envoi": "fiche d'envoi",
           "finition": "Word, PDF et contrôles"}
 NOM_METHODE = "Candidature ciblée.md"      # nom du document de la méthode, dans le contexte de Claude
 
-CONSIGNE = """Tu prépares le dossier de candidature de %(nom)s pour une annonce à laquelle %(prenom)s a dit Go. Tu suis la méthode « Candidature ciblée » fournie, et ces règles absolues :
+REGLES = """Tu prépares le dossier de candidature de %(nom)s pour une annonce à laquelle %(prenom)s a dit Go. Tu suis la méthode « Candidature ciblée » fournie, et ces règles absolues :
 - Rien d'inventé : ni chiffre, ni nom, ni date, ni anecdote. Un chiffre vient des preuves ou du parcours (Preuves.md, base Parcours) ou n'existe pas. Un mot-clé absent ne se comble que s'il correspond à quelque chose de vrai ; sinon c'est un écart, traité honnêtement dans la lettre.
-- Le titre du CV reprend le titre exact de l'annonce.
+- Le titre du CV reprend le titre exact de l'annonce%(accord_titre)s.
 - Le CV et la lettre sont dans la langue de l'annonce, rédigés directement dans cette langue (jamais une traduction mot à mot). Les mots-clés viennent du texte original de l'annonce.
 - Aucun tiret cadratin (—). Une puce par ligne. Aucun lien [[...]], aucune référence P-xx ou E-n, aucun tag d'angle dans le CV ou la lettre.
-- Lettre : une page, au style de « Style d'écriture », jamais « ravi de », au plus une anecdote tirée des preuves ou du parcours et portée par une force de « Forces VIA » qui répond à un signal de l'annonce, sans jamais nommer le test. Prête à envoyer : aucun champ à compléter, salutation neutre si le destinataire est inconnu.
+- Lettre : une page, au style de « Style d'écriture », jamais « ravi de », au plus une anecdote tirée des preuves ou du parcours et portée par une force de « Forces VIA » qui répond à un signal de l'annonce, sans jamais nommer le test. Prête à envoyer : aucun champ à compléter, salutation neutre si le destinataire est inconnu.%(accord)s"""
+CONSIGNE = REGLES + """
 Réponds uniquement par le contenu Markdown demandé, sans préambule."""
+
+# L'accord des intitulés de poste et de la lettre, d'après la civilité du profil (`profil.accord`). Sans civilité,
+# rien n'est dit : l'intitulé garde la forme de l'annonce, comme avant.
+ACCORDS = {
+    "feminin": """
+- Accord au féminin : chaque intitulé de poste du CV (le titre repris de l'annonce comme les postes occupés) prend sa forme féminine usuelle dans la langue du document (« Cheffe de projet », « Directrice », « Projektleiterin », « Direttrice »), sans écriture inclusive ni double forme ; un intitulé sans forme féminine (« Responsable », « Product Owner », « Manager » en anglais) reste tel quel. Dans la lettre, les accords qui portent sur %(prenom)s se font au féminin.""",
+    "masculin": """
+- Accord au masculin : chaque intitulé de poste du CV (le titre repris de l'annonce comme les postes occupés) prend sa forme masculine usuelle dans la langue du document (« Chef de projet », « Directeur », « Projektleiter », « Direttore »), sans écriture inclusive ni double forme. Dans la lettre, les accords qui portent sur %(prenom)s se font au masculin.""",
+    "neutre": """
+- Accord neutre, demandé par %(prenom)s : chaque intitulé de poste du CV prend sa forme épicène s'il en a une (« Responsable », « Spécialiste »), sinon la forme inclusive que l'annonce emploie (« Chef·fe de projet », « Projektleiter:in »), sinon il reste tel quel ; jamais un autre intitulé. Dans la lettre, des tournures sans accord genré.""",
+}
 
 # Guides de Harvard (Mignone Center for Career Success), retenus le 27.10 et résumés ici :
 # careerservices.fas.harvard.edu/resources/create-a-strong-resume/ (CV et lettre) et
@@ -61,9 +78,10 @@ HARVARD = """Règles du guide de CV de Harvard, à appliquer à chaque puce et c
 - Une puce = action + objet + résultat. Le résultat est chiffré si le chiffre vient des preuves, sinon qualifié par son effet concret ; montrer des résultats, pas des tâches.
 - Aucun pronom (ni je, ni nous), aucun style narratif, aucune familiarité, aucune abréviation de mot courant. Les termes techniques, outils et verbes de l'annonce s'écrivent exactement sous sa forme, pour les logiciels de tri : sigle si elle écrit le sigle (UX, HTML, API…), toutes lettres suivies du sigle si elle l'écrit en toutes lettres (« Hypertext Markup Language (HTML) ») ; un sigle absent de l'annonce, interne ou rare, s'explique une fois.
 - Lisible en quelques secondes, par une personne comme par un logiciel de tri : puces courtes, mots-clés visibles.
+- Mots-clés en gras : dans le profil et dans chaque puce d'expérience, mettre en gras (« **…** ») ce qui répond le plus directement à une exigence de l'annonce (compétence, outil, méthode, domaine ou résultat clé), sous la forme exacte de l'annonce. Un à quatre mots par passage, jamais une phrase entière ni un verbe d'action seul ; au plus deux passages par puce et trois dans le profil ; une puce sans lien direct avec l'annonce reste sans gras. Le recruteur qui ne lit que le gras voit pourquoi ce profil répond au poste.
 - Dans chaque section, ordre chronologique inversé. Aucun trou inexpliqué dans le parcours.
 - Profil en deux ou trois lignes au plus, sans « je » ni aucun pronom, au style des puces : ce que la personne apporte à ce poste.
-- Pas de photo, d'âge, de genre, d'état civil, de nationalité ni de références : l'en-tête garde l'adresse, le téléphone, l'e-mail, le site et LinkedIn.
+- Pas de photo, d'âge, de mention du genre (accorder un intitulé n'en est pas une), d'état civil, de nationalité ni de références : l'en-tête garde l'adresse, le téléphone, l'e-mail, le site et LinkedIn.
 - L'IA adapte, elle n'est pas l'auteur : partir des puces du CV maître, des preuves et des réalisations du parcours, les reformuler pour ce poste ; aucune formule générique qui pourrait figurer dans n'importe quel CV.
 - Chaque ligne doit pouvoir être défendue en entretien, exemple à l'appui ; ce qui ne le peut pas disparaît.
 - Pour les logiciels de tri : compétences listées explicitement, mots-clés de l'annonce placés dans la puce qui les prouve, pas seulement empilés.
@@ -72,14 +90,14 @@ HARVARD = """Règles du guide de CV de Harvard, à appliquer à chaque puce et c
 
 Format du CV.md (le Word et le PDF en dépendent ; ne rien y changer) :
 # <Prénom Nom>
-## <titre exact de l'annonce, sans mention de genre comme (m/f/d) ou (h/f)>
+## <titre exact de l'annonce, sans mention de genre comme (m/f/d) ou (h/f), accordé selon la règle d'accord s'il y en a une>
 <adresse> | <téléphone> | <e-mail> | <site> | <LinkedIn>
 ## <Profil>
-<deux ou trois lignes>
+<deux ou trois lignes, les termes clés pour ce poste en **gras**>
 ## <Expérience>
 ### <intitulé du poste>
 **<employeur>** | <lieu> | MM.AAAA – MM.AAAA
-- <puce>
+- <puce, ses termes clés pour l'annonce en **gras**>
 (un poste ancien sans puces garde ses deux lignes ### et **employeur**)
 ## <Compétences>
 - **<bloc> :** <terme>, <terme>, <terme>
@@ -89,13 +107,13 @@ Format du CV.md (le Word et le PDF en dépendent ; ne rien y changer) :
 - <nom> | <organisme> | MM.AAAA
 ## <Langues>
 - <langue> : <niveau>
-Intitulés de sections dans la langue de l'annonce ; le gras seulement sur l'employeur et le nom des blocs de compétences ; le séparateur est toujours « | »."""
+Intitulés de sections dans la langue de l'annonce ; le gras seulement sur l'employeur, le nom des blocs de compétences et les termes clés de l'annonce dans le profil et les puces d'expérience (jamais dans l'en-tête, les intitulés, la liste des compétences, la formation, les certifications ni les langues) ; le séparateur est toujours « | »."""
 
 HARVARD_LETTRE = """Règles des guides de Harvard pour la lettre : adressée à une personne nommée si l'annonce en donne une ; adaptée à cette organisation, avec ce que l'annonce et les données disent d'elle ; concise et factuelle, sans langue ampoulée ; chaque compétence avancée est appuyée par un exemple précis et exact du parcours ou des preuves, relié à une exigence de l'annonce ; « je » sans excès. Avant de répondre, relis-la comme le recruteur : montre-t-elle ce que la personne apporte à l'entreprise ? Est-ce sa voix ? Se lit-elle d'une traite à voix haute ? Corrige ce qui manque."""
 
 PIECES = {
     "analyse": """Écris Analyse.md. Commence exactement par « ## Angle proposé » (%(angles)s, et pourquoi en trois phrases). Puis : « ## Exigences » (explicites, implicites, signaux culturels), « ## Correspondance » (chaque exigence majeure → preuve P-xx, élément E-n du parcours ou poste), « ## Écarts assumés » (et comment la lettre les traite), « ## Mots-clés de l'annonce » (15 à 25 termes, dans la langue de l'annonce, marqués présent / à aligner / écart), « ## Questions en attente » (hypothèses prises faute d'information ; vide si aucune). Tu peux citer P-xx et E-n ici : c'est une note de travail.""",
-    "cv": """Écris CV.md, le CV adapté. Première ligne : « # %(nom)s », deuxième : « ## <titre exact de l'annonce> ». Puis les sections usuelles dans la langue de l'annonce, dans cet ordre : profil, expérience, compétences, formation, certifications, langues ; une seule colonne, dates au format MM.AAAA. Puces choisies et réordonnées depuis le CV maître (ou les réalisations de la base Parcours) pour l'angle retenu ; mots-clés de l'annonce repris seulement s'ils sont vrais. Aucune référence P-xx ni E-n, aucun lien, aucun tiret cadratin. Le CV tient sur %(pages_cv)s pages A4 au plus, soit %(mots_cv)s mots environ : les postes anciens ou éloignés de l'annonce gardent leur ligne d'en-tête et perdent leurs puces, les compétences sont resserrées sur l'annonce. Section formation : %(formations)s
+    "cv": """Écris CV.md, le CV adapté. Première ligne : « # %(nom)s », deuxième : « ## <titre exact de l'annonce, accordé selon la règle d'accord s'il y en a une> ». Puis les sections usuelles dans la langue de l'annonce, dans cet ordre : profil, expérience, compétences, formation, certifications, langues ; une seule colonne, dates au format MM.AAAA. Puces choisies et réordonnées depuis le CV maître (ou les réalisations de la base Parcours) pour l'angle retenu ; mots-clés de l'annonce repris seulement s'ils sont vrais. Aucune référence P-xx ni E-n, aucun lien, aucun tiret cadratin. Le CV tient sur %(pages_cv)s pages A4 au plus, soit %(mots_cv)s mots environ : les postes anciens ou éloignés de l'annonce gardent leur ligne d'en-tête et perdent leurs puces, les compétences sont resserrées sur l'annonce. Section formation : %(formations)s
 Section certifications : %(certifications)s
 Section langues : %(langues)s
 
@@ -112,8 +130,11 @@ def _valeurs():
     p = profil.charger()
     angles = profil.lire(p, "evaluation.angles") or []
     diff = profil.lire(p, "dossier.differenciateur")
+    accord = profil.accord(p)
     return {
         "nom": profil.nom_complet(), "prenom": profil.prenom(),
+        "accord": ACCORDS[accord] % {"prenom": profil.prenom()} if accord in ACCORDS else "",
+        "accord_titre": ", accordé selon la règle d'accord ci-dessous" if accord in ACCORDS else "",
         "ville": profil.identite().get("ville") or "Localité",
         "angles": "un des %s angles" % profil.nombre_fr(len(angles)) if angles else "un des angles de la méthode",
         "differenciateur": "différenciateur " + diff if diff else "différenciateur",
@@ -180,6 +201,11 @@ def nombre_pages(pdf):
 
 def consigne():
     return CONSIGNE % _valeurs()
+
+
+def regles_absolues():
+    """Les règles absolues du dossier, sans la consigne de réponse en Markdown (une retouche répond en JSON)."""
+    return REGLES % _valeurs()
 
 
 def pieces_a_ecrire():
@@ -292,6 +318,22 @@ def _donnees(f, ev, pieces):
     return "\n\n".join(blocs)
 
 
+class DossierOccupe(evaluation.EvaluationImpossible):
+    """Un autre processus (un passage, un autre tableau de bord) prépare déjà ce dossier."""
+
+
+@contextmanager
+def _en_production(emp):
+    """Tenu pendant toute la préparation d'un dossier, dans le processus qui la fait : le système le
+    libère si ce processus meurt (application quittée). Rend faux s'il est tenu ailleurs."""
+    with hote.verrou(DATA / "verrous" / ("dossier-%s.lock" % emp)) as pris:
+        yield pris
+
+
+def en_production_ailleurs(emp):
+    return hote.tenu(DATA / "verrous" / ("dossier-%s.lock" % emp))
+
+
 def demarrer(reg, emp):
     """Marque le dossier « en cours ». Lève EvaluationImpossible s'il ne peut pas se faire."""
     _schema(reg)
@@ -310,11 +352,42 @@ def demarrer(reg, emp):
     return f, dossier
 
 
-def produire(reg, emp, c=None):
-    """Produit le dossier complet. Renvoie l'état final ('pret' ou 'a_revoir')."""
+def produire(reg, emp, c=None, reprise=False):
+    """Produit le dossier complet. Renvoie l'état final ('pret' ou 'a_revoir').
+    `reprise` : les pièces déjà écrites par la préparation interrompue sont gardées, la suite repart de là."""
+    with _en_production(emp) as pris:
+        if not pris:
+            raise DossierOccupe("ce dossier est déjà en préparation")
+        return _produire(reg, emp, c, _deja_ecrites(reg, emp) if reprise else {})
+
+
+def _deja_ecrites(reg, emp):
+    """Les pièces qu'une préparation interrompue avait déjà écrites, dans l'ordre (chacune s'appuie sur
+    les précédentes) : celles du dossier modifiées depuis son début, jusqu'à la première qui manque."""
+    _schema(reg)
+    r = reg.cx.execute("SELECT debut, chemin FROM dossiers WHERE empreinte=? AND etat='en_cours'", (emp,)).fetchone()
+    if not r or not r["debut"] or not r["chemin"]:
+        return {}
+    try:
+        debut = dt.datetime.fromisoformat(r["debut"]).timestamp()
+    except ValueError:
+        return {}
+    pieces = {}
+    for piece, fichier in FICHIERS:
+        chemin = Path(r["chemin"]) / fichier
+        texte = chemin.read_text(encoding="utf-8").strip() if chemin.is_file() and chemin.stat().st_mtime >= debut else ""
+        if not texte:
+            break
+        pieces[piece] = chemin.read_text(encoding="utf-8")
+    return pieces
+
+
+def _produire(reg, emp, c, deja):
     f, dossier = demarrer(reg, emp)
     if adresses.renseigner(reg, emp):           # pour la preuve Job-Room (NPA / Lieu obligatoires)
         f = reg.get(emp)
+    if deja:
+        reg.noter(emp, "dossier repris après l'arrêt de l'application · %d pièce(s) déjà écrite(s)" % len(deja))
     reg.commit()                                # aucune écriture ouverte pendant les appels au moteur
     try:
         c = c or moteur.ouvrir()
@@ -322,10 +395,16 @@ def produire(reg, emp, c=None):
         ev = evaluation.lire(reg, emp)
         (dossier / "Annonce.md").write_text("# %s — %s\n\n%s\n\n%s\n" % (
             f["entreprise"], f["titre"], f.get("url") or "", f.get("texte") or ""), encoding="utf-8")
+        from . import retouches
+        prefs = {p: retouches.bloc_preferences(reg, p) for p in retouches.PIECES}      # ce que les retouches ont appris
+        reg.commit()
         pieces = {}
         for piece, fichier in FICHIERS:
+            if piece in deja:
+                pieces[piece] = deja[piece]
+                continue
             _etape(reg, emp, piece)
-            pieces[piece] = _appel(c, fixe, pieces_a_ecrire()[piece], _donnees(f, ev, pieces))
+            pieces[piece] = _appel(c, fixe, pieces_a_ecrire()[piece], _avec(_donnees(f, ev, pieces), prefs.get(piece)))
             if piece == "envoi":
                 pieces[piece] = completer_envoi(pieces[piece], f)
             (dossier / fichier).write_text(pieces[piece], encoding="utf-8")
@@ -358,7 +437,12 @@ RACCOURCIR = """Le CV ci-dessous, rendu en Word puis en PDF A4, fait %(pages)s p
 Réponds uniquement par le nouveau CV.md complet."""
 
 
-def _raccourcir(c, f, cv, pages, fixe, tour, par_page=None):
+def _avec(donnees, preferences):
+    """Les données d'une demande, suivies des préférences apprises de la pièce s'il y en a."""
+    return donnees + "\n\n" + preferences if preferences else donnees
+
+
+def _raccourcir(c, f, cv, pages, fixe, tour, par_page=None, preferences=""):
     """Une demande de raccourci. Les lignes des pages en trop, si elles se lisent, donnent la coupe :
     une ligne qui déborde se règle en supprimant des lignes entières, pas en raccourcissant des
     phrases (constat JTI, 27.10 : deux raccourcis de mots, la ligne débordait toujours)."""
@@ -376,7 +460,7 @@ def _raccourcir(c, f, cv, pages, fixe, tour, par_page=None):
         texte = ""
     cible = mots - max(coupe, 40)
     return _appel(c, fixe, RACCOURCIR % dict(_valeurs(), pages=pages, mots=mots, cible=cible, debord=texte),
-                  _donnees(f, None, {"cv_actuel": cv}))
+                  _avec(_donnees(f, None, {"cv_actuel": cv}), preferences))
 
 
 def _finaliser(reg, f, dossier, pieces, fixe, c=None):
@@ -400,13 +484,15 @@ def _finaliser(reg, f, dossier, pieces, fixe, c=None):
         tour += 1
         (dossier / ("CV.%d-pages.md" % pages)).write_text(pieces["cv"], encoding="utf-8")   # version trop longue gardée
         avant = pages
-        pieces["cv"] = _raccourcir(c, f, pieces["cv"], pages, fixe, tour, lignes_par_page(pdf))
+        from . import retouches
+        pieces["cv"] = _raccourcir(c, f, pieces["cv"], pages, fixe, tour, lignes_par_page(pdf),
+                                   retouches.bloc_preferences(reg, "cv"))
         (dossier / "CV.md").write_text(pieces["cv"], encoding="utf-8")
         pdf = rendre("cv")
         pages = nombre_pages(pdf)
         reg.noter(emp, "CV raccourci · %s → %s pages" % (avant, pages or "?"))
         reg.commit()        # sinon la base reste verrouillée pendant le raccourci suivant (un autre dossier échouait)
-    couverture = mesurer(dossier, f.get("entreprise"))
+    couverture = mesurer(dossier, f.get("entreprise"), f.get("lieu"))
     certifications = "\n".join((profil.lire(profil.charger(), "dossier.formations") or [])
                                + (profil.lire(profil.charger(), "dossier.certifications") or [])
                                + (profil.lire(profil.charger(), "dossier.langues") or []))
@@ -432,6 +518,13 @@ Réponds uniquement par le nouveau CV.md complet."""
 def reviser_cv(reg, emp, termes, precision="", c=None):
     """Intègre au CV les mots-clés cochés, puis remesure et rend à nouveau.
     L'ancienne version est gardée (CV.avant-AAAAMMJJ-HHMM.md)."""
+    with _en_production(emp) as pris:
+        if not pris:
+            raise DossierOccupe("ce dossier est déjà en préparation")
+        return _reviser_cv(reg, emp, termes, precision, c)
+
+
+def _reviser_cv(reg, emp, termes, precision, c):
     _schema(reg)
     f, d = reg.get(emp), etat(reg, emp)
     if not f or not d:
@@ -441,12 +534,15 @@ def reviser_cv(reg, emp, termes, precision="", c=None):
         raise evaluation.EvaluationImpossible("aucun mot-clé choisi")
     dossier = Path(d["chemin"])
     cv = (dossier / "CV.md").read_text(encoding="utf-8")
-    reg.cx.execute("UPDATE dossiers SET etat='en_cours', debut=?, erreur=NULL WHERE empreinte=?", (maintenant(), emp))
+    reg.cx.execute("UPDATE dossiers SET etat='en_cours', debut=?, erreur=NULL, etape=? WHERE empreinte=?",
+                   (maintenant(), ETAPE_REVISION, emp))
     reg.commit()
     try:
         c = c or moteur.ouvrir()
+        from . import retouches
         donnees = _donnees(f, None, {"cv_actuel": cv}) + "\n\n<termes_confirmes>\n%s\n</termes_confirmes>" % "\n".join(
             "- " + t for t in termes)
+        donnees = _avec(donnees, retouches.bloc_preferences(reg, "cv"))
         if precision.strip():
             donnees += "\n\n<precision>\n%s\n</precision>" % precision.strip()
         nouveau = _appel(c, contexte_fixe(), REVISION % _valeurs(), donnees)
@@ -485,7 +581,7 @@ def mettre_a_date(reg, emp):
     from .apercu import en_pdf
     from .lettre import date_cible, dater_markdown
     f, d = reg.get(emp), etat(reg, emp)
-    if not f or not d or d["etat"] == "en_cours":
+    if not f or not d or d["etat"] in ("en_cours", "importe"):    # un dossier repris reste tel qu'il est venu
         return None
     dossier = Path(d["chemin"])
     md = dossier / "Lettre.md"
@@ -569,6 +665,9 @@ def produire_en_tache(emp, reg=None):
         reg = Registre()
         try:
             fin = produire(reg, emp)
+        except DossierOccupe:            # l'autre préparation préviendra à sa fin
+            reg.fermer()
+            return
         except Exception:
             fin = "echec"                # l'échec est noté dans la table dossiers et le journal
         try:
@@ -578,17 +677,80 @@ def produire_en_tache(emp, reg=None):
     threading.Thread(target=tache, name="dossier-%s" % emp[:8], daemon=True).start()
 
 
+def _attendre_moteur(attente_s=None, pause_s=None):
+    """À la réouverture, la machine virtuelle démarre encore : on attend que l'IA réponde, sans laisser le
+    dossier passer « interrompu ». Lève la dernière erreur si elle ne répond pas à temps."""
+    fin = time.monotonic() + (REPRISE_ATTENTE_MIN * 60 if attente_s is None else attente_s)
+    while True:
+        try:
+            return moteur.ouvrir()
+        except moteur.MoteurImpossible:
+            if time.monotonic() >= fin:
+                raise
+            time.sleep(REPRISE_PAUSE_S if pause_s is None else pause_s)
+
+
+def _reprendre_un(emp, deja, attente_s=None, pause_s=None):
+    reg = Registre()
+    fin = None
+    try:
+        with _en_production(emp) as pris:
+            if not pris:
+                return None              # un passage le prépare : il le finira
+            d = etat(reg, emp) or {}
+            revision = d.get("etape") == ETAPE_REVISION
+            try:
+                c = _attendre_moteur(attente_s, pause_s)
+                if revision:             # les mots-clés demandés sont perdus : le CV tel qu'il est, rendu et contrôlé
+                    reg.noter(emp, "révision du CV interrompue par l'arrêt de l'application · dossier refini")
+                    fin = finir(reg, emp, c)
+                else:
+                    fin = _produire(reg, emp, c, deja)
+            except Exception as e:
+                fin = "echec"
+                if (etat(reg, emp) or {}).get("etat") in ("en_cours", "interrompu"):    # moteur jamais venu
+                    reg.cx.rollback()
+                    reg.cx.execute("UPDATE dossiers SET etat=?, fin=?, erreur=? WHERE empreinte=?",
+                                   ("a_revoir" if revision else "echec", maintenant(),
+                                    "reprise impossible : %s" % str(e)[:400], emp))
+                    reg.noter(emp, "reprise du dossier impossible · %s" % str(e)[:200])
+                    reg.commit()
+        prevenir(reg, emp, " · repris" if fin != "echec" else "", fin=fin)
+        return fin
+    finally:
+        reg.fermer()
+
+
+def reprendre(reg, attente_s=None, pause_s=None):
+    """Au démarrage du tableau de bord : chaque dossier resté « en cours » (l'application a été quittée
+    pendant sa préparation) reprend là où il s'était arrêté, sauf si un autre processus le prépare.
+    Rend les empreintes relancées."""
+    _schema(reg)
+    emps = [r[0] for r in reg.cx.execute("SELECT empreinte FROM dossiers WHERE etat='en_cours' ORDER BY debut")
+            if not en_production_ailleurs(r[0])]
+    deja = {emp: _deja_ecrites(reg, emp) for emp in emps}      # avant que `debut` ne change
+    for emp in emps:
+        reg.cx.execute("UPDATE dossiers SET debut=?, etape=CASE WHEN etape=? THEN etape ELSE ? END WHERE empreinte=?",
+                       (maintenant(), ETAPE_REVISION, "reprise · en attente de l'IA", emp))
+    reg.commit()
+    for emp in emps:
+        threading.Thread(target=_reprendre_un, args=(emp, deja[emp], attente_s, pause_s),
+                         name="dossier-%s" % emp[:8], daemon=True).start()
+    return emps
+
+
 # --- Mesure, contrôle, rendu ----------------------------------------------------------
 
 
-def mesurer(dossier, entreprise=""):
+def mesurer(dossier, entreprise="", lieu=""):
     """Couverture des mots-clés (mesure de l'application, `ats.py`). Le détail
     (présents, absents, format) est gardé dans motscles.json pour la page du dossier."""
     from .motscles import analyser
     cv, annonce = dossier / "CV.md", dossier / "Annonce.md"
     if not cv.exists() or not annonce.exists():
         return None
-    r = analyser(cv.read_text(encoding="utf-8"), annonce.read_text(encoding="utf-8"), entreprise)
+    r = analyser(cv.read_text(encoding="utf-8"), annonce.read_text(encoding="utf-8"), entreprise,
+                 lieu=lieu)
     if r is None:
         return None
     (dossier / "motscles.json").write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -626,6 +788,30 @@ def _titre_comparable(t):
     return re.sub(r"\s+", " ", _GENRE.sub(" ", evaluation_plier(t))).strip().lower()
 
 
+# Formes inclusives d'un intitulé : « Chef·fe », « Leiter/in », « Leiter:in », « Berater*in », « directeur(trice) ».
+_INCLUSIF = re.compile(r"(?<=\w)\s*(?:[·•.:*_/]-?|\(|/-)(?:e|fe|ne|le|se|euse|rice|trice|ere|iere|in|innen)\)?(?=[\s,;)]|$)")
+
+
+def _forme_commune(mot):
+    """Un mot d'intitulé ramené à ce que ses formes masculine et féminine partagent."""
+    return mot.replace("frau", "mann")          # Kauffrau / Kaufmann
+
+
+def _meme_titre(a, b):
+    """Vrai si deux intitulés ne diffèrent que par l'accord en genre : « Cheffe de projet » et « Chef de projet
+    (h/f) », « Projektleiterin » et « Projektleiter/in (m/w/d) », « Directrice » et « Directeur·rice »."""
+    a, b = (_INCLUSIF.sub("", _titre_comparable(x)).split() for x in (a, b))
+    if len(a) != len(b) or not a:
+        return False
+    for x, y in zip(map(_forme_commune, a), map(_forme_commune, b)):
+        if x == y:
+            continue
+        commun = len(next((x[:i] for i in range(min(len(x), len(y)), 0, -1) if x[:i] == y[:i]), ""))
+        if commun < max(4, min(len(x), len(y)) - 3):
+            return False
+    return True
+
+
 def controler(f, dossier, pieces, couverture, fixe, pages=None):
     cv, lettre_complete = pieces["cv"], pieces["lettre"]
     lettre = lettre_complete.split("\n---", 1)[-1]
@@ -638,7 +824,7 @@ def controler(f, dossier, pieces, couverture, fixe, pages=None):
     noms = [p.name for p in dossier.glob("*.docx")]
     ajouter("CQ-03 noms de fichiers conformes, sans « ATS »", noms and not any("ATS" in n for n in noms), ", ".join(noms))
     titre_cv = next((l[3:].strip() for l in cv.splitlines() if l.startswith("## ")), "")
-    ajouter("CQ-04 titre du CV = titre de l'annonce", _titre_comparable(titre_cv) == _titre_comparable(f["titre"]), titre_cv)
+    ajouter("CQ-04 titre du CV = titre de l'annonce", _meme_titre(titre_cv, f["titre"]), titre_cv)
     l_annonce, l_lettre, l_cv = f.get("langue"), langue(lettre), langue(cv)
     ajouter("CQ-05 lettre et CV dans la langue de l'annonce",
             not l_annonce or (l_lettre in (None, l_annonce) and l_cv in (None, l_annonce)),
@@ -718,6 +904,34 @@ def _photo(p, fichier, centre):
 REPLIS_STYLES = {"Title": ("Heading 1",), "Heading 2": ("Heading 1",), "Compact": ("Body Text",)}
 
 
+# Le gras d'un CV montre les termes de l'annonce (consigne HARVARD) ; au-delà, il ne montre plus rien.
+GRAS_PAR_PUCE, GRAS_PROFIL, MOTS_PAR_GRAS = 2, 3, 6
+_GRAS = re.compile(r"\*\*(.+?)\*\*")
+_ETIQUETTE = re.compile(r"^(\s*[-*] )(\*\*[^*\n]+?\s*:\s*\*\*|\*\*[^*\n]+?\*\*\s*:)")
+
+
+def doser_gras(ligne):
+    """Une ligne de CV.md dont le gras reste lisible : le nom d'un bloc de compétences (« - **Outils :** ») et
+    l'employeur (« **Employeur** | lieu | dates ») restent ; ailleurs, au plus deux passages par puce et trois
+    par ligne de profil, de six mots au plus. Le gras en trop redevient du texte, sans perdre un mot."""
+    if ligne.lstrip().startswith("#") or " | " in ligne:
+        return ligne
+    puce = re.match(r"^\s*[-*] ", ligne)
+    etiquette = _ETIQUETTE.match(ligne) if puce else None
+    debut = etiquette.group(0) if etiquette else ""
+    reste = ligne[len(debut):].replace("****", "")    # un gras vide
+    if reste.count("**") % 2:                        # un « ** » orphelin mettrait la fin de la ligne en gras
+        return debut + reste.replace("**", "")
+    plafond, gardes = GRAS_PAR_PUCE if puce else GRAS_PROFIL, [0]
+
+    def garder(m):
+        if gardes[0] < plafond and len(m.group(1).split()) <= MOTS_PAR_GRAS and m.group(1).strip():
+            gardes[0] += 1
+            return m.group(0)
+        return m.group(1)
+    return debut + _GRAS.sub(garder, reste)
+
+
 def rendre_docx(markdown, cible, piece, modele=None, photo=None):
     """Word à partir du modèle (styles conservés, contenu remplacé). Pour un CV, `photo` est le fichier de la
     photo à mettre en tête ; None : celle du profil, si la personne en veut une ; False : aucune."""
@@ -756,6 +970,8 @@ def rendre_docx(markdown, cible, piece, modele=None, photo=None):
         l = ligne.rstrip()
         if not l.strip():
             continue
+        if piece == "cv":
+            l = doser_gras(l)
         poste = False
         if l.startswith("# "):
             p = doc.add_paragraph(style=style("Title"))
@@ -814,13 +1030,14 @@ def libelle(d):
         return "Dossier en préparation · %s · depuis %s" % (d.get("etape") or "démarrage", (d.get("debut") or "")[11:16])
     return {"pret": "Dossier prêt", "a_revoir": "Dossier à revoir avant envoi",
             "echec": "Dossier en échec : %s" % (d.get("erreur") or "")[:120],
-            "interrompu": "Dossier interrompu (tâche arrêtée) : à refaire"}.get(d["etat"], d["etat"])
+            "interrompu": "Dossier interrompu (tâche arrêtée) : à refaire",
+            "importe": "Dossier repris de l'ancienne recherche"}.get(d["etat"], d["etat"])
 
 
 def a_produire(reg):
     """Retenues sans dossier en cours ni fait : rattrapage au passage du matin."""
     _schema(reg)
     faits = {r["empreinte"] for r in reg.cx.execute("SELECT empreinte, etat, debut FROM dossiers "
-                                                    "WHERE etat IN ('en_cours','pret','a_revoir')")
+                                                    "WHERE etat IN ('en_cours','pret','a_revoir','importe')")
              if not _interrompu(dict(r))}
     return [f for f in reg.liste(["retenue"]) if f["empreinte"] not in faits and not f.get("cv_genere")]

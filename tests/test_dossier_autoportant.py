@@ -112,6 +112,77 @@ def test_mesure_integree_francais_allemand_anglais():
     assert not any(t.split()[0] in ats.VIDES for t in trouves | {t for t, _ in absents})
 
 
+ANNONCE_BRUITEE = """# Canton Exemple — Chef·fe de projet / Transformation numérique
+
+https://www.exemple.ch/offre/1
+
+## Description de l'emploi ##
+
+L-Unité Pilotage et Méthodes (UPM) de la Direction Générale de l'Exemple (DGEX) recherche son·sa \
+**Chef·fe de projet / Transformation numérique&nbsp;**afin de compléter son équipe.
+
+## Responsabilités ##
+
+ *  Conduire les projets de transformation numérique et la mise en œuvre des processus métier&nbsp;;
+ *  Modéliser les processus métier, en veillant à leur cohérence&nbsp;;
+ *  Coordonner la transformation numérique du système d-information.
+
+Pour de plus amples informations, veuillez consulter le cahier des charges ou contacter Camille Exemplaire, \
+Responsable de l-Unité Pilotage et Méthodes, par courriel à camille.exemplaire@exemple.ch .
+
+## Qualifications ##
+
+ *  Expérience professionnelle de 5 ans en gestion de projet, titre jugé équivalent&nbsp;;
+ *  Maîtrise de la modélisation des processus métier et de Jira ou outil équivalent.
+
+Les entretiens de recrutement se dérouleront dès mi-janvier 2027.
+
+## QUI SOMMES-NOUS? ##
+
+La Direction générale de l-Exemple (DGEX) œuvre pour la vie sociale. Nos 300 collaborateurs et \
+collaboratrices travaillent au quotidien. Vie professionnelle et vie privée, éthique professionnelle.
+
+## Pourquoi nous rejoindre? ##
+
+Équilibre entre vie professionnelle et vie privée, diversité, avantages.
+"""
+
+
+def test_mots_cles_precis_sur_une_annonce_bruitee():
+    from jobsearch.motscles import VERSION, analyser
+    r = analyser("Gestion de projet. Transformation numérique.", ANNONCE_BRUITEE, "Canton Exemple")
+    termes = {t for t, _ in r["presents"] + r["absents"]}
+    assert r["version"] == VERSION
+    assert {"transformation numerique", "processus metier", "gestion de projet"} <= termes
+    tout = " ".join(termes)
+    # Entités HTML, apostrophes en tirets, ligatures, noms de personnes, sigles et noms des services,
+    # présentation de l'employeur, mots vagues : rien de tout cela n'est un mot-clé.
+    for bruit in ("nbsp", "l-unite", "uvre", "camille", "exemplaire", "dgex", "upm", "direction generale",
+                  "unite pilotage", "vie", "equivalent", "professionnelle", "collaborateurs", "coherence",
+                  "consulter", "entretiens", "maitrise"):
+        assert bruit not in tout.split() and bruit not in termes, bruit
+    assert not any(t.startswith("direction") or "pilotage et methodes" in t for t in termes)
+
+
+def test_normaliser_et_passages_du_poste():
+    assert ats.normaliser("numérique&nbsp;; l-Unité qu-ils\\-les â--- œuvre") == "numérique ; l'Unité qu'ils-les   œuvre"
+    assert ats.mots("mise en œuvre a--- c++ c# ci/cd") == ["mise", "en", "oeuvre", "a", "c++", "c#", "ci/cd"]
+    texte = "**Your role:**\n" + "Python data engineering pipelines. " * 8 + "\n**We offer**\nGym, free lunch.\n"
+    utile = ats.passages_du_poste(texte)
+    assert "Python" in utile and "lunch" not in utile
+    assert ats.passages_du_poste("Contact : jo@x.ch") == "Contact : jo@x.ch"   # trop court : l'annonce entière
+    assert ats.personnes("Questions : Mme Jeanne Dupont ou paul-henri.martin@x.ch") >= {"jeanne", "dupont",
+                                                                                       "paul", "henri", "martin"}
+    assert ats.organismes("Office fédéral de la statistique (OFS) et Jira (JIRA)") == (
+        {"ofs"}, {"office federal de la statistique"})
+    assert ats.organismes("") == (set(), set())
+
+
+def test_formes_d_un_meme_terme_regroupees():
+    presents, absents = ats.couverture("", "client, client ; clients. conduite de projets ; conduite des projets", 30)
+    assert dict(absents) == {"client": 3, "conduite de projets": 2}
+
+
 def test_format_du_cv_mesure():
     alertes = ats.format_cv(CV)
     assert not any("Product Manager" in a or "Profil" in a for a in alertes)    # titre du poste : pas une section

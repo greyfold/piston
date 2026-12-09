@@ -356,6 +356,7 @@
     saisie.setAttribute("aria-expanded", "false"); saisie.setAttribute("aria-label", select.getAttribute("aria-label") || "");
     saisie.value = libelleChoisi(select);
     panneau.setAttribute("role", "listbox"); panneau.hidden = true;
+    if (select.required) { saisie.required = true; select.required = false; }   // un champ caché ne peut pas recevoir l'alerte
     select.parentNode.insertBefore(boite, select);
     boite.appendChild(saisie); boite.appendChild(panneau); boite.appendChild(select);
     select.hidden = true;
@@ -379,23 +380,36 @@
     item.scrollIntoView({block: "nearest"});
   }
 
-  // Ouvre le panneau sur les options qui contiennent le filtre, celles qui commencent par lui d'abord.
+  // Ouvre le panneau sur les options qui contiennent tous les mots du filtre, celles qui commencent par lui
+  // d'abord ; les groupes du <select> (optgroup) gardent leur ordre et leur titre.
   function ouvrirListe(boite, filtre) {
     var saisie = boite.querySelector("input"), panneau = boite.querySelector("ul"), select = boite.querySelector("select");
-    var prises = prisesAilleurs(boite), cle = plier(filtre || ""), debut = [], suite = [];
+    var prises = prisesAilleurs(boite), cle = plier(filtre || "").trim(), mots = cle.split(/\s+/).filter(Boolean);
+    var groupes = [], parGroupe = new Map(), n = 0;
     Array.prototype.forEach.call(select.options, function (o) {
       if (!o.value || prises[plier(o.value)]) return;
-      var position = plier(o.textContent).indexOf(cle);
-      if (position === 0) debut.push(o); else if (position > 0) suite.push(o);
+      var texte = plier(o.textContent);
+      if (!mots.every(function (m) { return texte.indexOf(m) >= 0; })) return;
+      var g = o.parentNode.tagName === "OPTGROUP" ? o.parentNode : null;
+      if (!parGroupe.has(g)) { parGroupe.set(g, {g: g, debut: [], suite: []}); groupes.push(parGroupe.get(g)); }
+      parGroupe.get(g)[texte.indexOf(cle) === 0 ? "debut" : "suite"].push(o);
     });
     panneau.id = "liste-recherche-" + (++numeroListe);          // une ligne ajoutée est une copie : identifiant refait
     panneau.textContent = "";
-    debut.concat(suite).forEach(function (o, i) {
-      var item = el("li");
-      item.id = panneau.id + "-" + i; item.textContent = o.textContent;
-      item.setAttribute("role", "option"); item.setAttribute("data-valeur", o.value);
-      item.setAttribute("aria-selected", o.value === select.value ? "true" : "false");
-      panneau.appendChild(item);
+    groupes.forEach(function (x) {
+      if (x.g && x.g.label) {
+        var titre = el("li", "groupe");
+        titre.textContent = x.g.label; titre.setAttribute("role", "presentation");
+        panneau.appendChild(titre);
+      }
+      x.debut.concat(x.suite).forEach(function (o) {
+        var item = el("li");
+        item.id = panneau.id + "-" + (n++); item.textContent = o.textContent;
+        if (o.title) item.title = o.title;
+        item.setAttribute("role", "option"); item.setAttribute("data-valeur", o.value);
+        item.setAttribute("aria-selected", o.value === select.value ? "true" : "false");
+        panneau.appendChild(item);
+      });
     });
     if (!panneau.firstChild) {
       var vide = el("li", "vide");
@@ -538,6 +552,27 @@
     });
   })();
 
+  // Vue liste-détail : un clic sur une ligne recharge la page avec son détail ; la liste se rouvre à la même
+  // hauteur au lieu de remonter en haut (au-dessus de 960 px le volet défile seul, en dessous c'est la page). Une
+  // adresse à ancre (#relances, après « Relancé ») garde son ancre.
+  (function () {
+    var liste = document.querySelector(".volet-liste"), cle = "piston-liste:" + location.pathname, v = null;
+    if (!liste) return;
+    try { v = JSON.parse(sessionStorage.getItem(cle) || "null"); sessionStorage.removeItem(cle); } catch (e) {}
+    if (v && !location.hash && liste.offsetParent !== null) {
+      liste.scrollTop = v.liste || 0;
+      window.scrollTo(0, v.page || 0);
+    }
+    liste.addEventListener("click", function (e) {
+      var lien = e.target.closest(".ligne-liste > a");
+      if (!lien || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      try {
+        sessionStorage.setItem("piston-liste:" + new URL(lien.href).pathname,
+                               JSON.stringify({liste: liste.scrollTop, page: window.scrollY}));
+      } catch (err) { /* stockage refusé : la liste repart du haut */ }
+    });
+  })();
+
   /* ----------------------------------------------- Message après une action */
 
   // FlashMessage : un succès se referme seul après quelques secondes (pas tant qu'on le survole ou qu'il a le
@@ -652,7 +687,8 @@
   // PDF : une page à la fois ; « Page précédente / suivante » (et les flèches du clavier sur les boutons) changent la
   // page montrée, puis ramènent le haut de l'aperçu à l'écran.
   function apercuPages(apercu) {
-    var pages = apercu.querySelectorAll("img");
+    var pages = apercu.querySelectorAll(".page-apercu");
+    pages.forEach(calqueTexte);
     var barre = apercu.nextElementSibling;
     if (!barre || !barre.hasAttribute("data-pagination-apercu")) return;
     var boutons = barre.querySelectorAll("[data-page]");
@@ -662,6 +698,7 @@
       if (n < 0 || n >= pages.length || n === courante) return;
       pages[courante].hidden = true;
       pages[n].hidden = false;
+      if (pages[n].placer) pages[n].placer();
       courante = n;
       numero.textContent = "Page " + (n + 1) + " sur " + pages.length;
       boutons[0].disabled = n === 0;
@@ -675,6 +712,163 @@
       if (ev.key === "ArrowLeft") montrer(courante - 1);
       else if (ev.key === "ArrowRight") montrer(courante + 1);
     });
+  }
+
+  // Calque de texte d'une page PDF (contexte_dossier, apercu.texte_pdf) : chaque ligne, invisible, est posée sur
+  // l'image à sa place (fractions de la page) et étirée à sa largeur, pour que la sélection suive le texte vu.
+  function calqueTexte(page) {
+    var calque = page.querySelector("[data-calque-texte]");
+    if (!calque) return;
+    var lignes = Array.prototype.map.call(calque.children, function (s) {
+      var b = s.dataset.boite.split(" ").map(Number);
+      s.style.left = (b[0] * 100) + "%";
+      s.style.top = (b[1] * 100) + "%";
+      return {s: s, l: b[2], h: b[3]};
+    });
+    var largeurVue = 0;
+    function placer() {
+      var largeur = page.clientWidth, hauteur = page.clientHeight;
+      if (!largeur || largeur === largeurVue) return;
+      largeurVue = largeur;
+      lignes.forEach(function (x) { x.s.style.fontSize = (x.h * hauteur) + "px"; x.s.style.transform = ""; });
+      lignes.forEach(function (x) {
+        // Largeur du texte sans l'espace finale (elle sépare les lignes quand on copie).
+        var t = x.s.firstChild, r = document.createRange();
+        if (!t) return;
+        r.setStart(t, 0);
+        r.setEnd(t, Math.max(t.length - 1, 1));
+        var naturelle = r.getBoundingClientRect().width;
+        if (naturelle) x.s.style.transform = "scaleX(" + (x.l * largeur / naturelle) + ")";
+      });
+    }
+    page.placer = placer;
+    var image = page.querySelector("img");
+    if (image && !image.complete) image.addEventListener("load", placer);
+    if (window.ResizeObserver) new ResizeObserver(placer).observe(page);
+    placer();
+  }
+
+  // Commenter en sélectionnant (onglet Dossier) : une sélection dans une zone [data-commenter] (calque du PDF,
+  // Word converti, texte des pièces) fait paraître « Commenter » sous elle ; il ouvre la modale du commentaire
+  // avec le passage cité et la pièce visée. Défiler, cliquer ailleurs ou Échap le cache.
+  function commenterSelection() {
+    var bouton = document.querySelector("[data-bouton-commenter]");
+    var modale = document.getElementById("modale-commentaire");
+    if (!bouton || !modale) return;
+    var choix = null;
+    function cacher() { bouton.hidden = true; choix = null; }
+    function zone(noeud) {
+      var el = noeud && (noeud.nodeType === 1 ? noeud : noeud.parentElement);
+      return el ? el.closest("[data-commenter]") : null;
+    }
+    // `cadre` : l'iframe du Word, dont la sélection se mesure dans sa propre page.
+    function lire(sel, cadre) {
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return cacher();
+      var r = sel.getRangeAt(0);
+      var piece = cadre ? cadre.dataset.commenter : (zone(r.startContainer) === zone(r.endContainer) &&
+                                                     zone(r.startContainer) || {dataset: {}}).dataset.commenter;
+      var texte = sel.toString().replace(/\s+/g, " ").trim().slice(0, 2000);
+      if (!piece || texte.length < 2) return cacher();
+      var rects = r.getClientRects();
+      var fin = rects.length ? rects[rects.length - 1] : r.getBoundingClientRect();
+      var decalage = cadre ? cadre.getBoundingClientRect() : {left: 0, top: 0};
+      choix = {piece: piece, texte: texte};
+      bouton.hidden = false;
+      var x = Math.min(decalage.left + fin.right - bouton.offsetWidth, window.innerWidth - bouton.offsetWidth - 8);
+      var y = decalage.top + fin.bottom + 8;
+      if (y + bouton.offsetHeight > window.innerHeight - 8) y = decalage.top + fin.top - bouton.offsetHeight - 8;
+      bouton.style.left = Math.max(8, x) + "px";
+      bouton.style.top = Math.max(8, y) + "px";
+    }
+    function suivre(doc, cadre) {
+      doc.addEventListener("mouseup", function (ev) {
+        if (bouton.contains(ev.target)) return;
+        setTimeout(function () { lire(doc.getSelection(), cadre); });
+      });
+      doc.addEventListener("keyup", function (ev) {
+        if (ev.key === "Escape") return cacher();
+        if (ev.shiftKey) lire(doc.getSelection(), cadre);
+      });
+      doc.addEventListener("mousedown", function (ev) { if (!bouton.contains(ev.target)) cacher(); });
+    }
+    suivre(document, null);
+    document.querySelectorAll("iframe[data-commenter]").forEach(function (cadre) {
+      function brancher() { if (cadre.contentDocument) suivre(cadre.contentDocument, cadre); }
+      cadre.addEventListener("load", brancher);
+      if (cadre.contentDocument && cadre.contentDocument.readyState === "complete") brancher();
+    });
+    window.addEventListener("scroll", cacher, true);
+    window.addEventListener("resize", cacher);
+    bouton.addEventListener("mousedown", function (ev) { ev.preventDefault(); });   // la sélection reste
+    bouton.addEventListener("click", function () {
+      if (!choix) return;
+      modale.querySelector("[data-commentaire-piece]").value = choix.piece;
+      modale.querySelector("[data-commentaire-passage]").value = choix.texte;
+      modale.querySelector("[data-commentaire-citation]").textContent = choix.texte;
+      bouton.hidden = true;
+      if (!modale.open) modale.showModal();
+      var champ = modale.querySelector("textarea");
+      if (champ) champ.focus();
+    });
+  }
+
+  // Résultat d'une retouche ouvert pour la première fois : il n'est plus « non lu » (sans recharger la page).
+  function lireRetouche(detail) {
+    detail.addEventListener("toggle", function () {
+      if (!detail.open || !detail.dataset.lireRetouche) return;
+      var adresse = detail.dataset.lireRetouche;
+      delete detail.dataset.lireRetouche;
+      fetch(adresse, {method: "POST", credentials: "same-origin"}).catch(function () {});
+      var carte = detail.closest(".carte-retouche");
+      if (carte) {
+        carte.classList.remove("non-lue");
+        var puce = carte.querySelector("[data-non-lu]");
+        if (puce) puce.remove();
+      }
+    });
+  }
+
+  // File des retouches qui travaille : toutes les 4 s, son état ; quand une retouche change d'état (une finit,
+  // la suivante démarre), la page se recharge à la même place, mais jamais pendant une saisie, une modale
+  // ouverte ou une sélection en train d'être commentée : elle attend qu'elles soient finies.
+  var CLE_DEFILEMENT = "piston-defilement:" + location.pathname + location.search;
+  function suivreRetouches(file) {
+    var change = false;
+    function tranquille() {
+      var actif = document.activeElement;
+      var commenter = document.querySelector("[data-bouton-commenter]");
+      return !document.querySelector("dialog[open]") && !(commenter && !commenter.hidden) &&
+        !(actif && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName) && actif.value);
+    }
+    function recharger() {
+      var volet = document.querySelector(".volet-detail");
+      try {
+        sessionStorage.setItem(CLE_DEFILEMENT, JSON.stringify({page: window.scrollY, volet: volet ? volet.scrollTop : 0}));
+      } catch (e) { /* stockage refusé : la page repart du haut */ }
+      var q = new URLSearchParams(location.search);
+      q.delete("msg"); q.delete("ok");
+      location.replace(location.pathname + (q.toString() ? "?" + q : ""));
+    }
+    setInterval(function () {
+      if (change) { if (tranquille()) recharger(); return; }
+      fetch("/dossier/" + file.dataset.suiviRetouches + "/retouches/suivi", {credentials: "same-origin"})
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d || d.cle === file.dataset.cle) return;
+          change = true;
+          if (tranquille()) recharger();
+        })
+        .catch(function () {});
+    }, 4000);
+  }
+  function reprendreDefilement() {
+    var v;
+    try { v = JSON.parse(sessionStorage.getItem(CLE_DEFILEMENT) || "null"); sessionStorage.removeItem(CLE_DEFILEMENT); }
+    catch (e) { v = null; }
+    if (!v) return;
+    var volet = document.querySelector(".volet-detail");
+    if (volet) volet.scrollTop = v.volet;
+    window.scrollTo(0, v.page);
   }
 
   // Word converti en page HTML : le cadre prend la hauteur de son contenu, il ne défile pas lui-même.
@@ -696,4 +890,8 @@
   document.querySelectorAll("[data-champ-lignes]").forEach(lignes);
   document.querySelectorAll("[data-apercu-pages]").forEach(apercuPages);
   document.querySelectorAll("iframe[data-hauteur-contenu]").forEach(hauteurContenu);
+  commenterSelection();
+  document.querySelectorAll("details[data-lire-retouche]").forEach(lireRetouche);
+  document.querySelectorAll("[data-suivi-retouches]").forEach(suivreRetouches);
+  reprendreDefilement();
 })();

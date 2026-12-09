@@ -91,15 +91,20 @@ def niveau_langue(v):
     return v
 
 
+# Civilités proposées ; elles disent aussi comment accorder les intitulés de poste et la lettre (`accord`).
+CIVILITES = ("Madame", "Monsieur", "Mx")
+
 ETAPES = [
     {"id": "identite", "titre": "Identité",
      "resume": "Nom, adresse, téléphone, e-mail et liens.",
      "intro": "Ce qui figure en tête du CV et des lettres, et sert à pré-remplir les formulaires des employeurs. "
               "L'IA ne le voit jamais : elle écrit avec des balises, remplacées %s." % hote.libelle("sur"),
      "champs": [
-         champ("identite.civilite", "Civilité", type="choix", choix=["Madame", "Monsieur", "Mx"],
+         champ("identite.civilite", "Civilité", type="choix", choix=list(CIVILITES),
                vide="Ne pas préciser",
-               aide="Mx : forme neutre. Reprise dans les listes « Civilité » des formulaires qui la proposent."),
+               aide="Accorde les intitulés de poste de tes CV et tes lettres (« Cheffe de projet », « Chef de "
+                    "projet » ; Mx : forme neutre) : l'IA ne reçoit que la forme à employer. Reprise aussi dans les "
+                    "listes « Civilité » des formulaires qui la proposent."),
          champ("identite.prenom", "Prénom", requis=True),
          champ("identite.nom", "Nom", requis=True),
          champ("identite.adresse", "Rue et numéro"),
@@ -307,19 +312,25 @@ def objectif(p=None):
     return next((o["valeur"] for o in OBJECTIFS if set(o["desactive"]) == off), "fixe")
 
 
-def enregistrer_recherche(valeur_objectif, poste, cantons, rythme=None):
+def enregistrer_recherche(valeur_objectif, poste, cantons, rythme=None, civilite=None):
     """L'écran « Ta recherche » de l'accueil : un intitulé, des cantons, un objectif. `rythme` : la
     réponse à « As-tu un nombre de postulations à atteindre ? », (semaine, mois) si oui, ("", "") si
-    non, None si la question n'a pas été posée (les objectifs restent tels quels)."""
+    non, None si la question n'a pas été posée (les objectifs restent tels quels). `civilite` : la réponse à
+    « Tes intitulés de poste, au féminin ou au masculin ? » (CIVILITES, "" pour ne pas préciser), None si
+    la question n'a pas été posée."""
     o = next((x for x in OBJECTIFS if x["valeur"] == valeur_objectif), None)
     poste = re.sub(r"\s+", " ", str(poste or "")).strip()
     cantons = [c for c in dict.fromkeys(str(x).upper() for x in cantons or []) if c in pays.CANTONS]
-    erreurs = [m for m, ok in (("l'objectif", o), ("le poste recherché", poste), ("au moins un canton", cantons)) if not ok]
+    erreurs = [m for m, ok in (("l'objectif", o), ("le poste recherché", poste), ("au moins un canton", cantons),
+                                ("une forme d'intitulé proposée", civilite is None or civilite in CIVILITES + ("",)))
+               if not ok]
     if erreurs:
         raise ProfilInvalide("à choisir : " + ", ".join(erreurs))
     nombres = _valeurs_objectifs(*rythme) if rythme is not None else {}    # lève ProfilInvalide sans rien écrire
     p = copy.deepcopy(charger())
     _poser_objectifs(p, nombres)
+    if civilite is not None:
+        _poser_civilite(p, civilite)
     if not existe():
         p[ACCUEIL] = "en_cours"
     # Le poste passe en tête des postes recherchés ; ses mots deviennent ceux du pré-tri (postes()).
@@ -998,6 +1009,25 @@ def appliquer(defauts, fichier, p=None):
     if fichier == "criteres":
         _exclusions(out, p)
     return out
+
+
+# La civilité du profil (CIVILITES, plus haut) dit aussi comment accorder les intitulés de poste et la lettre.
+ACCORDS_CIVILITE = {"Madame": "feminin", "Monsieur": "masculin", "Mx": "neutre"}
+
+
+def accord(p=None):
+    """L'accord des intitulés de poste et de la lettre : feminin, masculin, neutre ; "" sans civilité."""
+    return ACCORDS_CIVILITE.get(identite(p).get("civilite") or "", "")
+
+
+def _poser_civilite(p, civilite):
+    """Pose la civilité dans `p` sans perdre l'identité lue ailleurs (ancien coordonnees.yaml, dernier CV)."""
+    if not civilite:
+        _retirer(p, "identite.civilite")
+        return
+    if not lire(p, "identite"):
+        _poser(p, "identite", dict(identite(p)))
+    _poser(p, "identite.civilite", civilite)
 
 
 def identite(p=None):

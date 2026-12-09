@@ -10,9 +10,8 @@
     {% set probables = (c.classement | selectattr(0, '>', 0) | list)[:4] %}
     {% set deja = probables | map(attribute=1) | map(attribute='empreinte') | list %}
     <div class="choix-candidature">
-      <input type="search" class="filtre" data-filtre="cand-{{ c.id }}" placeholder="Chercher une candidature…" aria-label="Chercher une candidature" autocomplete="off">
-      <select id="cand-{{ c.id }}" name="empreinte" aria-label="Candidature" required>
-        <option value="">— choisir la candidature —</option>
+      <select id="cand-{{ c.id }}" name="empreinte" aria-label="Candidature" required data-liste-recherche>
+        <option value="">Chercher une candidature…</option>
         {% if probables %}<optgroup label="Les plus probables">
           {% for s, o, raisons in probables %}<option value="{{ o.empreinte }}" {{ 'selected' if o.empreinte == c.proposee }} title="{{ raisons | join(', ') }}">{{ o.entreprise }} — {{ o.titre[:45] }}</option>{% endfor %}
         </optgroup>{% endif %}
