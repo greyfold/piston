@@ -6,11 +6,13 @@ from . import hote
 from .config import reglages
 
 
-def alerte_action(titre, texte, bouton="Ouvrir l'application"):
-    """Une alerte dont le bouton ouvre l'application (le tableau de bord, et « Navigateur » pour le
-    Chrome de la VM) : une notification simple ne fait rien d'utile quand on clique dessus sur Mac.
-    L'ordinateur ne lance jamais Chrome. Lancée à part : la commande qui l'appelle ne l'attend pas."""
-    return hote.alerte_action(titre, texte, bouton)
+def lien_local(lien):
+    """Un chemin du tableau de bord (« /dossier/x#retouches »), jamais une adresse : ce qui n'en est
+    pas un devient l'accueil. Le clic sur une notification ne mène que dans l'application."""
+    lien = str(lien or "/").strip()
+    if not lien.startswith("/") or lien.startswith("//") or "\\" in lien or any(ord(c) < 32 for c in lien):
+        return "/"
+    return lien[:500]
 
 
 def _adresse(lien, nom="localhost"):
@@ -23,14 +25,19 @@ def _hote_telephone():
     return hote.nom_reseau()
 
 
-def notifier(titre, texte, urgent=False, lien="/", telephone=True):
+def notifier(titre, texte, urgent=False, lien="/", telephone=True, bouton=None):
     """Notification sur l'ordinateur, par ce que le système fournit (`hote.notifier`) et, si un sujet
-    ntfy est réglé et `telephone`, sur le téléphone (un clic ouvre `lien` du tableau de bord, sur le
-    Wi-Fi de la maison). Ce qui demande une action passe aussi par `alerte_action`, dont le bouton
-    ouvre l'application. Le réglage `notifications.macos` vaut pour tout système (son nom est resté)."""
+    ntfy est réglé et `telephone`, sur le téléphone. Un clic ouvre `lien` du tableau de bord : dans
+    l'application sur l'ordinateur, sur le Wi-Fi de la maison depuis le téléphone.
+
+    `bouton` : ce qui demande une action (se connecter dans « Navigateur », relire un formulaire) porte un
+    bouton qui ouvre l'application à `lien`, et passe même si les notifications sont coupées dans les
+    réglages. L'ordinateur ne lance jamais Chrome. Le réglage `notifications.macos` vaut pour tout
+    système (son nom est resté)."""
     r = reglages().get("notifications") or {}
+    lien = lien_local(lien)
     envoyes = []
-    if r.get("macos", True) and hote.notifier(titre, texte, urgent):
+    if (r.get("macos", True) or bouton) and hote.notifier(titre, texte, urgent, lien=lien, bouton=bouton):
         envoyes.append(hote.SYSTEME)
     sujet = (r.get("ntfy_sujet") or "").strip()
     if sujet and telephone:

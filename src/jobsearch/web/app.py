@@ -26,7 +26,7 @@ import jobsearch
 
 from .. import moteur as moteur_mod
 from .. import actions, adequation, ajout, ce_qui_compte, cles, courrier, dossier, doublons, entretiens, evaluation, followups, parcours, retouches
-from .. import hote, postes_proposes
+from .. import hote, postes_proposes, signalement
 from .. import profil as profil_mod
 from .. import repertoire as repertoire_mod
 from ..formatage import annonce_html, nettoyer
@@ -168,7 +168,7 @@ tpl.env.globals.update(TYPES=actions.TYPES, STATUTS=STATUTS, libelle_dossier=dos
                        categories_adequation=adequation.lire, libelles_categories=adequation.LIBELLES)
 # La feuille de style porte sa date dans son adresse : un navigateur (ou la vue web de
 # l'application Mac) ne garde jamais une ancienne version en cache.
-tpl.env.globals["version_css"] = lambda: int(max((ICI / "static" / f).stat().st_mtime for f in ("style.css", "champs.js", "compositeur.js", "entretien.js", "tri.js")))
+tpl.env.globals["version_css"] = lambda: int(max((ICI / "static" / f).stat().st_mtime for f in ("style.css", "champs.js", "compositeur.js", "entretien.js", "tri.js", "signalement.js")))
 
 
 def _decomposer_tel(numero, defaut):
@@ -190,6 +190,7 @@ tpl.env.globals["decomposer_tel"] = _decomposer_tel
 tpl.env.globals["dans_fenetre_mac"] = lambda request: "RechercheEmploi" in request.headers.get("user-agent", "")
 # Les mots qui nomment l'ordinateur où tourne l'application (« ton Mac », « ton PC »…) : hote.LIBELLES.
 tpl.env.globals["ordi"] = hote.LIBELLES
+tpl.env.globals["hote_signalements"] = signalement.hote_relais       # conditions, point 7
 # Le moteur d'IA choisi (Claude, Codex, Antigravity, Grok) : les textes des pages le nomment.
 tpl.env.globals["ia_active"] = lambda: moteur_mod.fournisseur().vue
 tpl.env.globals["noms_ia"] = lambda: {f["id"]: f["nom"] for f in moteur_mod.FOURNISSEURS}
@@ -227,7 +228,24 @@ async def garde(request: Request, call_next):
         return RedirectResponse("/connexion", status_code=303)
     if request.method == "POST" and not meme_origine(request):
         return HTMLResponse("Origine refusée.", status_code=403)
-    return await call_next(request)
+    try:
+        return await call_next(request)
+    except Exception as e:                  # gardée pour un signalement (en mémoire, anonymisée au départ)
+        signalement.noter_erreur(request.method, route_de(request.url.path), e)
+        raise
+
+
+def route_de(chemin):
+    """La route d'une adresse du tableau de bord (« /annonce/{emp} ») : un signalement nomme la page sans
+    l'identifiant de l'annonce ni ce qui suit « ? »."""
+    if not isinstance(chemin, str) or not chemin.startswith("/"):
+        return "?"
+    chemin = chemin.split("#", 1)[0].split("?", 1)[0]
+    for r in app.routes:
+        rx = getattr(r, "path_regex", None)
+        if rx is not None and rx.match(chemin):
+            return r.path
+    return "(adresse inconnue)"
 
 
 def page(request, nom, **ctx):
@@ -251,6 +269,8 @@ def page(request, nom, **ctx):
     ctx["premiers_pas_affiches"] = p.get(profil_mod.PREMIERS_PAS) == "affichee"
     ctx["apparence"] = profil_mod.apparence(p)
     ctx["fonctions"] = profil_mod.fonctions(p, ia_connectee() if profil_mod.progressif(p) else True)
+    # Le volet « Signaler » (base.html) : seulement si un dépôt est configuré ; l'accord, demandé une fois.
+    ctx["signalement"] = {"relais": signalement.relais(), "accord": bool(signalement.accord(p))}
     if "a_configurer" not in ctx:            # le bandeau ne paraît que sur ces pages (base.html)
         ctx["a_configurer"] = _a_configurer() if ctx["nav"] in ("/", "/sante") else []
     return tpl.TemplateResponse(request, nom, ctx)
@@ -315,6 +335,17 @@ def moment_fr(v):
 
 
 tpl.env.filters["moment_fr"] = moment_fr
+
+
+def jetons_fr(n):
+    """« 950 », « 45 300 », « 1,2 M » : un nombre de jetons lisible d'un coup d'œil."""
+    n = int(n or 0)
+    if n >= 1_000_000:
+        return ("%.1f M" % (n / 1_000_000)).replace(".", ",").replace(",0 M", " M").replace(" M", "\u202fM")
+    return "{:,}".format(n).replace(",", "\u202f")
+
+
+tpl.env.filters["jetons"] = jetons_fr
 
 
 def notifications(reg, vu=None):
@@ -492,9 +523,10 @@ def trier(request: Request):
         reg.fermer()
 
 
-# Les onglets d'une annonce, dans l'ordre ; « dossier » et « entretien » seulement s'ils existent. Le dossier,
-# quand il y en a un, vient en premier et s'ouvre par défaut : c'est ce qu'il reste à faire de l'annonce.
-ONGLETS_ANNONCE = ("dossier", "adequation", "sources", "journal", "entretien")
+# Les onglets d'une annonce, dans l'ordre ; « dossier », « analyse » et « entretien » seulement s'ils existent. Le
+# dossier, quand il y en a un, vient en premier et s'ouvre par défaut : c'est ce qu'il reste à faire de l'annonce.
+# L'analyse montre ce que la préparation du dossier a vérifié et écrit : contrôles, Analyse.md, CV, lettre, envoi.
+ONGLETS_ANNONCE = ("dossier", "adequation", "analyse", "sources", "journal", "entretien")
 
 
 def contexte_annonce(reg, emp, onglet="", doc="", base=None):
@@ -511,9 +543,11 @@ def contexte_annonce(reg, emp, onglet="", doc="", base=None):
     ent = entretiens.lire(plein)
     dos = infos_dossier(reg, f)
     defaut = "dossier" if dos else "adequation"
-    if onglet not in ONGLETS_ANNONCE or (onglet == "dossier" and not dos) or (onglet == "entretien" and not ent):
+    if onglet not in ONGLETS_ANNONCE or (onglet in ("dossier", "analyse") and not dos) \
+            or (onglet == "entretien" and not ent):
         onglet = defaut
-    contexte = contexte_dossier(reg, f, dos, doc) if onglet == "dossier" else {}
+    contexte = contexte_dossier(reg, f, dos, doc) if onglet == "dossier" \
+        else {"pieces": pieces_dossier(reg, f, dos)} if onglet == "analyse" else {}
     base = base or "/annonce/%s" % plein
     sep = "&" if "?" in base else "?"
     return dict(f=f, journal=reg.journal(plein), historique=hist,
@@ -569,14 +603,22 @@ def fichiers_dossier(d):
     return sorted(p.name for p in chemin.iterdir() if p.suffix in (".docx", ".pdf") and not p.name.startswith(("~", ".")))
 
 
+def pieces_dossier(reg, f, d):
+    """Les pièces écrites du dossier, (nom, texte), dans l'ordre de l'onglet Analyse ; la lettre à la date du jour."""
+    chemin = Path(d["chemin"])
+    dossier.mettre_a_date(reg, f["empreinte"])
+    return [(nom, (chemin / nom).read_text(encoding="utf-8"))
+            for nom in ("Analyse.md", "CV.md", "Lettre.md", "Envoi.md") if (chemin / nom).exists()]
+
+
 def contexte_dossier(reg, f, d, choix=""):
-    """Ce que l'onglet Dossier montre : documents (et celui en aperçu), mots-clés, contrôles, pièces."""
+    """Ce que l'onglet Dossier montre : documents (et celui en aperçu), retouches, mots-clés. `pieces` dit
+    quelles pièces écrites existent (les retouches portent sur le CV et la lettre) ; elles se lisent dans l'onglet
+    Analyse, avec les contrôles."""
     from ..lettre import date_cible
     emp = f["empreinte"]
     chemin = Path(d["chemin"])
-    dossier.mettre_a_date(reg, emp)
-    pieces = [(nom, (chemin / nom).read_text(encoding="utf-8"))
-              for nom in ("Analyse.md", "CV.md", "Lettre.md", "Envoi.md") if (chemin / nom).exists()]
+    pieces = pieces_dossier(reg, f, d)
     fichiers = fichiers_dossier(d)
     # Document affiché : celui demandé, sinon le CV (PDF de préférence, plus fidèle).
     if choix not in fichiers:
@@ -1544,7 +1586,7 @@ def confidentialite_page(request: Request):
                 extrait=[l for l in masque.splitlines() if confidentialite.BALISE.search(l)][:16],
                 balises=[(b, confidentialite.LIBELLES[b], m.valeurs[b]) for b in confidentialite.ORDRE if b in m.valeurs],
                 tiers=sum(1 for b in vu.valeurs if "_" in b and b.rsplit("_", 1)[-1].isdigit()),
-                profil_present=bool(texte))
+                profil_present=bool(texte), accord_signalements=signalement.accord())
 
 
 # Pages de réglage : listées par la page Réglages, hors du menu latéral (elles gardent leur adresse) ;
@@ -1561,6 +1603,7 @@ GROUPES_REGLAGES = (
     ("Services connectés", (
         ("/sources", "Sources", "globe", "Les sites et pages carrière interrogés à chaque passage."),
         ("/ia", "Fournisseur d'IA", "ia", "L'IA qui note les annonces et écrit tes dossiers."),
+        ("/reglages/consommation", "Consommation de l'IA", "consommation", "Les jetons que l'IA a utilisés pour toi, par tâche et par modèle."),
         ("/connecteurs", "Connecteurs", "prise", "Ce que l'application peut lire pour toi : courrier et navigateur."),
     )),
     ("Application", (
@@ -1591,6 +1634,149 @@ def conditions(request: Request, langue: str = "fr"):
 def conditions_accepter():
     profil_mod.accepter_conditions()
     return RedirectResponse("/", status_code=303)
+
+
+# --- Signalements : une erreur, une idée ou une question, publiée en issue GitHub par le relais du projet ----
+
+
+@app.post("/signalement/accord")
+def signalement_accord():
+    """L'accord du volet « Signaler », donné une fois pour tous les signalements suivants."""
+    if not signalement.relais():
+        return JSONResponse({"erreur": "Les signalements ne sont pas ouverts dans cette installation."}, status_code=404)
+    signalement.consentir()
+    return JSONResponse({"accord": True})
+
+
+@app.post("/signalement/accord/retirer")
+def signalement_retirer():
+    signalement.retirer_accord()
+    msg = "Accord retiré : l'application te le redemandera avant ton prochain signalement."
+    return RedirectResponse("/confidentialite?msg=%s&ok=1#signalements" % quote(msg), status_code=303)
+
+
+def _refus_signalement():
+    """Le refus d'une demande du volet « Signaler » (pas de relais configuré, pas d'accord), ou None."""
+    if not signalement.relais():
+        return JSONResponse({"erreur": "Les signalements ne sont pas ouverts dans cette installation."}, status_code=404)
+    if not signalement.accord():
+        return JSONResponse({"erreur": "Accepte d'abord la transmission d'informations anonymisées."}, status_code=403)
+    return None
+
+
+async def _json_signalement(request, maximum):
+    """Le corps JSON (un objet) d'une demande du volet, ou la réponse qui la refuse."""
+    corps = await request.body()
+    if len(corps) > maximum:
+        return JSONResponse({"erreur": "Signalement trop long."}, status_code=413)
+    try:
+        donnees = json.loads(corps or b"null")
+    except ValueError:
+        donnees = None
+    if not isinstance(donnees, dict):
+        return JSONResponse({"erreur": "Demande illisible."}, status_code=400)
+    return donnees
+
+
+def _preparer_signalement(donnees, ia):
+    """Le signalement anonymisé ({"titre", "corps", "etiquette"}) : à lancer hors de la boucle (base, profil)."""
+    reg = _reg()
+    try:
+        anonymiser = signalement.Anonymiseur(registre=reg)
+        contexte = signalement.contexte_application(reg, ia=ia)
+    finally:
+        reg.fermer()
+    return signalement.preparer(donnees, route_de(donnees.get("chemin")), route_de, anonymiser, contexte,
+                                signalement.erreurs_serveur())
+
+
+def _ia_active():
+    try:
+        return moteur_mod.fournisseur().nom
+    except Exception:
+        return ""
+
+
+@app.post("/signalement/preparer")
+async def signalement_preparer(request: Request):
+    """Ce qui partira, déjà anonymisé (titre et texte de l'issue) : l'aperçu « Voir ce qui part » du volet.
+    Rien ne part d'ici."""
+    refus = _refus_signalement()
+    if refus:
+        return refus
+    donnees = await _json_signalement(request, 64 * 1024)
+    if isinstance(donnees, JSONResponse):
+        return donnees
+    ia = _ia_active()
+    try:
+        return JSONResponse(await run_in_threadpool(_preparer_signalement, donnees, ia))
+    except signalement.SignalementRefuse as e:
+        return JSONResponse({"erreur": "Impossible : %s." % e}, status_code=400)
+
+
+@app.post("/signalement/envoyer")
+async def signalement_envoyer(request: Request):
+    """Envoie le signalement anonymisé, et la capture gardée si elle est jointe ({"capture": identifiant}), au
+    relais du projet, qui le publie en issue sur GitHub : {"numero", "url"}."""
+    refus = _refus_signalement()
+    if refus:
+        return refus
+    donnees = await _json_signalement(request, 64 * 1024)
+    if isinstance(donnees, JSONResponse):
+        return donnees
+    png = signalement.capture(donnees.get("capture")) if donnees.get("capture") else None
+    if donnees.get("capture") and png is None:
+        return JSONResponse({"erreur": "Capture introuvable : refais le signalement depuis la page."}, status_code=400)
+    donnees["capture"] = png is not None
+    ia = _ia_active()
+
+    def envoyer():
+        return signalement.envoyer(_preparer_signalement(donnees, ia), png)
+    try:
+        publie = await run_in_threadpool(envoyer)
+    except signalement.RelaisIndisponible as e:
+        return JSONResponse({"erreur": "Pas envoyé : %s." % e}, status_code=502)
+    except signalement.SignalementRefuse as e:
+        return JSONResponse({"erreur": "Impossible : %s." % e}, status_code=400)
+    signalement.oublier_capture()
+    return JSONResponse(publie)
+
+
+@app.post("/signalement/anonymiser")
+async def signalement_anonymiser(request: Request):
+    """Les libellés lisibles d'une capture ({"textes": […]}), anonymisés dans le même ordre. Le navigateur ne
+    dessine que ce qu'il reçoit d'ici ; le reste de la page devient des barres."""
+    refus = _refus_signalement()
+    if refus:
+        return refus
+    donnees = await _json_signalement(request, 256 * 1024)
+    if isinstance(donnees, JSONResponse):
+        return donnees
+
+    def anonymiser():
+        reg = _reg()
+        try:
+            return signalement.anonymiser_textes(donnees.get("textes"), signalement.Anonymiseur(registre=reg))
+        finally:
+            reg.fermer()
+    try:
+        return JSONResponse({"textes": await run_in_threadpool(anonymiser)})
+    except signalement.SignalementRefuse as e:
+        return JSONResponse({"erreur": "Impossible : %s." % e}, status_code=400)
+
+
+@app.post("/signalement/capture")
+async def signalement_capture(request: Request):
+    """Garde la capture anonymisée (image PNG) jusqu'à l'envoi du signalement : {"capture": identifiant}."""
+    refus = _refus_signalement()
+    if refus:
+        return refus
+    corps = await request.body()
+    try:
+        ident = signalement.garder_capture(corps)
+    except signalement.SignalementRefuse as e:
+        return JSONResponse({"erreur": "Impossible : %s." % e}, status_code=413 if len(corps) > signalement.MAX_CAPTURE else 400)
+    return JSONResponse({"capture": ident})
 
 
 @app.get("/reglages", response_class=HTMLResponse)
@@ -1641,6 +1827,18 @@ def reglages_preferences(request: Request):
                          for cle in retouches.PIECES])
 
 
+@app.get("/reglages/consommation", response_class=HTMLResponse)
+def reglages_consommation(request: Request):
+    """Les jetons de chaque appel à l'IA : aujourd'hui, sur 7 et 30 jours, par tâche et par modèle."""
+    from .. import consommation
+    reg = _reg()
+    try:
+        conso = consommation.resume(reg)
+    finally:
+        reg.fermer()
+    return page(request, "reglages_consommation.html", conso=conso)
+
+
 @app.post("/reglages/preferences/{ident}")
 def reglages_preferences_activer(ident: int, actif: str = Form("")):
     reg = _reg()
@@ -1657,16 +1855,35 @@ def reglages_preferences_activer(ident: int, actif: str = Form("")):
 
 @app.post("/reglages/cv")
 def reglages_cv_post(modele: str = Form("")):
+    avant = profil_mod.modele_cv()
     try:
         profil_mod.poser_modele_cv(modele)
     except profil_mod.ProfilInvalide:
         return RedirectResponse("/reglages/cv?msg=%s&ok=0" % quote("Modèle de CV inconnu."), status_code=303)
-    return RedirectResponse("/reglages/cv?msg=%s&ok=1" % quote("Modèle enregistré : il s'applique aux prochains CV."),
-                            status_code=303)
+    if profil_mod.modele_cv() == avant:
+        return _retour_cv("Modèle enregistré.")
+    return _retour_cv("Modèle enregistré : il s'applique aux prochains CV" + _remise_en_page() + ".")
 
 
 def _retour_cv(msg, ok=True):
     return RedirectResponse("/reglages/cv?msg=%s&ok=%d" % (quote(msg), 1 if ok else 0), status_code=303)
+
+
+def _remise_en_page():
+    """Le modèle de CV a changé : les dossiers pas encore envoyés sont remis en page en arrière-plan, sans IA.
+    Rend la suite du message qui le dit (vide s'il n'y en a aucun)."""
+    reg = _reg()
+    try:
+        n = dossier.remettre_en_page_en_tache(reg)
+    except Exception:
+        n = 0
+    finally:
+        reg.fermer()
+    if not n:
+        return ""
+    return (" et à ton dossier pas encore envoyé, remis en page sans toucher au texte" if n == 1 else
+            " et à tes %d dossiers pas encore envoyés, remis en page sans toucher au texte (une notification "
+            "dit quand c'est fait)" % n)
 
 
 @app.post("/reglages/cv/photo")
@@ -1755,10 +1972,12 @@ async def reglages_cv_importer(request: Request):
     except modeles.ModeleInvalide as e:
         return _retour_cv("Modèle non importé : %s." % e, False)
     profil_mod.poser_modele_cv(modeles.PERSONNEL)
+    suite = _remise_en_page()
     if absents:
-        return _retour_cv("Modèle importé et mis en service. Il lui manque %s : un style voisin %s." % (
+        return _retour_cv("Modèle importé et mis en service%s. Il lui manque %s : un style voisin %s." % (
+            ": il s'applique aux prochains CV" + suite if suite else "",
             ", ".join("« %s »" % st for st in absents), "les remplace" if len(absents) > 1 else "le remplace"))
-    return _retour_cv("Modèle importé et mis en service : il s'applique aux prochains CV.")
+    return _retour_cv("Modèle importé et mis en service : il s'applique aux prochains CV%s." % suite)
 
 
 @app.post("/reglages/cv/supprimer-modele")
@@ -1769,8 +1988,8 @@ def reglages_cv_supprimer_modele():
     modeles.supprimer_personnel()
     if en_service:
         profil_mod.poser_modele_cv(modeles.DEFAUT_CV)
-        return _retour_cv("Ton modèle est supprimé : tes prochains CV prennent le modèle %s."
-                          % modeles.MODELES_CV[modeles.DEFAUT_CV]["nom"])
+        return _retour_cv("Ton modèle est supprimé : tes prochains CV prennent le modèle %s%s."
+                          % (modeles.MODELES_CV[modeles.DEFAUT_CV]["nom"], _remise_en_page()))
     return _retour_cv("Ton modèle est supprimé.")
 
 
@@ -2414,21 +2633,24 @@ async def parcours_ajouter(request: Request):
 
 
 def _parcours_ajouter(request, f):
-    """L'ajout fait dans la salle (/parcours/ajout). Un poste ou un engagement enchaîne sur son entretien ; le
-    reste revient à la base, sur l'élément ajouté. Un refus ramène à la question, avec le genre choisi."""
+    """L'ajout fait dans la salle (/parcours/ajout). Un poste ou un engagement enchaîne sur son entretien, sauf
+    si la case « Ajouter sans entretien » est cochée ; le reste revient à la base, sur l'élément ajouté. Un refus
+    ramène à la question, avec le genre choisi."""
     genre = f.get("genre", "")
+    entretien = not f.get("sans_entretien")
     parent = int(f["parent"]) if (f.get("parent") or "").isdigit() else None
     champs = {k: f.get(k, "") for k in parcours.CHAMPS if k != "titre"}
     reg = parcours.ouvrir()
     try:
-        ident = parcours.ajouter_en_entretien(reg, genre, f.get("titre", ""), parent=parent, **champs)
+        ident = parcours.ajouter_en_entretien(reg, genre, f.get("titre", ""), parent=parent, entretien=entretien,
+                                              **champs)
     except parcours.ParcoursInvalide as e:
         de = _venu_de(request)
         q = ["genre=" + quote(genre)] + (["de=" + de] if de else []) + ["msg=" + quote("À corriger : %s." % e)]
         return RedirectResponse("/parcours/ajout?" + "&".join(q) + "#entretien", status_code=303)
     finally:
         reg.cx.close()
-    if genre in parcours.CADRES:
+    if genre in parcours.CADRES and entretien:
         return RedirectResponse(_adresse_parcours(request) + "#entretien", status_code=303)
     return RedirectResponse(_adresse_parcours(request, msg="Ajouté à ta base.", ok=True) + "#element-%d" % ident,
                             status_code=303)
@@ -2705,6 +2927,32 @@ def _pretri_selon_criteres(avant):
 # --- Actions --------------------------------------------------------------------
 
 
+@app.post("/relances/reporter")
+async def relances_reporter(request: Request):
+    form = await request.form()
+    return await run_in_threadpool(_relances_reporter, form)
+
+
+def _relances_reporter(form):
+    """Toutes les relances dues reviennent plus tard d'un coup (une action « reporter » chacune, tracée),
+    pour repartir de zéro quand on ne sait plus où on en est."""
+    reg = _reg()
+    n, refus, au = 0, [], ""
+    try:
+        for f in followups.relances(reg)["dues"]:
+            try:
+                msg = actions.appliquer(reg, f["empreinte"], "reporter", {"jours": form.get("jours") or "7"})
+                n, au = n + 1, msg.rpartition(" au ")[2]
+            except actions.ActionRefusee as e:
+                refus.append("%s : %s" % (f.get("entreprise"), e))
+    finally:
+        reg.fermer()
+    fait = ("1 relance reportée" if n == 1 else "%d relances reportées" % n) + (" au %s" % au if n else "")
+    if refus:
+        return _vers("/?ensuite=1", "/", "%s ; refusées : %s" % (fait, "; ".join(refus)), False, "relances")
+    return _vers("/?ensuite=1", "/", fait if n else "Aucune relance due", True, "relances")
+
+
 @app.post("/action")
 async def action(request: Request):
     form = await request.form()
@@ -2714,7 +2962,7 @@ async def action(request: Request):
 def _action(request, form):
     emp, type_ = form.get("empreinte", ""), form.get("type", "")
     retour = retour_sur(form.get("retour"))
-    donnees = {k: form.get(k) for k in ("note", "date", "canal", "motif", "prochaine") if form.get(k)}
+    donnees = {k: form.get(k) for k in ("note", "date", "canal", "motif", "prochaine", "jours") if form.get(k)}
     donnees["raisons"] = form.getlist("raisons")
     en_json = "application/json" in request.headers.get("accept", "")
     p = profil_mod.charger()

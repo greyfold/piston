@@ -109,7 +109,7 @@ def test_page_et_enregistrement(base, monkeypatch):
     # Le volet : un champ par critère, des pilules pour les listes (décocher retire, « .ajout » ajoute).
     assert 'name="critere.trajet" value="45" checked' in page and 'name="critere.contrats" value="cdi" checked' in page
     assert 'name="exclusions.mots_titre" value="vente" checked' in page and 'name="exclusions.mots_titre.ajout"' in page
-    assert 'name="evaluation.criteres"' not in page and "<textarea" not in page.split('id="volet-proposition"')[1]
+    assert 'name="evaluation.criteres"' not in page and "<textarea" not in page.split('id="volet-proposition"')[1].split('<dialog class="volet droite signalement"')[0]
     form = {"entretien": "1", "pretri": "1", "objectifs": "1", "critere.trajet": "45", "critere.trajet_depuis": "Morges",
             "critere.contrats": ["cdi", "freelance"], "critere.taux_min": "80", "critere.autres.ajout": "pas de télémarketing",
             "evaluation.activites": ["piloter des projets"], "evaluation.activites.ajout": "former, animer",

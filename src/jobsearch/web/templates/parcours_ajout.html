@@ -1,10 +1,11 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icone %}
+{% from "_macros.html" import icone, bouton_signaler %}
 {% from "_questions_criteres.html" import reponse_question %}
 {% block titre %}Ajouter à ta base · Piston{% endblock %}
 {# Mode concentré, la même salle que l'entretien de « Ton parcours » : on ajoute un élément en répondant dans le
    fil. D'abord le genre, à cliquer ; puis ses champs. Un poste ou un engagement enchaîne ensuite sur son
-   entretien, dans la même salle, où cet ajout reste comme premier échange (parcours.ajouter_en_entretien). #}
+   entretien, dans la même salle, où cet ajout reste comme premier échange (parcours.ajouter_en_entretien) ;
+   la case « Ajouter sans entretien » l'enregistre tel quel et revient à la base. #}
 {% block barre %}{% endblock %}
 {% block classe_corps %}concentre entretien-fixe{% endblock %}
 {% block contenu %}
@@ -14,6 +15,7 @@
       {% if vide %}<a class="retour-salle" href="/parcours{{ suite }}">{{ icone("precedent") }}<span>Ton parcours</span></a>
       {% else %}<a class="retour-salle" href="/parcours{{ suite }}#base">{{ icone("precedent") }}<span>Ta base</span></a>{% endif %}
       <h1>Ton parcours</h1>
+      {{ bouton_signaler(signalement) }}
     </div>
     <div class="bande-entretien">
       <div class="dedans-salle">
@@ -31,7 +33,7 @@
       <ol class="fil" aria-label="Questions et réponses">
         <li class="message ia{% if not genre %} courante{% endif %}"><span class="badge-fixe">Question de départ</span>
           <p>{{ question }}</p>
-          {% if not genre %}<span class="aide-question">Un poste ou un engagement se poursuit en entretien avec l'IA, ici même.{% if vide %} Ensuite, tu ajoutes la suite depuis ta base.{% endif %}</span>{% endif %}</li>
+          {% if not genre %}<span class="aide-question">Un poste ou un engagement peut se poursuivre en entretien avec l'IA, ici même.{% if vide %} Ensuite, tu ajoutes la suite depuis ta base.{% endif %}</span>{% endif %}</li>
         {% if not genre %}
         <li class="message reponses-rapides">
           <form method="get" action="/parcours/ajout#entretien" class="reponse-guidee" data-auto>
@@ -59,6 +61,15 @@
                   <option value="{{ n.id }}">{{ "· " * (loop.depth - 1) }}{{ n.titre }}{% if n.organisation %} ({{ n.organisation }}){% endif %}</option>
                   {% if n.enfants %}{{ loop(n.enfants) }}{% endif %}{% endif %}{% endfor %}{% endfor %}
                 </select></div>
+            </div>
+            {% endif %}
+            {% if genre in cadres %}
+            <div class="champs-reponse">
+              <div class="champ large">
+                <fieldset class="cases"><legend class="cache">Entretien</legend>
+                  <label><input type="checkbox" name="sans_entretien" value="1">Ajouter sans entretien : je remplis tout moi-même</label>
+                </fieldset>
+              </div>
             </div>
             {% endif %}
             <div class="actions-reponse">

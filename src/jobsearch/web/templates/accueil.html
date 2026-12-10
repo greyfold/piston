@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icone, etat_vide, bouton_action, bouton_ajout, modale_annonce, claude, etat_tache, titre_liste, ligne_liste, repere_date, puce_statut %}
+{% from "_macros.html" import icone, etat_vide, bouton_action, bouton_ajout, modale_annonce, claude, etat_tache, titre_liste, ligne_liste, repere_date, puce_statut, menu_reporter %}
 {% block bandeaux %}{% if ia_deconnectee %}<div class="bandeau attention" id="ia-deconnectee"><span class="point"></span><span>Ton IA n'est plus connectée : sans elle, les annonces ne sont pas notées et aucun dossier n'est préparé. <a href="/ia" data-connexion-ia="{{ ia_active().id }}" data-nom="{{ ia_active().nom }}">Se connecter à {{ ia_active().nom }}</a>.</span><button type="button" class="fermer-flash" data-fermer-bandeau aria-label="Fermer">{{ icone("fermer") }}</button></div>{% endif %}{% endblock %}
 {% block contenu %}
 {# Par défaut, une section vide ne s'affiche pas. Le courrier des employeurs ne compte qu'une fois une candidature
@@ -7,8 +7,7 @@
 {% set courrier_utile = ouvertes and (courrier_a_trancher or courrier_recent) %}
 {% set jobroom_utile = fonctions.jobroom and (jobroom.a_saisir or jobroom.refus_a_reporter or jobroom.a_verifier
                                               or (tache_jobroom and tache_jobroom.active)) %}
-{% set rien = not (a_trancher or retenues or entretiens or courrier_utile or jobroom_utile or relances.dues
-                   or relances.a_classer) %}
+{% set rien = not (a_trancher or retenues or entretiens or courrier_utile or jobroom_utile or relances.dues) %}
 {# L'IA n'est plus connectée : un bandeau (Nexus Banner) qui ouvre la modale de connexion, jamais la checklist de retour. #}
 
 {% set bloc_premiers_pas %}{% if premiers_pas %}{% set faits = premiers_pas | selectattr(5) | list | length %}
@@ -147,20 +146,20 @@
   {% if jobroom.a_verifier %}<p class="petit muet pied-liste">{{ jobroom.a_verifier | length }} candidatures plus anciennes n'ont pas de preuve inscrite au registre : à vérifier dans Job-Room, voir <a href="/candidatures">Candidatures</a>.</p>{% endif %}
 {% endif %}
 
-{% if relances.dues or relances.a_classer %}
-  {{ titre_liste("relances", "Relances dues", relances.dues | length, "retard") }}
-  {% if relances.dues %}
+{% if relances.dues %}
+  {% set tout_reporter %}<form method="post" action="/relances/reporter">
+    <input type="hidden" name="jours" value="7"><button class="petit">Tout reporter d'une semaine</button></form>{% endset %}
+  {{ titre_liste("relances", "Relances dues", relances.dues | length, "retard", tout_reporter) }}
   <ul class="liste-volet">
   {% for f in relances.dues[:25] %}{% set r = f._echeance | repere_fr %}
     {{ ligne_liste(ici ~ f.empreinte ~ "&onglet=journal", f.entreprise,
          f.titre ~ (" · %d j de retard" % f._retard if f._retard > 0 else " · aujourd'hui"),
          actif=f.empreinte == choisie, repere=repere_date(r[0], r[1]), ton="retard",
-         action=bouton_action(f, "relance_faite", "Relancé", "/?ensuite=1#relances", "petit")) }}
+         action=bouton_action(f, "relance_faite", "Relancé", "/?ensuite=1#relances", "petit")
+                ~ menu_reporter(f, "/?ensuite=1#relances")) }}
   {% endfor %}
   </ul>
   {% if relances.dues | length > 25 %}<p class="petit muet pied-liste">… et {{ relances.dues | length - 25 }} autres dans <a href="/candidatures">Candidatures</a>.</p>{% endif %}
-  {% endif %}
-  {% if relances.a_classer %}<p class="petit muet pied-liste">{{ relances.a_classer | length }} candidatures ont eu leurs deux relances sans réponse : à classer (refus ou sans suite) depuis <a href="/candidatures#sans-suite">Candidatures</a>.</p>{% endif %}
 {% endif %}
 </section>
 {% set retour_volet_href = "/?ensuite=1#" ~ (retour_volet[0] if retour_volet is defined and retour_volet else "titre-liste") %}

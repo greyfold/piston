@@ -7,8 +7,14 @@ final class Delegue: NSObject, NSApplicationDelegate {
     /// L'état de l'application, unique : créé et démarré au lancement, même sans fenêtre
     /// (ouverture à la connexion) ; tableau de bord et échéances n'attendent pas la fenêtre.
     @MainActor static let etat = Etat()
+    /// Avant la fin du lancement : un clic sur une notification qui relance l'application arrive au délégué.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        Notifications.partage.installer()
+    }
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
+            Notifications.partage.ouvrir = { page in Delegue.etat.montrer(page: page) }
+            Notifications.partage.demarrer(dossier: Delegue.etat.dossierNotifications)
             Delegue.etat.demarrer()
             _ = MisesAJour.partage                  // Sparkle : vérification quotidienne (MisesAJour.swift)
         }
@@ -49,10 +55,21 @@ struct RechercheEmploiApp: App {
         MenuBarExtra {
             Menu_().environmentObject(etat)
         } label: {
-            Image(systemName: etat.niveau == "ok" ? "briefcase" : "briefcase.fill")
+            IconeBarre(etat: etat)
         }
     }
 
+}
+
+/// L'icône de la barre des menus, toujours affichée : elle donne à l'état de quoi rouvrir la fenêtre
+/// (clic sur une notification, fenêtre fermée).
+struct IconeBarre: View {
+    @ObservedObject var etat: Etat
+    @Environment(\.openWindow) private var ouvrir
+    var body: some View {
+        Image(systemName: etat.niveau == "ok" ? "briefcase" : "briefcase.fill")
+            .onAppear { etat.ouvrirFenetre = { ouvrir(id: "tableau") } }
+    }
 }
 
 /// « Se connecter à <IA>… » : la modale de connexion du tableau de bord, dans la fenêtre principale.

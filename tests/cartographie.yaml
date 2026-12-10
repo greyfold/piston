@@ -241,6 +241,8 @@ fonctionnalites:
       - src/jobsearch/web/templates/ia.html
       - src/jobsearch/web/templates/_connexion_ia.html
       - src/jobsearch/web/templates/confidentialite.html
+      - src/jobsearch/consommation.py
+      - src/jobsearch/web/templates/reglages_consommation.html
     dependances:
       - evaluation_adequation
       - dossiers_candidature
@@ -253,8 +255,10 @@ fonctionnalites:
       - /ia/connexion/annuler
       - /ia/{fournisseur}/deconnecter
       - /confidentialite
+      - /reglages/consommation
     tests:
       - tests/test_moteur.py
+      - tests/test_consommation.py
       - tests/test_fournisseurs.py
       - tests/test_confidentialite.py
       - tests/test_essais_moteurs.py
@@ -265,6 +269,9 @@ fonctionnalites:
       - "Masquage strict : nom, adresse, téléphone, e-mail, naissance, AVS jamais transmis à l'IA ; aucun salaire plancher"
       - Timeout, sortie non JSON, schéma non respecté, fournisseur inconnu ou déconnecté
       - Bannière d'alerte IA déconnectée et modale de connexion
+      - "Consommation : jetons notés à chaque appel réussi (rien sur un échec, ni message ni réponse gardés), entrée totale selon le fournisseur (cache inclus ou non), usage absent ou mal formé, base inaccessible sans casser la tâche, nom de tâche échappé (XSS)"
+    controles_visuels:
+      - Page Consommation de l'IA vide (état vide) puis remplie (chiffres, deux tableaux aux nombres alignés à droite) en clair, sombre et mobile
     hors_automate:
       - "Banc d'essai réel d'un moteur connecté : `uv run jobsearch moteur-essais`"
 
@@ -372,7 +379,7 @@ fonctionnalites:
   dossiers_candidature:
     nom: Dossiers de candidature (CV, lettre, Word, PDF, ATS, ZIP)
     domaine: candidatures
-    description: Génération et refonte de dossiers, modèles Word, conversion PDF, contrôle ATS, mots-clés, aperçus, téléchargement et archive ZIP.
+    description: Génération et refonte de dossiers, modèles Word, conversion PDF, contrôle ATS, mots-clés, aperçus, téléchargement et archive ZIP ; onglet Analyse de l'annonce (contrôles et pièces écrites du dossier).
     fichiers:
       - src/jobsearch/dossier.py
       - src/jobsearch/lettre.py
@@ -428,6 +435,7 @@ fonctionnalites:
     routes:
       - /
       - /action
+      - /relances/reporter
       - /trier
       - /offres
       - /registre
@@ -452,6 +460,8 @@ fonctionnalites:
       - Bouton Oui désactivé quand fonctions.postuler est faux (flèche droite et glisser bloqués)
       - Fiches d'entretien avec heure YAML entière (810 -> 13:30), dates passées ou candidature refusée exclues
       - Redirections /registre -> /offres et /pipeline -> /candidatures ; protection contre redirection externe dans retour
+      - Filtres en listes HTML (.liste-recherche.sans-recherche) ; Entrée envoie toujours la recherche, rechoisir le même filtre n'envoie rien
+      - Relance reportée (3, 7 ou 14 j ; 1 à 60 j acceptés) sans compter comme faite ; « Tout reporter » (un bouton dans le titre de la section) ne touche que les relances dues
     controles_visuels:
       - Vue liste-détail sur desktop vs bascule mobile (sélection explicite), zéro débordement horizontal
       - Pile de tri concentrée sans menu latéral, tampons Oui/Non, mode réduit (prefers-reduced-motion)
@@ -682,7 +692,7 @@ fonctionnalites:
   retouches_et_preferences:
     nom: Retouches du CV et de la lettre, préférences d'écriture apprises
     domaine: candidatures
-    description: Onglet Dossier › Retouches — la personne sélectionne un passage dans l'aperçu (calque de texte du PDF, Word converti, texte des pièces) et le commente, ou fait un commentaire général ; chaque commentaire entre dans la file du dossier, traitée un par un (chacun part de la version laissée par le précédent), le résultat remonte en tête, non lu, et la page suit la file en direct ; l'IA reprend la pièce sous les règles du dossier, l'application vérifie le format, les passages cités, l'écart réel et les contrôles avant/après ; la personne garde ou revient à la version d'avant et retient la préférence, journalisée (table retouches) et reprise dans les dossiers suivants ; Réglages › Préférences d'écriture les retient ou les écarte. Accord des intitulés de poste selon la civilité du profil, demandée à l'accueil.
+    description: Onglet Dossier › Retouches — la personne sélectionne un passage dans l'aperçu (calque de texte du PDF, Word converti) et le commente, ou fait un commentaire général ; chaque commentaire entre dans la file du dossier, traitée un par un (chacun part de la version laissée par le précédent), le résultat remonte en tête, non lu, et la page suit la file en direct ; l'IA reprend la pièce sous les règles du dossier, l'application vérifie le format, les passages cités, l'écart réel et les contrôles avant/après ; la personne garde ou revient à la version d'avant et retient la préférence, journalisée (table retouches) et reprise dans les dossiers suivants ; Réglages › Préférences d'écriture les retient ou les écarte. Accord des intitulés de poste selon la civilité du profil, demandée à l'accueil.
     fichiers:
       - src/jobsearch/retouches.py
       - src/jobsearch/web/templates/reglages_preferences.html
@@ -776,6 +786,53 @@ fonctionnalites:
     hors_automate:
       - "Construction Mac : `plateformes/macos/construire.sh --ouvrir`"
       - "Recette de parité Windows : `plateformes/windows/RECETTE.md`"
+
+  signalements:
+    nom: Signaler une erreur ou une idée (issue GitHub publiée par le relais du projet, anonymisée)
+    domaine: web
+    description: Volet « Signaler » ouvert de toute page (menu latéral, bande du mode concentré, accueil) — accord demandé une fois (profil, retirable sur Confidentialité), choix entre toute la page et un élément montré sur la page, capture redessinée et anonymisée (libellés anonymisés par le serveur, contenu en barres), erreurs relevées (navigateur, requêtes en échec, messages affichés, exceptions du serveur, dernier passage), anonymisation sur l'ordinateur, aperçu « Voir ce qui part », puis envoi au relais PHP du projet (services/relais-signalements), qui publie l'issue sur GitHub avec son jeton, sans compte pour la personne.
+    fichiers:
+      - src/jobsearch/signalement.py
+      - src/jobsearch/web/static/signalement.js
+      - src/jobsearch/web/templates/_signalement.html
+      - services/relais-signalements/index.php
+      - services/relais-signalements/config.exemple.php
+      - services/relais-signalements/.htaccess
+      - services/relais-signalements/README.md
+      - .github/workflows/signalements.yml
+    dependances:
+      - tableau_de_bord_et_securite
+      - design_system_et_interface
+      - moteur_ia_et_confidentialite
+      - conditions_et_premiers_pas
+    routes:
+      - /signalement/accord
+      - /signalement/accord/retirer
+      - /signalement/preparer
+      - /signalement/anonymiser
+      - /signalement/capture
+      - /signalement/envoyer
+    tests:
+      - tests/test_signalement.py
+      - tests/test_relais_signalements.py
+      - tests/test_conditions.py
+      - tests/test_confidentialite.py
+    tests_interface:
+      - tests/test_interface_comportement.py::test_signaler_accord_element_apercu_et_envoi
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - Signalement refusé sans accord (403), sans dépôt configuré (404), d'une origine étrangère (403), illisible, vide ou trop long
+      - Nom, coordonnées, ville, NPA, AVS, IBAN, postes, employeurs, intitulés et lieux du registre, chemins personnels, jetons et adresses web retirés ; jamais la valeur d'un champ
+      - La page nommée par sa route (« /annonce/{emp} »), jamais par son adresse ; paramètres réduits à leur nom
+      - Envoi refusé sans accord, sans relais, avec une capture inconnue ; relais injoignable, limite atteinte (429), réponse inattendue ou adresse hors github.com — dit à la personne, rien n'est perdu
+      - Relais (PHP) — POST JSON avec l'en-tête X-Piston seulement, titre/texte/étiquette bornés, capture PNG vérifiée et redessinée, mentions @ neutralisées, limites par empreinte d'IP (jamais l'IP en clair), capture effacée si GitHub refuse, étiquette absente réessayée sans elle
+      - Montrer un élément — Échap revient au choix, le clic choisi ne déclenche ni lien ni formulaire
+      - Capture — seuls les libellés rendus anonymisés par le serveur sont dessinés (sans réponse, tout en barres) ; jamais la valeur d'un champ ; repli fermé, image et cadre intégré non dessinés ; cartes empilées dans l'ordre des z-index
+      - Capture refusée si ce n'est pas un PNG ou au-delà de 8 Mo ; libellés plafonnés à 400 ; une capture remplace la précédente et s'oublie une fois envoyée
+    controles_visuels:
+      - Ligne « Signaler » du menu, icône sous 760 px, bouton rond des écrans sans menu, clair et sombre
+      - Volet aux quatre étapes (accord, choix, saisie avec capture et aperçu repliable, envoyé avec le lien de l'issue), cadre vert de l'élément survolé, consigne en bandeau
+      - Capture redessinée fidèle à la page en clair, en sombre et sur mobile, élément encadré et reste estompé
 
   outillage_tests:
     nom: Cartographie des fonctionnalités et exécuteur intelligent de tests

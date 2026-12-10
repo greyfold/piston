@@ -210,7 +210,7 @@ th, td { padding: .5rem .55rem; border-bottom: 1px solid var(--bord); vertical-a
 .tableau th, .tableau td { padding: 1.25rem 1.5rem; }
 .tableau tr:last-child > td { border-bottom: 0; }
 .tableau { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); overflow-x: auto; }
-td.nb { font-variant-numeric: tabular-nums; text-align: right; }
+td.nb, th.nb { font-variant-numeric: tabular-nums; text-align: right; }
 /* Colonne des boutons d'une ligne : à droite, sur une seule ligne. */
 th.actions, td.actions { text-align: right; white-space: nowrap; }
 td.actions form { display: inline; }
@@ -256,6 +256,7 @@ dl.champs dd { margin: 0; overflow-wrap: anywhere; }
 .cles-calendrier i.fait { border-color: var(--vert); background: var(--vert); }
 .filtres { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
 .filtres input[name=q] { flex: 0 1 18rem; }
+.filtres .liste-recherche { flex: 0 1 14rem; }
 /* Lien d'action dans un tableau : à la taille de sa cellule ; le lien vers l'annonce en ligne, une icône. */
 .tableau .lien-neutre { font-size: inherit; padding: 0; }
 .lien-externe .icone { vertical-align: -.125em; }
@@ -292,7 +293,7 @@ code { font-size: .85em; background: var(--surface-2); padding: .05rem .3rem; bo
 .bloc-salaire q { display: block; font-style: italic; color: var(--texte-2); margin-top: .2rem; }
 select { max-width: 100%; text-overflow: ellipsis; }
 .carte { min-width: 0; overflow-wrap: anywhere; }
-.boutons > select { flex: 1 1 200px; }
+.boutons > select, .boutons > .liste-recherche { flex: 1 1 200px; }
 
 .delais { display: flex; flex-wrap: wrap; gap: .35rem .6rem; align-items: center; margin-top: .45rem; font-size: .84rem; }
 .delai { font-weight: 600; color: var(--texte-3); }
@@ -357,6 +358,8 @@ form.profil > .grille-champs:first-child { margin-top: 0; }
 .champ .cases label { font-weight: 400; flex-wrap: nowrap; align-items: baseline; gap: .5rem; cursor: pointer; padding: .15rem 0; }
 .champ .cases input { width: auto; flex: none; accent-color: var(--vert); }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--vert); outline-offset: 1px; border-color: var(--vert); }
+/* Un bouton radio : son anneau de focus suit sa forme ronde (le contour suit le border-radius). */
+input[type=radio] { border-radius: 50%; }
 .sous-titre { margin: 1.5rem 0 .25rem; }
 .verifs { list-style: none; padding: 0; margin: .5rem 0 0; font-size: .88rem; }
 .verifs li { display: flex; gap: .5rem; padding: .3rem 0; border-bottom: 1px solid var(--bord); }
@@ -590,6 +593,8 @@ a.bouton:hover { text-decoration: none; border-color: var(--texte-3); }
 .carte-choix:has(input:checked) { border-color: var(--vert); background: var(--vert-pale); box-shadow: inset 0 0 0 1px var(--vert); }
 .carte-choix input { margin: .2rem 0 0; accent-color: var(--vert); flex: none; }
 .carte-choix:has(input:focus-visible) { outline: 2px solid var(--vert); outline-offset: 2px; }
+/* La carte porte le focus : le bouton radio n'en dessine pas un second (carré dans WebKit). */
+.carte-choix input:focus-visible { outline: none; }
 .titre-choix { display: block; font-weight: 600; font-size: .92rem; }
 .description-choix { display: block; color: var(--texte-2); font-size: .85rem; margin-top: .1rem; }
 
@@ -648,11 +653,16 @@ a.bouton:hover { text-decoration: none; border-color: var(--texte-3); }
 /* Liste déroulante avec recherche (Nexus SelectField, avec une saisie qui filtre) : le <select> du serveur reste
    le champ envoyé, caché derrière une saisie ; le panneau liste les options qui correspondent (champs.js). */
 .liste-recherche { position: relative; min-width: 0; }
-.champ .liste-recherche input[type=text] { width: 100%; cursor: text; text-overflow: ellipsis; }
+.liste-recherche input[type=text] { width: 100%; box-sizing: border-box; cursor: text; text-overflow: ellipsis; }
+.liste-recherche input[type=text]:hover { border-color: var(--texte); }
+.liste-recherche input[type=text]:disabled { opacity: .5; cursor: not-allowed; }
+/* Sans recherche (toute liste déroulante sans [data-liste-recherche]) : la saisie ne s'écrit pas, elle se clique. */
+.liste-recherche.sans-recherche input[type=text] { cursor: pointer; caret-color: transparent; }
 .panneau-liste { position: absolute; z-index: 50; top: calc(100% + .25rem); left: 0; right: 0; max-height: 15rem; overflow-y: auto;
   box-sizing: border-box; margin: 0; padding: .25rem; list-style: none; border-radius: var(--rayon-champ); background: var(--surface);
   border: 1px solid var(--bord); box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
-.panneau-liste li { padding: .45rem .6rem; border-radius: 6px; font-size: .9rem; cursor: pointer; }
+/* Rayon concentrique : celui du panneau, moins sa bordure et sa marge intérieure (même écart tout autour). */
+.panneau-liste li { padding: .45rem .6rem; border-radius: calc(var(--rayon-champ) - 1px - .25rem); font-size: .9rem; cursor: pointer; }
 .panneau-liste li.actif { background: var(--surface-2); }
 .panneau-liste li[aria-selected=true] { background: var(--vert-pale); color: var(--vert-fonce); }
 .panneau-liste li.vide { color: var(--texte-2); cursor: default; }
@@ -811,19 +821,19 @@ body.fenetre-mac dialog.volet { padding-top: var(--barre-fenetre); }
 .menu-principal { flex: 1 1 auto; display: flex; flex-direction: column; }
 .menu-lateral ul.pied-menu { margin-top: auto; padding-top: .6rem; border-top: 1px solid var(--bord); }
 .actions-menu { display: contents; }
-.menu-lateral a.lien-reglages-etroit { display: none; }
-.menu-lateral a, .bouton-notifications {
+.menu-lateral a.lien-reglages-etroit, .menu-lateral .bouton-signaler-etroit { display: none; }
+.menu-lateral a, .bouton-notifications, .bouton-menu {
   display: flex; align-items: center; gap: .6rem; padding: .45rem .75rem .45rem .65rem; margin: 1px 0;
   border-left: 3px solid transparent; border-radius: 0 8px 8px 0;
   color: var(--texte-2); font-weight: 500; font-size: .92rem; line-height: 1.3;
   transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
-.menu-lateral a .icone, .bouton-notifications .icone { width: 1.05rem; height: 1.05rem; flex: none; }
-.menu-lateral a:hover, .bouton-notifications:hover { text-decoration: none; background: var(--surface-2); color: var(--texte);
+.menu-lateral a .icone, .bouton-notifications .icone, .bouton-menu .icone { width: 1.05rem; height: 1.05rem; flex: none; }
+.menu-lateral a:hover, .bouton-notifications:hover, .bouton-menu:hover { text-decoration: none; background: var(--surface-2); color: var(--texte);
   border-left-color: var(--texte-3); }
 .menu-lateral a.actif { background: var(--surface-2); color: var(--texte); border-left-color: var(--lien); font-weight: 600; }
-.menu-lateral a:focus-visible, .bouton-notifications:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .menu-lateral a, .bouton-notifications { transition: none; } }
+.menu-lateral a:focus-visible, .bouton-notifications:focus-visible, .bouton-menu:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .menu-lateral a, .bouton-notifications, .bouton-menu { transition: none; } }
 .menu-lateral .tete-menu a.marque { display: inline-flex; align-self: flex-start; gap: .26em; border-left: 0; color: var(--marque-texte);
   font-size: 1.3rem; font-weight: 700; }
 .menu-lateral .tete-menu a.marque:hover { background: none; }
@@ -832,7 +842,7 @@ body.fenetre-mac dialog.volet { padding-top: var(--barre-fenetre); }
   vertical-align: middle; margin-left: .35rem; }
 .menu-lateral .a-remplir { margin-left: auto; }
 /* Le bouton des notifications : une ligne du menu ; le compte des nouvelles à droite, coloré comme la plus grave. */
-.bouton-notifications { width: 100%; background: none; border-top: 0; border-right: 0; border-bottom: 0; text-align: left;
+.bouton-notifications, .bouton-menu { width: 100%; background: none; border-top: 0; border-right: 0; border-bottom: 0; text-align: left;
   cursor: pointer; }
 .compte-notifs { margin-left: auto; min-width: 1.35rem; height: 1.35rem; padding: 0 .4rem; border-radius: 999px; display: inline-flex;
   align-items: center; justify-content: center; font-size: .75rem; font-weight: 700; font-variant-numeric: tabular-nums;
@@ -854,11 +864,12 @@ body.fenetre-mac dialog.volet { padding-top: var(--barre-fenetre); }
   body.fenetre-mac > .menu-lateral { padding-top: calc(.5rem + var(--barre-fenetre)); }
   .tete-menu { flex-direction: row; align-items: center; justify-content: space-between; }
   .tete-menu .marque { padding-left: 0; }
-  .bouton-notifications { width: auto; border-left: 0; border-radius: 8px; }
-  .bouton-notifications .libelle { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .bouton-notifications, .bouton-menu { width: auto; border-left: 0; border-radius: 8px; }
+  .bouton-notifications .libelle, .bouton-menu .libelle { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .actions-menu { display: flex; align-items: center; gap: .25rem; }
   .menu-lateral a.lien-reglages-etroit { display: flex; border-bottom: 0; border-radius: 8px; padding: .45rem .65rem; }
   .menu-lateral a.lien-reglages-etroit.actif { background: var(--surface-2); }
+  .menu-lateral .bouton-signaler-etroit { display: flex; }
   .menu-lateral ul.pied-menu { display: none; }
   .menu-lateral nav { flex-direction: row; overflow-x: auto; gap: .25rem; scrollbar-width: none; }
   .menu-lateral ul { display: flex; gap: .25rem; }
@@ -1279,7 +1290,7 @@ form[data-postuler] { display: inline; margin: 0; }
   background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-champ);
   box-shadow: 0 8px 24px rgba(0, 0, 0, .12); animation: menu-entree .15s ease-out; }
 .panneau-menu form { margin: 0; }
-.element-menu { display: flex; align-items: center; gap: .55rem; width: 100%; padding: .5rem .6rem; border: 0; border-radius: 8px;
+.element-menu { display: flex; align-items: center; gap: .55rem; width: 100%; padding: .5rem .6rem; border: 0; border-radius: calc(var(--rayon-champ) - 1px - .3rem);
   background: none; color: var(--texte); font-weight: 500; text-align: left; }
 .element-menu:hover { background: var(--surface-2); }
 .element-menu:focus-visible { outline: 2px solid var(--vert); outline-offset: 0; }
@@ -1408,12 +1419,17 @@ html:has(> body.fenetre-mac) { overscroll-behavior: none; }
 .ligne-tete-liste { display: flex; align-items: center; gap: .5rem; }
 .ligne-tete-liste h1 { flex: 1; margin: 0; font-size: 1.3rem; }
 .filtres-liste input[name=q] { flex: 1 1 100%; }
-.filtres-liste select { flex: 1 1 8rem; min-width: 0; }
+.filtres-liste select, .filtres-liste .liste-recherche { flex: 1 1 8rem; min-width: 0; }
 .rythme-liste { display: flex; align-items: center; gap: .5rem; margin: 0; font-size: .78rem; color: var(--texte-2); }
 .rythme-liste b { font-family: var(--police-titres); font-size: .85rem; color: var(--texte); }
 .rythme-liste .jauge { flex: none; width: 3rem; margin: 0; }
 .rythme-liste.atteint .jauge i { background: var(--reussite); }
 .titre-liste { margin: 0; padding: 1rem 1rem .4rem 1.25rem; font-size: .72rem; font-weight: 700; gap: .4rem; }
+/* Titre de section avec une action qui vaut pour toute la section (« Tout reporter ») : le bouton à droite, à la
+   hauteur des boutons des lignes en dessous. */
+.tete-titre-liste { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+.tete-titre-liste .titre-liste { flex: 1; }
+.tete-titre-liste .action-ligne { padding-bottom: .3rem; }
 .compte-liste { font-family: var(--police-titres); letter-spacing: 0; }
 .compte-liste.retard { color: var(--alerte); }
 .liste-volet { margin: 0; padding: 0; list-style: none; }
@@ -1430,7 +1446,7 @@ html:has(> body.fenetre-mac) { overscroll-behavior: none; }
 .ligne-liste.actif .titre-ligne { color: var(--vert-fonce); }
 .ligne-liste.actif .sous-titre-ligne { color: var(--texte-2); }
 .ligne-sans-detail { gap: .75rem; padding: .75rem 1rem .75rem 1.25rem; }
-.action-ligne { flex: none; padding-right: .9rem; }
+.action-ligne { flex: none; display: flex; align-items: center; gap: .35rem; padding-right: .9rem; }
 .ligne-sans-detail .action-ligne { padding: 0; }
 .action-ligne form { margin: 0; }
 .repere { flex: none; width: 2.75rem; display: flex; flex-direction: column; align-items: center; line-height: 1.3; color: var(--texte); }
@@ -1454,3 +1470,42 @@ html:has(> body.fenetre-mac) { overscroll-behavior: none; }
   .volet-liste { border-right: 0; }
   .liste-detail:not(.selection) .volet-detail, .liste-detail.selection .volet-liste { display: none; }
 }
+
+/* Signaler (Nexus SlideOver) : le volet d'un signalement (_signalement.html, signalement.js), ouvert d'où qu'on soit
+   par la ligne « Signaler » du menu, ou par ce bouton rond à icône seule dans les écrans sans menu (accueil,
+   mode concentré). Pendant qu'on montre un élément, un cadre vert suit le pointeur. */
+.bouton-signaler { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem;
+  padding: 0; border: 1px solid var(--contour); border-radius: 999px; background: var(--surface); color: var(--texte-2); }
+.bouton-signaler:hover { background: var(--surface-2); color: var(--texte); }
+.bouton-signaler:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.bouton-signaler .icone { width: 1rem; height: 1rem; }
+.bande-page h1 + .bouton-signaler { margin-left: auto; }
+.barre-accueil { position: relative; }
+.barre-accueil .outils-barre { position: absolute; right: 16px; top: 1.4rem; display: flex; align-items: center; gap: .5rem; }
+/* Langue des conditions : une liste déroulante (Nexus SelectField), à gauche de « Signaler » sur l'accueil, à droite du
+   titre dans les réglages ; le choix s'applique tout de suite (form[data-filtre-auto]). */
+.choix-langue { margin: 0; }
+.choix-langue .liste-recherche { width: 9rem; }
+/* Étroit : la marque passe à gauche, les outils restent à droite, sans se chevaucher. */
+@media (max-width: 640px) {
+  .barre-accueil:has(.choix-langue) { justify-content: space-between; align-items: center; }
+  .barre-accueil:has(.choix-langue) .outils-barre { position: static; }
+}
+/* Le formulaire d'un signalement : ce qu'il concerne (toute la page ou l'élément montré), sa capture anonymisée,
+   redessinée par signalement.js, et l'aperçu repliable de ce qui part (Nexus ExplainDisclosure). */
+.signalement .cartes-choix legend { margin-bottom: .5rem; }
+.portee-signalement { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; }
+.element-signale { margin: 0; font-size: .88rem; color: var(--texte-2); overflow-wrap: anywhere; }
+.capture-signalement { margin: 0; }
+.capture-signalement .etat-tache { margin-top: 0; }
+.capture-signalement img { display: block; width: 100%; height: auto; border: 1px solid var(--bord);
+  border-radius: var(--rayon-champ); background: var(--surface-2); }
+.capture-signalement figcaption { margin-top: .35rem; font-size: .82rem; color: var(--texte-3); }
+.apercu-signalement summary { font-size: .88rem; color: var(--texte-2); }
+.apercu-signalement[open] > * + * { margin-top: .6rem; }
+.apercu-signalement .aide:empty { display: none; }
+.signalement textarea[readonly] { font-size: .82rem; line-height: 1.5; background: var(--surface-2); }
+.signalement .bandeau { margin: 0; }
+.reperage-signalement { position: fixed; z-index: 70; pointer-events: none; border: 2px solid var(--vert); border-radius: 6px;
+  background: transparent; }
+body.selection-signalement, body.selection-signalement * { cursor: crosshair; }

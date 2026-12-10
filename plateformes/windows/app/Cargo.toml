@@ -3,7 +3,7 @@
 # connexion. Tout le reste est dans le superviseur Python (src/jobsearch/superviseur.py), qu'elle lance.
 [package]
 name = "piston"
-version = "0.6.0"
+version = "0.7.0"
 description = "Piston, recherche d'emploi"
 edition = "2021"
 rust-version = "1.80"

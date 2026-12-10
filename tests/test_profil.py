@@ -57,7 +57,12 @@ def test_consigne_du_dossier_ne_change_qu_aux_endroits_voulus():
     # 09.12 : le titre du CV s'accorde à la civilité du profil (dossier.ACCORDS).
     accord = ("« ## <titre exact de l'annonce> »",
               "« ## <titre exact de l'annonce, accordé selon la règle d'accord s'il y en a une> »")
-    assert pieces["cv"].startswith(AVANT_["cv"].replace(*ordre).replace(*accord) + " Le CV tient sur 2 pages A4 au plus")
+    # 10.12 : les postes récents gardent trois à quatre puces ; la place se gagne sur les postes anciens.
+    etoffe = (" Chaque poste récent, et tout poste qui sert l'annonce, porte trois à quatre puces : les réalisations "
+              "du parcours qui la servent le mieux (toutes s'il en a moins de trois) ; jamais une ou deux puces sur un "
+              "tel poste quand le parcours en fournit davantage.")
+    assert pieces["cv"].startswith(AVANT_["cv"].replace(*ordre).replace(*accord) + etoffe
+                                   + " Le CV tient sur 2 pages A4 au plus")
     assert pieces["lettre"].startswith(AVANT["pieces"]["lettre"] + "\n\nRègles des guides de Harvard")
     # 09.11 : la ligne ORP et la rubrique Job-Room s'écrivent sans Claude (dossier.completer_envoi).
     envoi = AVANT["pieces"]["envoi"].replace(", assignation ORP non)", ")").split(", « ## 5. Job-Room »")[0]
@@ -603,5 +608,5 @@ def test_liste_simple_un_champ_par_valeur(profil_de_test):
 def test_liste_simple_rendue_en_champs(profil_de_test, web):
     page = web.get("/profil/recherche").text
     assert page.count('name="recherche.entreprises"') == len(config.criteres()["sourcing"]["entreprises"]) + 1
-    assert "<textarea" not in page and "Ajouter une entreprise" in page
+    assert "<textarea" not in page.split('<dialog class="volet droite signalement"')[0] and "Ajouter une entreprise" in page   # hors du volet « Signaler »
 

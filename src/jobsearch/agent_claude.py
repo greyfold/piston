@@ -371,23 +371,22 @@ def noter(reg, tache, etat, message=None):
         raise ValueError("tâche %s introuvable" % tache)
     reg.cx.execute("UPDATE taches_claude SET etat=?, maj=?, message=? WHERE id=?", (etat, maintenant(), message, tache))
     reg.commit()
-    from .notify import alerte_action
+    # Une seule notification par étape : son bouton ouvre l'application là où agir (« Navigateur » pour
+    # le Chrome de la VM, l'annonce sinon). L'ordinateur ne lance jamais Chrome.
     sujet = "Job-Room" if t["type"] == "jobroom" else "Formulaire"
+    annonce = "/annonce/%s" % t["empreinte"] if t["empreinte"] else "/"
     if etat == "connexion":
         texte = "L'IA attend ta connexion%s : ouvre « Navigateur » dans l'application." % (" à " + message if message else "")
-        notifier("%s : connecte-toi" % sujet, texte, urgent=True)
-        alerte_action("%s : connecte-toi" % sujet, texte)
+        notifier("%s : connecte-toi" % sujet, texte, urgent=True, lien="/navigateur", bouton="Ouvrir le navigateur")
     elif etat == "a_envoyer":
         texte = "Le formulaire est rempli dans « Navigateur » : relis et envoie toi-même. %s" % (message or "")
-        notifier("Formulaire rempli", texte)
-        alerte_action("Formulaire rempli", texte)
+        notifier("Formulaire rempli", texte.strip(), lien="/navigateur", bouton="Relire le formulaire")
     elif etat == "envoi_a_confirmer":
         texte = message or "La page semble confirmer l'envoi : vérifie, puis « Marquer envoyée »."
-        notifier("Candidature envoyée ?", texte)
-        alerte_action("Candidature envoyée ?", texte)
+        notifier("Candidature envoyée ?", texte, lien=annonce, bouton="Vérifier")
     elif etat == "arret":
-        notifier("%s : arrêté" % sujet, message or "Voir le tableau de bord.", urgent=True)
-        alerte_action("%s : arrêté" % sujet, message or "Voir le tableau de bord.")
+        notifier("%s : arrêté" % sujet, message or "Voir le tableau de bord.", urgent=True, lien=annonce,
+                 bouton="Voir")
     if etat in TERMINAUX:
         suivante(reg)
 

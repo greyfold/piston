@@ -133,7 +133,11 @@ fn recevoir(app: &AppHandle, ev: Value) {
         "tableau" => {
             if ev.get("pret").and_then(Value::as_bool) == Some(true) {
                 e.tableau_pret.store(true, Ordering::SeqCst);
-                let adresse = texte(&ev, "entree").unwrap_or_else(|| e.base());
+                let mut adresse = texte(&ev, "entree").unwrap_or_else(|| e.base());
+                // Lancée par un clic sur une notification : sa page plutôt que l'accueil, une fois le cookie posé.
+                if let Some(page) = e.page_en_attente.lock().unwrap().take() {
+                    adresse = navigation::entree_vers(&adresse, &page);
+                }
                 navigation::aller(app, &adresse);
             } else {
                 e.tableau_pret.store(false, Ordering::SeqCst);

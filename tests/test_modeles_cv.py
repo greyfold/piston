@@ -1,5 +1,7 @@
 """Les cinq modèles de CV : livrés, lisibles par les logiciels de tri, choisis dans « Personnalisation du CV »."""
 
+from urllib.parse import unquote
+
 import pytest
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -42,7 +44,7 @@ def test_cinq_modeles_livres_et_refaits_a_l_identique(tmp_path):
         assert livre.core_properties.category == "cv:" + ident
         assert round(livre.sections[0].page_width.cm, 1) == 21.0 and len(livre.sections) == 1
         assert livre.styles["Body Text"].font.name == m["police"]
-        assert 9.5 <= livre.styles["Body Text"].font.size.pt <= 11          # lisible, sans tricher sur la taille
+        assert 7.5 <= livre.styles["Body Text"].font.size.pt <= 9           # lisible, sans tricher sur la taille
         neuf = Document(str(modeles.fabriquer(tmp_path / ("%s.docx" % ident), "cv", ident)))
         assert neuf.styles.element.xml == livre.styles.element.xml
         polices.add(m["police"])
@@ -108,6 +110,17 @@ def test_page_personnalisation_du_cv(profil_neuf, reg, monkeypatch):
     assert 'value="moderne" data-apercu="/reglages/cv/apercu/moderne" data-nom="Moderne" checked' in web.get("/reglages/cv").text
     assert "ok=0" in web.post("/reglages/cv", data={"modele": "fantaisie"}, follow_redirects=False).headers["location"]
     assert profil.modele_cv() == "moderne"
+    # 10.12 : un autre modèle remet en page les dossiers pas encore envoyés ; le même modèle, rien.
+    lances = []
+    monkeypatch.setattr(dossier, "remettre_en_page_en_tache", lambda r: lances.append(1) or 3)
+    r = web.post("/reglages/cv", data={"modele": "moderne"}, follow_redirects=False)
+    assert not lances and "prochains" not in unquote(r.headers["location"])
+    r = web.post("/reglages/cv", data={"modele": "compact"}, follow_redirects=False)
+    assert lances == [1] and "tes 3 dossiers pas encore envoyés, remis en page sans toucher au texte" in unquote(
+        r.headers["location"])
+    monkeypatch.setattr(dossier, "remettre_en_page_en_tache", lambda r: 0)
+    r = web.post("/reglages/cv", data={"modele": "moderne"}, follow_redirects=False)
+    assert unquote(r.headers["location"]).endswith("il s'applique aux prochains CV.&ok=1")
     apercu_ = web.get("/reglages/cv/apercu/compact")
     assert apercu_.status_code == 200 and 'class="feuille"' in apercu_.text and "Arimo" in apercu_.text
     assert web.get("/reglages/cv/apercu/inconnu").status_code == 404

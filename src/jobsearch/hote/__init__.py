@@ -10,7 +10,7 @@ Ce qu'une implémentation fournit :
 - `prendre(fichier, attendre)` / `lacher(fichier)` : un verrou exclusif sur un fichier ouvert, que
   le système libère à la mort du processus (un passage tué ne garde pas son verrou) ;
 - `Coffre` : le coffre à clés du système (trousseau, gestionnaire d'identification, Secret Service) ;
-- `notifier(titre, texte, urgent)` et `alerte_action(titre, texte, bouton)` ;
+- `notifier(titre, texte, urgent, lien, bouton)` : une notification du système, à son nom ;
 - `region()` : le code du pays des réglages de région (« CH ») ;
 - `nom_reseau()` : le nom de l'ordinateur sur le réseau local, d'où le téléphone le joint ;
 - `options_groupe()` / `terminer_groupe(proc)` : un processus et ce qu'il lance, arrêtés ensemble ;
@@ -104,14 +104,11 @@ def coffre():
     return _impl.Coffre()
 
 
-def notifier(titre, texte, urgent=False):
-    """Une notification du système ; vrai si elle est partie."""
-    return _impl.notifier(titre, texte, urgent)
-
-
-def alerte_action(titre, texte, bouton):
-    """Une alerte dont le bouton ouvre l'application. Lancée à part : l'appelant ne l'attend pas."""
-    return _impl.alerte_action(titre, texte, bouton)
+def notifier(titre, texte, urgent=False, lien="/", bouton=None):
+    """Une notification du système, au nom de Piston ; vrai si elle est partie. Un clic ramène
+    l'application (sur Mac, à la page `lien` du tableau de bord) ; `bouton` : un bouton qui fait de même,
+    pour ce qui demande une action. Jamais Chrome, jamais une adresse web."""
+    return _impl.notifier(titre, texte, urgent, lien=lien, bouton=bouton)
 
 
 def region(env=None):

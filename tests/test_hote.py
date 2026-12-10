@@ -112,6 +112,16 @@ def test_toast_echappe_et_ouvre_l_application():
     assert "<actions>" not in simple and "scenario" not in simple
 
 
+def test_toast_ouvre_la_page_de_la_notification():
+    """Un clic, ou le bouton, ramène l'application à la page désignée (piston://ouvrir?page=…, lue par
+    l'enveloppe, navigation.rs) ; « Piston · » est déjà le nom de l'application, qui coiffe le toast."""
+    x = windows.xml_toast("Piston · Dossier prêt", "x", bouton="Voir", lien="/dossier/ab#retouches")
+    lien = "piston://ouvrir?page=%2Fdossier%2Fab%23retouches"
+    assert x.count('"%s"' % lien) == 2 and "<text>Dossier prêt</text>" in x
+    assert windows.lien_ouvrir("/") == windows.lien_ouvrir(None) == "piston://ouvrir"
+    assert "page=%2Fa%3Fb%3D1%26c%3D2\"" in windows.xml_toast("T", "x", lien="/a?b=1&c=2")   # tout encodé
+
+
 def test_groupe_windows_par_taskkill():
     vus = []
 

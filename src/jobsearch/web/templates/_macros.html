@@ -151,11 +151,25 @@
    liste d'actions secondaires (`.element-menu`, `.danger` pour une action destructrice). Les actions passent par
    {% call %} : boutons de formulaire, ou bouton qui ouvre une modale ([data-ouvrir-modale]) — la modale se place
    hors du menu. Un clic à côté ou Échap le referme (base.html). #}
-{% macro menu_actions(libelle="Plus d'actions") -%}
+{% macro menu_actions(libelle="Plus d'actions", nom_icone="points") -%}
 <details class="menu-actions">
-  <summary aria-label="{{ libelle }}" title="{{ libelle }}">{{ icone("points") }}</summary>
+  <summary aria-label="{{ libelle }}" title="{{ libelle }}">{{ icone(nom_icone) }}</summary>
   <div class="panneau-menu">{{ caller() }}</div>
 </details>
+{%- endmacro %}
+
+{# Reporter une relance (snooze) : elle revient plus tard sans compter comme faite, quand on ne sait plus trop
+   où on en est avec l'employeur. Menu d'actions à l'horloge, à côté de « Relancé » d'une ligne de relance. #}
+{% macro menu_reporter(f, retour) -%}
+{% call menu_actions("Reporter la relance", "horloge") %}
+  <form method="post" action="/action">
+    <input type="hidden" name="empreinte" value="{{ f.empreinte }}"><input type="hidden" name="retour" value="{{ retour }}">
+    <input type="hidden" name="type" value="reporter">
+    {% for n, libelle in ((3, "Reporter de 3 jours"), (7, "Reporter d'une semaine"), (14, "Reporter de deux semaines")) %}
+    <button class="element-menu" name="jours" value="{{ n }}">{{ icone("horloge") }}<span>{{ libelle }}</span></button>
+    {% endfor %}
+  </form>
+{% endcall %}
 {%- endmacro %}
 
 {# Le oui d'une annonce retenue se défait par le menu d'actions de son en-tête (à droite du statut) :
@@ -289,6 +303,7 @@
 {# Icônes (tracés Lucide, licence ISC), dessinées avec la couleur du texte. #}
 {% set ICONES = {
   "reglages": '<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>',
+  "consommation": '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   "identite": '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
   "recherche": '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   "pretri": '<path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/>',
@@ -331,7 +346,13 @@
   "cloche": '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
   "accueil": '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   "candidatures": '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
+  "signaler": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v2"/><path d="M12 13h.01"/>',
 } %}
+{# Signaler (volet _signalement.html) : le bouton rond à icône seule des écrans sans menu latéral (accueil, mode
+   concentré : dans la bande du haut). `s` : le contexte `signalement` de page() ; sans dépôt configuré, rien. #}
+{% macro bouton_signaler(s) -%}
+{% if s and s.relais %}<button type="button" class="bouton-signaler" data-ouvrir-signalement aria-haspopup="dialog" aria-controls="signalement" aria-label="Signaler une erreur ou une idée" title="Signaler une erreur ou une idée">{{ icone("signaler") }}</button>{% endif %}
+{%- endmacro %}
 {# Marque (Nexus Logo) : les deux ronds de la charte devant le mot « piston ». Avec href, un lien vers
    Aujourd'hui (menu latéral) ; sans, un simple titre (accueil). Les ronds sont décor : aria-hidden. #}
 {% macro marque(href=none) -%}
@@ -373,12 +394,14 @@
 {# Vue liste-détail (maquette « Aujourd'hui — fenêtre Mac, trois volets ») : une liste à gauche, le détail de la
    ligne choisie à droite (_volet_detail.html). À utiliser pour toute liste dont chaque ligne a un détail à ouvrir
    (une annonce) ; une liste sans détail reste un `.tableau`.
-   - titre_liste(id, titre, n, ton) : le titre d'une section de la liste, en petites capitales, avec son compte ;
+   - titre_liste(id, titre, n, ton, action) : le titre d'une section de la liste, en petites capitales, avec son
+     compte ; `action` (un bouton qui vaut pour toute la section) à droite du titre ;
    - ligne_liste(href, titre, ...) : une ligne ; un clic ouvre son détail à droite. `repere` (date, heure ou note)
      à gauche, `puce` (statut) puis le chevron à droite ; `action` (un bouton) prend la place du chevron, hors du
      lien. `ton` colore le repère : `proche` (vert, demain) ou `retard` (alerte). #}
-{% macro titre_liste(id, titre, n=none, ton="") -%}
-<h2 class="section-base titre-liste" id="{{ id }}">{{ titre }}{% if n is not none %} <span class="compte-liste {{ ton }}">{{ n }}</span>{% endif %}</h2>
+{% macro titre_liste(id, titre, n=none, ton="", action="") -%}
+{% set h2 %}<h2 class="section-base titre-liste" id="{{ id }}">{{ titre }}{% if n is not none %} <span class="compte-liste {{ ton }}">{{ n }}</span>{% endif %}</h2>{% endset %}
+{%- if action | trim %}<div class="tete-titre-liste">{{ h2 }}<div class="action-ligne">{{ action }}</div></div>{% else %}{{ h2 }}{% endif %}
 {%- endmacro %}
 {% macro ligne_liste(href, titre, sous_titre="", actif=false, repere="", puce="", action="", ton="") -%}
 <li class="ligne-liste{{ ' actif' if actif }}">

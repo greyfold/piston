@@ -86,7 +86,7 @@ def test_accueil_recherche_ia_offres_puis_checklist(neuve, monkeypatch, reg):
     page = web.get("/bienvenue/recherche").text
     assert 'class="menu-lateral"' not in page and 'aria-current="step"' in page and "Ta recherche" in page
     assert page.index("Ta recherche") < page.index("Tes sources") < page.index("Ton IA") < page.index("Premières offres")
-    assert "Passer pour l'instant" in page and page.count('class="carte-choix"') == 5
+    assert "Passer pour l'instant" in page and page.split('<dialog class="volet droite signalement"')[0].count('class="carte-choix"') == 5
     # Objectifs de postulations : facultatifs, « non » par défaut ; « oui » demande au moins un nombre.
     assert 'name="rythme" value="non" checked' in page and 'name="objectifs.mois_min"' in page
     base = {"objectif": "partiel", "poste": "Product designer", "cantons": ["GE"]}

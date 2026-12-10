@@ -33,23 +33,44 @@
   <h2>6. Tes données</h2>
   <p>Tes données restent {{ ordi.sur }}, dans un dossier lisible par ton seul compte ; ce que l'IA en reçoit est décrit
     sur la page Confidentialité. Tu es responsable de leurs sauvegardes et de la sécurité de {{ ordi.ton }}. L'éditeur ne reçoit
-    pas tes données et ne répond pas de leur perte ou de leur altération.</p>
+    pas tes données, hormis ce que tu choisis de signaler (point 7), et ne répond pas de leur perte ou de leur altération.</p>
 
-  <h2>7. Version d'essai, mises à jour</h2>
+  <h2>7. Signalements</h2>
+  <p>Tu peux signaler une erreur, proposer une amélioration ou poser une question depuis l'application (« Signaler »).
+    C'est facultatif. Avant ton premier signalement, l'application te demande ton accord pour joindre à ton texte des
+    informations techniques : la page ouverte (son genre, pas son adresse), l'élément que tu montres, les messages
+    d'erreur affichés et ceux de l'application, sa version, ton système et l'IA choisie. Ces informations sont
+    anonymisées {{ ordi.sur }} avant de partir : ton nom, tes coordonnées, ta ville, les postes que tu cherches, les
+    employeurs et les annonces de ton registre sont remplacés par des balises, et ce que tu écris dans les champs de
+    l'application n'est jamais joint. Cette anonymisation suit des règles automatiques et peut laisser passer ce que tu
+    écris toi-même dans ton signalement : avant d'envoyer, « Voir ce qui part » te le montre en entier, tel qu'il
+    partira.</p>
+  <p>Tu peux aussi joindre une capture de la page. Elle n'est pas photographiée : l'application la redessine {{ ordi.sur }},
+    les textes de contenu y deviennent des barres, les champs restent vides et seuls les libellés de l'interface restent
+    lisibles, anonymisés selon les mêmes règles. Tu la vois avant d'envoyer, et tu peux ne pas la joindre.</p>
+  <p>Quand tu cliques sur « Envoyer », l'application remet ton signalement et sa capture au serveur de l'éditeur
+    ({{ hote_signalements() }}), qui les publie dans le suivi public du projet sur GitHub, avec le compte du projet : tu
+    n'as besoin d'aucun compte, et ton signalement devient visible de tous, capture comprise. Ce serveur voit ton adresse
+    IP le temps de la demande ; il n'en garde qu'une empreinte, 24 heures, pour limiter les abus. Il garde la capture tant
+    que le signalement reste publié. L'éditeur se sert des signalements pour corriger et améliorer l'application. Tu peux
+    retirer ton accord à tout moment sur la page Confidentialité ; pour faire retirer un signalement déjà publié,
+    signale-le depuis l'application en donnant son numéro.</p>
+
+  <h2>8. Version d'essai, mises à jour</h2>
   <p>L'application est fournie gratuitement, « en l'état » et en version d'essai : elle peut contenir des erreurs,
     s'interrompre ou changer d'une version à l'autre, sans garantie d'aucune sorte, notamment de fonctionnement,
     d'adéquation à un usage particulier ou de disponibilité. Elle vérifie chaque jour s'il existe une nouvelle version
     (seul son numéro de version est envoyé) ; tu peux couper cette vérification.</p>
 
-  <h2>8. Limitation de responsabilité</h2>
+  <h2>9. Limitation de responsabilité</h2>
   <p>Dans toute la mesure permise par la loi, l'éditeur exclut sa responsabilité pour tout dommage, direct ou
     indirect, lié à l'utilisation de l'application ou à l'impossibilité de l'utiliser, en particulier la perte d'une
     opportunité d'emploi, d'un gain, de données ou de prestations. Restent réservées la responsabilité pour dol ou faute
     grave (art. 100 du Code des obligations) et toute autre responsabilité que la loi interdit d'exclure.</p>
 
-  <h2>9. Modification des conditions</h2>
+  <h2>10. Modification des conditions</h2>
   <p>Ces conditions peuvent changer avec une nouvelle version de l'application. Une version modifiée te sera
     présentée à l'ouverture et devra être acceptée pour continuer.</p>
 
-  <h2>10. Droit applicable</h2>
+  <h2>11. Droit applicable</h2>
   <p>Ces conditions sont soumises au droit suisse. Les fors impératifs de la loi sont réservés.</p>

@@ -1,13 +1,17 @@
-{# Onglet Dossier de l'annonce (annonce.html) : état du dossier, documents avec aperçu, retouches, mots-clés,
-   contrôles et pièces. Reçoit f, dos, fichiers, apercu, motscles, date_lettre, pieces, envoyee, retouches,
-   file_retouches, cle_retouches, en_retouche, piece_apercu, texte_pages. #}
+{# Onglet Dossier de l'annonce (annonce.html) : état du dossier, documents avec aperçu, retouches et mots-clés.
+   Les contrôles et les pièces écrites (Analyse.md, CV.md…) se lisent dans l'onglet Analyse (_annonce_detail.html).
+   Reçoit f, dos, fichiers, apercu, motscles, date_lettre, pieces, envoyee, retouches, file_retouches,
+   cle_retouches, en_retouche, piece_apercu, texte_pages. #}
 {% from "_macros.html" import icone, bouton_ajout, modale_ajout, champ_puces %}
-{% set base_dossier = (base_onglets ~ ("&" if "?" in base_onglets else "?") ~ "onglet=dossier") if base_onglets is defined else "/annonce/" ~ f.empreinte ~ "?onglet=dossier" %}
+{% set base_annonce = (base_onglets ~ ("&" if "?" in base_onglets else "?")) if base_onglets is defined else "/annonce/" ~ f.empreinte ~ "?" %}
+{% set base_dossier = base_annonce ~ "onglet=dossier" %}
 <div class="bandeau {{ 'ok' if dos.etat in ('pret', 'importe') else 'alerte' if dos.etat in ('echec', 'interrompu') else 'attention' }} bandeau-dossier">
   <span class="point"></span>
   {# Pendant une retouche, c'est la file des retouches (colonne de droite) qui suit l'avancement. #}
   {% if dos.etat == "en_cours" %}<span{% if not en_retouche %} data-suivi-dossier="{{ f.empreinte }}"{% endif %}>{{ libelle_dossier(dos) }}</span>
-  {% else %}<span>{{ {"interrompu": "Interrompu : la tâche s'est arrêtée (tableau de bord redémarré ?). Refaire le dossier.", "pret": "Prêt : relis-le, puis postule sur le site.", "a_revoir": "À revoir avant envoi : voir les contrôles.", "echec": "Échec : " ~ (dos.erreur or ""), "importe": "Repris de l'ancienne recherche : les pièces telles qu'elles étaient, sans retouche."}.get(dos.etat) }}
+  {% elif dos.etat == "a_revoir" %}<span>À revoir avant envoi : voir <a href="{{ base_annonce }}onglet=analyse#controles">les contrôles</a>.
+  {% if dos.couverture is not none %} · couverture des mots-clés {{ dos.couverture }} %{% endif %}</span>
+  {% else %}<span>{{ {"interrompu": "Interrompu : la tâche s'est arrêtée (tableau de bord redémarré ?). Refaire le dossier.", "pret": "Prêt : relis-le, puis postule sur le site.", "echec": "Échec : " ~ (dos.erreur or ""), "importe": "Repris de l'ancienne recherche : les pièces telles qu'elles étaient, sans retouche."}.get(dos.etat) }}
   {% if dos.couverture is not none %} · couverture des mots-clés {{ dos.couverture }} %{% endif %}</span>{% endif %}
   {% if dos.etat != "en_cours" and not (dos.etat == "importe" and envoyee) %}<form method="post" action="/dossier/{{ f.empreinte }}/refaire" class="action-bandeau"><input type="hidden" name="retour" value="{{ base_dossier }}"><button class="discret">Refaire</button></form>{% endif %}
 </div>
@@ -246,15 +250,3 @@
   {% endif %}
 </div>
 {% endif %}
-
-{% if dos.controles %}
-<h2>Contrôles</h2>
-<div class="tableau"><table><tbody>
-{% for c in dos.controles %}<tr><td><span class="puce {{ 'B' if c.ok else 'retard' }}">{{ "ok" if c.ok else "à voir" }}</span></td><td class="petit">{{ c.cq }}</td><td class="petit muet">{{ c.detail }}</td></tr>{% endfor %}
-</tbody></table></div>
-{% endif %}
-
-{% for nom, texte in pieces %}
-<h2>{{ nom }}</h2>
-<div class="texte-annonce"{% if f.langue and nom in ("CV.md", "Lettre.md") %} lang="{{ f.langue }}"{% endif %}{% if commentable and nom in ("CV.md", "Lettre.md") %} data-commenter="{{ 'cv' if nom == 'CV.md' else 'lettre' }}"{% endif %}>{{ texte | texte_html }}</div>
-{% endfor %}

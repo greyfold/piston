@@ -9,8 +9,10 @@
 <title>{% block titre %}{% if reglage %}{{ reglage.nom }} · Réglages · {% endif %}Piston{% endblock %}</title>
 <link rel="preload" href="/static/polices/nunito-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/polices/quicksand-latin.woff2" as="font" type="font/woff2" crossorigin>
-{% from "_macros.html" import icone, flash_message, marque %}
+{% from "_macros.html" import icone, flash_message, marque, bouton_signaler %}
 <link rel="stylesheet" href="/static/style.css?v={{ version_css() }}">
+{# Le relevé des erreurs (signalement.js) se pose avant tout autre script, pour n'en manquer aucune. #}
+<script src="/static/signalement.js?v={{ version_css() }}"></script>
 <script src="/static/champs.js?v={{ version_css() }}" defer></script>
 <script src="/static/compositeur.js?v={{ version_css() }}" defer></script>
 </head>
@@ -19,7 +21,8 @@
    n'a que la marque, centrée. #}
 {% block barre %}
 {% if accueil %}
-<header class="barre-accueil">{{ marque() }}</header>
+{# À droite de la marque : ce qu'une page y ajoute (bloc `outils_barre`, la langue des conditions), puis « Signaler ». #}
+<header class="barre-accueil">{{ marque() }}<div class="outils-barre">{% block outils_barre %}{% endblock %}{{ bouton_signaler(signalement) }}</div></header>
 {% else %}
 {% include "_menu_lateral.html" %}
 {% include "_notifications.html" %}
@@ -46,6 +49,7 @@
 {% if cadre_reglages %}</div>{% endif %}
 </main>
 {% include "_connexion_ia.html" %}
+{% if signalement and signalement.relais %}{% include "_signalement.html" %}{% endif %}
 <script>
 // Notifications (volet à droite, _notifications.html) : s'ouvrent par le bouton du menu ou l'adresse
 // #notifications ; les ouvrir marque les passages comme vus (cookie lu par le serveur) et retire le compte.

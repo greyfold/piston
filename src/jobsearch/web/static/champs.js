@@ -348,10 +348,15 @@
   function libelleChoisi(select) { return select.value ? select.options[select.selectedIndex].textContent : ""; }
 
   // Le <select> du serveur reste le champ envoyé : il passe, caché, derrière une saisie qui filtre ses options.
+  // Toutes les listes déroulantes prennent cette forme ; sans [data-liste-recherche], la saisie ne s'écrit pas
+  // (.sans-recherche) : on choisit dans le panneau, au clavier les flèches et la première lettre.
+  function sansRecherche(boite) { return boite.classList.contains("sans-recherche"); }
   function listeRecherche(select) {
     var boite = el("div", "liste-recherche"), saisie = el("input"), panneau = el("ul", "panneau-liste");
+    if (!select.hasAttribute("data-liste-recherche")) boite.classList.add("sans-recherche");
     saisie.type = "text"; saisie.autocomplete = "off"; saisie.spellcheck = false;
-    saisie.placeholder = select.options[0].textContent;
+    if (select.options.length && !select.options[0].value) saisie.placeholder = select.options[0].textContent;
+    if (select.disabled) saisie.disabled = true;
     saisie.setAttribute("role", "combobox"); saisie.setAttribute("aria-autocomplete", "list");
     saisie.setAttribute("aria-expanded", "false"); saisie.setAttribute("aria-label", select.getAttribute("aria-label") || "");
     saisie.value = libelleChoisi(select);
@@ -362,11 +367,12 @@
     select.hidden = true;
   }
 
-  // Les valeurs déjà choisies dans les autres lignes : elles ne sont plus proposées ici.
+  // Les valeurs déjà choisies dans la même colonne des autres lignes : elles ne sont plus proposées ici
+  // (liste avec recherche seulement : un niveau ou un type se répète d'une ligne à l'autre).
   function prisesAilleurs(boite) {
-    var liste = boite.closest("[data-lignes]"), prises = {};
-    if (liste) liste.querySelectorAll(".liste-recherche select").forEach(function (s) {
-      if (s.value && !boite.contains(s)) prises[plier(s.value)] = true;
+    var liste = boite.closest("[data-lignes]"), nom = boite.querySelector("select").name, prises = {};
+    if (liste && !sansRecherche(boite)) liste.querySelectorAll(".liste-recherche select").forEach(function (s) {
+      if (s.value && s.name === nom && !boite.contains(s)) prises[plier(s.value)] = true;
     });
     return prises;
   }
@@ -386,8 +392,10 @@
     var saisie = boite.querySelector("input"), panneau = boite.querySelector("ul"), select = boite.querySelector("select");
     var prises = prisesAilleurs(boite), cle = plier(filtre || "").trim(), mots = cle.split(/\s+/).filter(Boolean);
     var groupes = [], parGroupe = new Map(), n = 0;
+    // Sans recherche, le choix vide (« Toutes les sources ») se choisit aussi, sauf dans un champ obligatoire.
+    var videChoisi = sansRecherche(boite) && !saisie.required;
     Array.prototype.forEach.call(select.options, function (o) {
-      if (!o.value || prises[plier(o.value)]) return;
+      if (o.disabled || (!o.value && !videChoisi) || (o.value && prises[plier(o.value)])) return;
       var texte = plier(o.textContent);
       if (!mots.every(function (m) { return texte.indexOf(m) >= 0; })) return;
       var g = o.parentNode.tagName === "OPTGROUP" ? o.parentNode : null;
@@ -428,11 +436,11 @@
   }
 
   function choisirDansListe(boite, valeur) {
-    var saisie = boite.querySelector("input"), select = boite.querySelector("select");
+    var saisie = boite.querySelector("input"), select = boite.querySelector("select"), avant = select.value;
     select.value = valeur;
     saisie.value = libelleChoisi(select);
     fermerListe(boite);
-    select.dispatchEvent(new Event("change", {bubbles: true}));
+    if (select.value !== avant) select.dispatchEvent(new Event("change", {bubbles: true}));   // pas d'envoi d'un filtre inchangé
   }
 
   // En quittant la saisie : vidée, plus rien n'est choisi ; un nom écrit en entier est choisi ; sinon le choix d'avant revient.
@@ -460,16 +468,49 @@
     if (item) {                                       // le clic ne prend pas le focus à la saisie
       e.preventDefault();
       if (item.hasAttribute("data-valeur")) choisirDansListe(boite, item.getAttribute("data-valeur"));
-    } else if (e.target.matches("input")) {
-      if (boite.querySelector("ul").hidden) { ouvrirListe(boite, ""); e.target.select(); e.preventDefault(); e.target.focus(); }
-      else fermerListe(boite);
+    } else if (e.target.matches("input") && !e.target.disabled) {
+      if (boite.querySelector("ul").hidden) {
+        ouvrirListe(boite, ""); if (!sansRecherche(boite)) e.target.select(); e.preventDefault(); e.target.focus();
+      } else fermerListe(boite);
     }
   });
+  // Sans recherche, la saisie n'accepte ni frappe, ni collage, ni dépôt : elle ne montre que le choix.
+  document.addEventListener("beforeinput", function (e) {
+    var b = saisieDe(e);
+    if (b && sansRecherche(b)) e.preventDefault();
+  });
+  var frappe = "", finFrappe = 0;
+  // Première(s) lettre(s) tapée(s) : comme une liste native, on va à l'option qui commence ainsi.
+  function allerALettre(boite, touche) {
+    var maintenant = Date.now();
+    frappe = maintenant - finFrappe < 700 ? frappe + touche : touche;
+    finFrappe = maintenant;
+    var panneau = boite.querySelector("ul");
+    if (panneau.hidden) ouvrirListe(boite, "");
+    var cle = plier(frappe), items = panneau.querySelectorAll("[role=option]");
+    var item = Array.prototype.filter.call(items, function (li) { return plier(li.textContent).indexOf(cle) === 0; })[0];
+    if (item) activer(boite, item);
+  }
   document.addEventListener("keydown", function (e) {
     var boite = saisieDe(e);
     if (!boite) return;
     var panneau = boite.querySelector("ul"), items = panneau.querySelectorAll("[role=option]");
     var rang = Array.prototype.indexOf.call(items, panneau.querySelector("li.actif"));
+    if (sansRecherche(boite) && e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      allerALettre(boite, e.key);
+      return;
+    }
+    if (sansRecherche(boite) && (e.key === " " || e.key === "Enter") && panneau.hidden) {
+      e.preventDefault();                             // Espace ou Entrée ouvre la liste, comme un <select>
+      ouvrirListe(boite, "");
+      return;
+    }
+    if (sansRecherche(boite) && e.key === " " && !panneau.hidden) {
+      e.preventDefault();
+      if (rang >= 0) choisirDansListe(boite, items[rang].getAttribute("data-valeur"));
+      return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (panneau.hidden) { ouvrirListe(boite, ""); return; }
@@ -619,6 +660,16 @@
     choix.addEventListener("change", function () {
       if (choix.form.requestSubmit) choix.form.requestSubmit(); else choix.form.submit();
     });
+  });
+  // Les saisies des listes déroulantes (.liste-recherche) comptent comme des champs texte : un formulaire sans
+  // bouton d'envoi n'est plus envoyé par Entrée dans sa recherche. On le rétablit ici.
+  document.addEventListener("keydown", function (e) {
+    var champ = e.target, form = champ.form;
+    if (e.key !== "Enter" || e.defaultPrevented || !form || champ.tagName !== "INPUT" || champ.closest(".liste-recherche")) return;
+    if (!form.querySelector(".liste-recherche")) return;
+    if (form.querySelector('button:not([type=button]):not([type=reset]), input[type=submit], input[type=image]')) return;
+    e.preventDefault();
+    if (form.requestSubmit) form.requestSubmit(); else form.submit();
   });
 
   // Réglage enregistré dès qu'un choix change (form[data-envoi-auto], Apparence) : l'apparence choisie se pose
@@ -886,7 +937,12 @@
 
   document.querySelectorAll("[data-telephone]").forEach(telephone);
   document.querySelectorAll("[data-date]").forEach(date);
-  document.querySelectorAll("select[data-liste-recherche]").forEach(listeRecherche);
+  // Toute liste déroulante de la page, sauf celle de l'indicatif (cachée sous l'indicatif affiché) et les listes
+  // à choix multiples.
+  document.querySelectorAll("select").forEach(function (select) {
+    if (select.multiple || select.size > 1 || select.closest(".telephone, .liste-recherche, [data-select-natif]")) return;
+    listeRecherche(select);
+  });
   document.querySelectorAll("[data-champ-lignes]").forEach(lignes);
   document.querySelectorAll("[data-apercu-pages]").forEach(apercuPages);
   document.querySelectorAll("iframe[data-hauteur-contenu]").forEach(hauteurContenu);

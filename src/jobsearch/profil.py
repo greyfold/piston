@@ -274,7 +274,7 @@ def terminer_accueil():
 
 # Conditions d'utilisation (web/templates/conditions.html) : la version acceptée, et quand. Une nouvelle version
 # (texte modifié) se fait accepter de nouveau à l'ouverture d'Aujourd'hui.
-VERSION_CONDITIONS = "2026-11-26"
+VERSION_CONDITIONS = "2026-12-10"     # 2026-12-10 : les signalements (point 7)
 CONDITIONS = "conditions_acceptees"
 
 

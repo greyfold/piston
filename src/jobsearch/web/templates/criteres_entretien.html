@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icone %}
+{% from "_macros.html" import icone, bouton_signaler %}
 {% from "_macros.html" import champ_puces %}
 {% from "_questions_criteres.html" import reponse_question, champs_criteres %}
 {% block titre %}Ce qui compte pour toi · Piston{% endblock %}
@@ -24,6 +24,7 @@
       <a class="retour-salle" href="/#premiers-pas">{{ icone("precedent") }}<span>Aujourd'hui</span></a>
       <h1>Ce qui compte pour toi</h1>
       {% if rang is not none %}<p class="etape-salle">Bien démarrer · {{ rang + 1 }} sur {{ total }}</p>{% endif %}
+      {{ bouton_signaler(signalement) }}
     </div>
     <div class="bande-entretien">
       <div class="dedans-salle">

@@ -1,0 +1,34 @@
+# Les signalements du volet « Signaler », publiés par le relais (services/relais-signalements) avec le compte du
+# projet : l'étiquette selon le genre écrit en tête du titre (« Erreur : » → bug, « Amélioration : » →
+# enhancement, « Question : » → question). Le jeton du relais n'a que la permission « Issues », avec laquelle
+# GitHub ignore les étiquettes ; celui de l'action les pose. Seules les issues ouvertes par le compte du projet et
+# portant la mention de l'application sont touchées ; le titre passe par l'environnement, jamais dans le script.
+name: signalements
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  etiqueter:
+    if: >-
+      github.event.issue.user.login == github.repository_owner &&
+      contains(github.event.issue.body, 'Envoyé depuis l''application')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Étiquette selon le genre du signalement
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITRE: ${{ github.event.issue.title }}
+          NUMERO: ${{ github.event.issue.number }}
+        run: |
+          case "$TITRE" in
+            "Erreur :"*) etiquette=bug ;;
+            "Amélioration :"*) etiquette=enhancement ;;
+            "Question :"*) etiquette=question ;;
+            *) exit 0 ;;
+          esac
+          gh issue edit "$NUMERO" --repo "$GITHUB_REPOSITORY" --add-label "$etiquette"

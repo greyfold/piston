@@ -28,7 +28,8 @@ La même application que sur Mac, sur Windows 11 (x64 d'abord, ARM64 ensuite). T
   empreinte vérifiée). La reconnaissance de Windows enverrait la voix à Microsoft.
 - **Courrier** : Outlook (classique) en lecture seule à la place d'Apple Mail ; Gmail par le connecteur Claude.
 - **Coffre à clés** : le gestionnaire d'identification de Windows (jeton Apify).
-- **Notifications** : toasts Windows ; un clic ramène l'application (`piston://ouvrir`).
+- **Notifications** : toasts Windows, au nom de Piston ; un clic ramène l'application à la page de la notification
+  (`piston://ouvrir?page=/dossier/…`, lu par `navigation.rs` ; seul un chemin du tableau de bord est suivi).
 
 ## Construire
 

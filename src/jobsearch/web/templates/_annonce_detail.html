@@ -1,6 +1,7 @@
 {# Le détail d'une annonce : l'en-tête (Nexus PageHeader) porte à droite « Postuler sur le site », « Ajouter un
    suivi » et le menu d'actions, la décision sous le titre pour une annonce à trancher ; dessous, les onglets
-   Dossier (s'il existe, ouvert par défaut), Adéquation, Sources, Journal (et Entretien quand une fiche existe).
+   Dossier (s'il existe, ouvert par défaut), Adéquation, Analyse (les contrôles et les pièces écrites du dossier,
+   s'il existe), Sources, Journal (et Entretien quand une fiche existe).
    Inclus par annonce.html (la page de l'annonce) et par le volet de droite des vues liste-détail (_volet_detail.html).
    Le contexte vient de `contexte_annonce` (app.py) : `base_onglets` est l'adresse de la page qui le montre,
    `retour_detail` celle de l'onglet ouvert ; `retour_entete` (lien, nom) et `niveau_titre` sont posés par
@@ -19,7 +20,7 @@
   {% if f.statut in ("A", "B", "nouvelle") and fonctions.trancher %}{{ decision(f, raisons, retour, fonctions) }}{% endif %}
 {% endcall %}
 
-{% set onglets = ([("dossier", "Dossier")] if dos else []) + [("adequation", "Adéquation"), ("sources", "Sources"), ("journal", "Journal")] %}
+{% set onglets = ([("dossier", "Dossier")] if dos else []) + [("adequation", "Adéquation")] + ([("analyse", "Analyse")] if dos else []) + [("sources", "Sources"), ("journal", "Journal")] %}
 {% if ent %}{% set onglets = onglets + [("entretien", "Entretien")] %}{% endif %}
 <nav class="onglets-annonce" aria-label="Vues de l'annonce">
   {% for cle, libelle in onglets %}
@@ -110,6 +111,24 @@
   </section>
   {% endif %}
   {% include "_dossier.html" %}
+
+{% elif onglet == "analyse" %}
+  {# Ce que la préparation du dossier a vérifié (contrôles) et écrit (Analyse.md, CV, lettre, envoi), en texte.
+     Les retouches se demandent dans l'onglet Dossier, sur l'aperçu des documents. #}
+  {% if dos.controles %}
+  <h2 id="controles">Contrôles</h2>
+  <div class="tableau"><table><tbody>
+  {% for c in dos.controles %}<tr><td><span class="puce {{ 'B' if c.ok else 'retard' }}">{{ "ok" if c.ok else "à voir" }}</span></td><td class="petit">{{ c.cq }}</td><td class="petit muet">{{ c.detail }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% endif %}
+  {% for nom, texte in pieces %}
+  <h2>{{ nom }}</h2>
+  <div class="texte-annonce"{% if f.langue and nom in ("CV.md", "Lettre.md") %} lang="{{ f.langue }}"{% endif %}>{{ texte | texte_html }}</div>
+  {% endfor %}
+  {% if not dos.controles and not pieces %}
+  {% call etat_vide("dossier", "Rien à analyser pour l'instant", titre_balise="h2", compact=true,
+       description="Les contrôles et les pièces écrites apparaîtront ici dès que le dossier sera prêt.") %}{% endcall %}
+  {% endif %}
 
 {% elif onglet == "sources" %}
   <div class="carte">
@@ -209,6 +228,7 @@
     </form>
     <div class="boutons">
       {{ bouton_action(f, "relance_faite", "Relance faite", retour) }}
+      {% if f.echeance or f.relance_le %}{{ bouton_action(f, "reporter", "Reporter d'une semaine", retour, champs={"jours": 7}) }}{% endif %}
       {{ bouton_action(f, "accuse", "Accusé reçu", retour) }}
       {{ bouton_action(f, "reponse", "Réponse reçue", retour) }}
     </div>

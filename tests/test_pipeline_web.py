@@ -686,6 +686,32 @@ def test_sans_fiche_pas_d_onglet(web, reg):
     assert 'aria-current="page">Adéquation' in page                   # onglet inconnu : l'adéquation
 
 
+def test_onglet_analyse_montre_controles_et_pieces(web, reg, tmp_path):
+    """Les contrôles et les pièces écrites du dossier ont leur onglet, Analyse, entre Adéquation et Sources ;
+    l'onglet Dossier ne les montre plus, et son bandeau « à revoir » y mène."""
+    import json
+    from jobsearch import dossier as dmod
+    e = annonce(reg, statut="retenue", texte=FR)
+    (tmp_path / "Analyse.md").write_text("## Angle proposé\n\nTransformation.", encoding="utf-8")
+    (tmp_path / "CV.md").write_text("# Camille\n\nPilotage de projets.", encoding="utf-8")
+    reg.cx.executescript(dmod.SCHEMA)
+    reg.cx.execute("INSERT INTO dossiers (empreinte, etat, chemin, controles) VALUES (?,?,?,?)",
+                   (e, "a_revoir", str(tmp_path), json.dumps([{"cq": "CQ-04 Lettre sur une page", "ok": False,
+                                                               "detail": "1,2 page"}])))
+    reg.commit()
+    page = web.get("/annonce/%s" % e).text
+    assert page.index(">Adéquation") < page.index(">Analyse") < page.index(">Sources")
+    assert "CQ-04 Lettre sur une page" not in page and "<h2>Analyse.md</h2>" not in page
+    assert 'href="/annonce/%s?onglet=analyse#controles">les contrôles</a>' % e in page
+    page = web.get("/annonce/%s?onglet=analyse" % e).text
+    assert 'aria-current="page">Analyse' in page and 'id="controles"' in page and "CQ-04 Lettre sur une page" in page
+    assert "<h2>Analyse.md</h2>" in page and "<h2>CV.md</h2>" in page and "Pilotage de projets" in page
+    assert "Lettre.md" not in page and "data-commenter" not in page
+    sans = annonce(reg, statut="A", texte=FR, titre="Autre poste")
+    page = web.get("/annonce/%s?onglet=analyse" % sans).text           # sans dossier : pas d'onglet Analyse
+    assert "?onglet=analyse" not in page and 'aria-current="page">Adéquation' in page
+
+
 def test_postuler_sur_le_site_puis_les_fichiers_a_joindre(web, reg, tmp_path):
     """« Remplir avec Claude » n'est plus proposé : « Postuler sur le site » ouvre le formulaire officiel, note
     le clic, et l'onglet Dossier montre alors les fichiers à joindre, un par un ou tous ensemble."""
@@ -795,7 +821,7 @@ def test_reglages_sans_dossier_et_comptes_mail_dans_connecteurs(web):
     assert r.status_code == 303 and r.headers["location"].endswith("#apple-mail")
     assert profil.comptes_courrier() == ["iCloud", "Travail"]
     page = web.get("/connecteurs").text                                           # une valeur par champ (champ_lignes)
-    assert 'name="comptes" value="iCloud"' in page and 'name="comptes" value="Travail"' in page and "<textarea" not in page
+    assert 'name="comptes" value="iCloud"' in page and 'name="comptes" value="Travail"' in page and "<textarea" not in page.split('<dialog class="volet droite signalement"')[0]
     web.post("/connecteurs/apple-mail/comptes", data={"comptes": ["iCloud", "", "Perso"]})
     assert profil.comptes_courrier() == ["iCloud", "Perso"]
     assert web.get("/premiers-pas/dossier?formulaire=1").status_code == 200       # toujours l'entretien
@@ -920,3 +946,42 @@ def test_bandeau_meme_employeur(web, reg):
 
     volet = web.get("/?ensuite=1&sel=" + oui).text                           # le détail d'un oui, à droite
     assert "Même employeur : tu as aussi dit oui à" in volet and '<a href="/annonce/%s">Responsable produit</a>' % envoyee in volet
+
+
+def test_relances_dues_se_reportent(web, reg):
+    """Snooze des relances : une à une par le menu à l'horloge, ou toutes d'un coup ; aucune ne compte comme faite."""
+    from jobsearch.db import aujourdhui, plus_jours
+    a = annonce(reg, entreprise="Alpha SA", statut="candidature", postulee_le="2026-01-05", echeance="2026-01-15")
+    b = annonce(reg, entreprise="Beta SA", statut="candidature", postulee_le="2026-01-05", echeance="2026-01-15")
+    page = web.get("/?ensuite=1").text
+    assert page.count('aria-label="Reporter la relance"') == 2 and page.count("Tout reporter d'une semaine") == 1
+    r = web.post("/action", data={"empreinte": a, "type": "reporter", "jours": "3", "retour": "/?ensuite=1#relances"},
+                 follow_redirects=False)
+    assert r.status_code == 303 and "ok=1" in r.headers["location"] and r.headers["location"].endswith("#relances")
+    reg.cx.rollback()
+    assert reg.get(a)["echeance"] == plus_jours(aujourdhui(), 3)
+    page = web.get("/?ensuite=1").text
+    tete = page.split('<div class="tete-titre-liste"><h2 class="section-base titre-liste" id="relances">')[1].split("</ul>")[0]
+    assert 'action="/relances/reporter"' in tete.split('<ul class="liste-volet">')[0]   # un seul bouton, dans le titre
+    r = web.post("/relances/reporter", data={"jours": "7"}, follow_redirects=False)
+    from urllib.parse import unquote
+    assert "1 relance reportée au %s" % ".".join(reversed(plus_jours(aujourdhui(), 7).split("-")[1:])) \
+        in unquote(r.headers["location"])
+    reg.cx.rollback()
+    assert reg.get(a)["echeance"] == plus_jours(aujourdhui(), 3)          # pas due : pas touchée
+    assert reg.get(b)["echeance"] == plus_jours(aujourdhui(), 7)
+    assert not any(j["texte"].startswith("relance n°") for j in reg.journal(b))
+    assert 'id="relances"' not in web.get("/?ensuite=1").text
+    r = web.post("/relances/reporter", data={"jours": "7"}, follow_redirects=False)
+    assert "Aucune relance due" in unquote(r.headers["location"])
+    r = web.post("/relances/reporter", data={"jours": "deux"}, follow_redirects=False)
+    assert r.status_code == 303                                          # rien de dû : rien à refuser
+
+
+def test_relances_sans_relance_due_pas_de_section(web, reg):
+    """Seulement des candidatures à classer (deux relances faites) : pas de section « Relances dues » vide, ni de
+    message à leur sujet sur Aujourd'hui ; elles se classent depuis Candidatures."""
+    annonce(reg, statut="candidature", postulee_le="2026-01-05", echeance="2026-01-15",
+            prochaine_action="Considérer comme sans réponse")
+    page = web.get("/?ensuite=1").text
+    assert 'id="relances"' not in page and "deux relances sans réponse" not in page

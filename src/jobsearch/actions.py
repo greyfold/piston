@@ -9,7 +9,7 @@ raison, et laisse une trace dans la table `actions`.
 import json
 import re
 
-from .db import ENVOYEES, aujourdhui, maintenant, plus_jours
+from .db import ENVOYEES, PIPELINE, aujourdhui, maintenant, plus_jours
 
 RELANCE_1, RELANCE_2 = 10, 21
 
@@ -18,6 +18,7 @@ TYPES = {
     "annuler_go": "Oui annulé", "postuler": "Formulaire officiel ouvert",
     "candidature": "Marquer envoyée", "entretien": "Entretien", "offre": "Offre",
     "refus": "Refus", "sans_suite": "Classée sans suite", "note": "Note", "echeance": "Échéance", "relance_faite": "Relance faite",
+    "reporter": "Relance reportée",
     "accuse": "Accusé de réception", "reponse": "Réponse reçue",
     "flag_rh": "Flag RH", "unflag_rh": "Retirer le flag RH",
     "jobroom_saisie": "Preuve Job-Room saisie", "jobroom_refus": "Refus reporté sur Job-Room",
@@ -177,6 +178,22 @@ def _appliquer(reg, emp, t, d):
             ch.update(relance_le=None, prochaine_action="Considérer comme sans réponse")
         ch["echeance"] = ch["relance_le"]
         reg.noter(emp, "relance n°%d" % n)
+    elif t == "reporter":
+        # La relance revient plus tard sans compter comme faite : quand on ne sait plus trop où on en est
+        # avec cet employeur, on repart de zéro pour quelques jours. Le compte des relances ne bouge pas.
+        if ancien not in PIPELINE:
+            raise ActionRefusee("seule une candidature en cours a une relance à reporter")
+        try:
+            n = int(d.get("jours") or 7)
+        except (TypeError, ValueError):
+            raise ActionRefusee("nombre de jours illisible : %s" % d.get("jours"))
+        if not 1 <= n <= 60:
+            raise ActionRefusee("une relance se reporte de 1 à 60 jours")
+        date = plus_jours(aujourdhui(), n)
+        ch["echeance"] = date
+        if f.get("relance_le") or ancien == "candidature":
+            ch["relance_le"] = date
+        reg.noter(emp, "relance reportée au %s" % date)
     elif t == "accuse":
         ch.update(accuse_le=_date(d.get("date")))
     elif t == "reponse":
@@ -223,6 +240,8 @@ def _appliquer(reg, emp, t, d):
         TYPES[t], " · %s → %s" % (ancien, nouveau) if nouveau != ancien else "",
         " · " + ", ".join(raisons) if raisons else ""))
     msg = "%s — %s : %s" % (f.get("entreprise"), f.get("titre"), TYPES[t])
+    if t == "reporter":
+        msg += " au %s" % ".".join(reversed(ch["echeance"].split("-")[1:]))
     if t == "candidature" and meme:
         alerte = "même poste déjà engagé : %s" % "; ".join(decrire(g) for g, _ in meme)
         reg.noter(emp, "alerte · " + alerte)

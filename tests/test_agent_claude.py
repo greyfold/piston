@@ -55,11 +55,14 @@ def test_echec_de_lancement_note(reg, sans_preparation, monkeypatch):
 
 def test_etats_et_notifications(reg, sans_preparation, monkeypatch):
     vus = []
-    monkeypatch.setattr("jobsearch.notify.notifier", lambda titre, texte, urgent=False: vus.append((titre, texte, urgent)))
+    monkeypatch.setattr("jobsearch.notify.notifier",
+                        lambda titre, texte, urgent=False, **k: vus.append((titre, texte, urgent, k)))
     t = agent_claude.lancer(reg, "jobroom")
     agent_claude.noter(reg, t, "connexion", "Job-Room")
     assert agent_claude.derniere(reg, "jobroom")["etat"] == "connexion"
     assert vus[-1][0] == "Job-Room : connecte-toi" and "Navigateur" in vus[-1][1] and vus[-1][2]
+    assert vus[-1][3] == {"lien": "/navigateur", "bouton": "Ouvrir le navigateur"}    # une seule notification, à bouton
+    assert len(vus) == 1
     with pytest.raises(ValueError):
         agent_claude.noter(reg, t, "nimporte")
 
@@ -199,7 +202,6 @@ def test_preremplissage_sans_claude_passe_par_la_vm(reg, sans_preparation, monke
 
 def test_balayage_garde_la_tache_active_recente_et_note_arret_la_perdue(reg, sans_preparation, monkeypatch):
     monkeypatch.setattr("jobsearch.notify.notifier", lambda *a, **k: None)
-    monkeypatch.setattr("jobsearch.notify.alerte_action", lambda *a, **k: None)
     recente = agent_claude.lancer(reg, "jobroom")
     agent_claude.noter(reg, recente, "connexion")
     agent_claude._balayer(reg)

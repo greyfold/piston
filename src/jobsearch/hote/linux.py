@@ -79,17 +79,15 @@ class Coffre:
             return False
 
 
-def notifier(titre, texte, urgent=False):
+def notifier(titre, texte, urgent=False, lien="/", bouton=None):
+    """`notify-send` ne sait pas ramener l'application : ce qui demande une action est marqué urgent."""
+    urgent = urgent or bool(bouton)
     try:
         subprocess.run(["notify-send", "--app-name=Piston", "--urgency=%s" % ("critical" if urgent else "normal"),
                         titre, texte[:900]], check=False, timeout=10, capture_output=True)
         return True
     except (OSError, subprocess.SubprocessError):
         return False
-
-
-def alerte_action(titre, texte, bouton):
-    return notifier(titre, texte[:400], urgent=True)
 
 
 def region(env=None):

@@ -40,52 +40,52 @@ MODELES_CV = {
     "classique": {
         "nom": "Classique",
         "description": "Arial, titres bleu nuit. Sobre et lisible partout : le choix sûr pour tous les secteurs.",
-        "police": "Arial", "taille": 10, "titre": 20, "h1": 12, "h2": 10.5,
+        "police": "Arial", "taille": 8, "titre": 18, "h1": 10, "h2": 8.5,
         "titres": TITRES, "encre": ENCRE, "marges": (2, 1.8), "avant_h1": 10, "apres_h1": 3,
         "majuscules": False, "petites_capitales": False, "filet": None, "centre": False,
         "web": {"google": "Roboto:wght@400;500;700", "pile": "Roboto, Arial, 'Liberation Sans', sans-serif",
-                "corps": "10.5pt/1.45", "encre": "#2b2f33", "titres": "#2D3355", "poste": "#2D3355",
-                "titre": "20pt", "h1": "12.5pt", "filet": "1px solid #d8dce4", "page": "16mm 18mm"},
+                "corps": "8.5pt/1.45", "encre": "#2b2f33", "titres": "#2D3355", "poste": "#2D3355",
+                "titre": "18pt", "h1": "10.5pt", "filet": "1px solid #d8dce4", "page": "16mm 18mm"},
     },
     "moderne": {
         "nom": "Moderne",
         "description": "Calibri, sections en capitales soulignées d'un filet bleu pétrole. Net et actuel : tech, services, start-up.",
-        "police": "Calibri", "taille": 10.5, "titre": 22, "h1": 11, "h2": 10.5,
+        "police": "Calibri", "taille": 8.5, "titre": 20, "h1": 9, "h2": 8.5,
         "titres": "1E4D5C", "encre": "222222", "marges": (2, 1.8), "avant_h1": 12, "apres_h1": 4,
         "majuscules": True, "petites_capitales": False, "filet": ("1E4D5C", 8), "centre": False,
         "web": {"google": "Carlito:wght@400;700", "pile": "Calibri, Carlito, 'Liberation Sans', sans-serif",
-                "corps": "10.5pt/1.4", "encre": "#222222", "titres": "#1E4D5C", "poste": "#222222",
-                "titre": "22pt", "h1": "11pt", "filet": "1.5px solid #1E4D5C", "page": "16mm 18mm"},
+                "corps": "8.5pt/1.4", "encre": "#222222", "titres": "#1E4D5C", "poste": "#222222",
+                "titre": "20pt", "h1": "9pt", "filet": "1.5px solid #1E4D5C", "page": "16mm 18mm"},
     },
     "executif": {
         "nom": "Exécutif",
         "description": "Cambria, en-tête centré, sections en petites capitales. Formel : direction, finance, droit, secteur public.",
-        "police": "Cambria", "taille": 10.5, "titre": 20, "h1": 12, "h2": 10.5,
+        "police": "Cambria", "taille": 8.5, "titre": 18, "h1": 10, "h2": 8.5,
         "titres": "111111", "encre": "222222", "marges": (2.2, 1.8), "avant_h1": 12, "apres_h1": 4,
         "majuscules": False, "petites_capitales": True, "filet": ("555555", 4), "centre": True,
         "web": {"google": "Caladea:wght@400;700", "pile": "Cambria, Caladea, 'Liberation Serif', serif",
-                "corps": "10.5pt/1.4", "encre": "#222222", "titres": "#111111", "poste": "#222222",
-                "titre": "20pt", "h1": "12pt", "filet": "1px solid #555555", "page": "16mm 20mm"},
+                "corps": "8.5pt/1.4", "encre": "#222222", "titres": "#111111", "poste": "#222222",
+                "titre": "18pt", "h1": "10pt", "filet": "1px solid #555555", "page": "16mm 20mm"},
     },
     "compact": {
         "nom": "Compact",
         "description": "Arial plus petit, marges étroites, espacements serrés. Pour un long parcours qui doit tenir en deux pages.",
-        "police": "Arial", "taille": 9.5, "titre": 16, "h1": 10.5, "h2": 9.5,
-        "titres": "111111", "encre": "1F2933", "marges": (1.6, 1.3), "avant_h1": 7, "apres_h1": 2,
+        "police": "Arial", "taille": 7.5, "titre": 14, "h1": 8.5, "h2": 7.5,
+        "titres": "111111", "encre": "1F2933", "marges": (1.6, 1.3), "avant_h1": 7, "apres_h1": 2, "serre": True,
         "majuscules": True, "petites_capitales": False, "filet": ("999999", 4), "centre": False,
         "web": {"google": "Arimo:wght@400;700", "pile": "Arial, Arimo, 'Liberation Sans', sans-serif",
-                "corps": "9.5pt/1.3", "encre": "#1F2933", "titres": "#111111", "poste": "#1F2933",
-                "titre": "16pt", "h1": "10.5pt", "filet": "1px solid #999999", "page": "12mm 15mm"},
+                "corps": "7.5pt/1.3", "encre": "#1F2933", "titres": "#111111", "poste": "#1F2933",
+                "titre": "14pt", "h1": "8.5pt", "filet": "1px solid #999999", "page": "12mm 15mm"},
     },
     "epure": {
         "nom": "Épuré",
         "description": "Georgia, noir et gris seulement, beaucoup d'air, aucun filet. Élégant : création, communication, enseignement.",
-        "police": "Georgia", "taille": 10.5, "titre": 22, "h1": 12, "h2": 10.5,
+        "police": "Georgia", "taille": 8.5, "titre": 20, "h1": 10, "h2": 8.5,
         "titres": "111111", "encre": "333333", "marges": (2.2, 2), "avant_h1": 14, "apres_h1": 4,
         "majuscules": False, "petites_capitales": False, "filet": None, "centre": False,
         "web": {"google": "Gelasio:wght@400;700", "pile": "Georgia, Gelasio, 'DejaVu Serif', serif",
-                "corps": "10.5pt/1.5", "encre": "#333333", "titres": "#111111", "poste": "#333333",
-                "titre": "22pt", "h1": "12pt", "filet": "none", "page": "18mm 20mm"},
+                "corps": "8.5pt/1.5", "encre": "#333333", "titres": "#111111", "poste": "#333333",
+                "titre": "20pt", "h1": "10pt", "filet": "none", "page": "18mm 20mm"},
     },
 }
 DEFAUT_CV = "classique"
@@ -206,7 +206,7 @@ REGLES_ATS = (
     "Une seule colonne, lue de haut en bas : aucun tableau, cadre, zone de texte ni deuxième colonne.",
     "Nom et coordonnées dans le corps du document, jamais dans l'en-tête ou le pied de page.",
     "Intitulés de sections usuels (Profil, Expérience, Compétences, Formation…), que les logiciels reconnaissent.",
-    "Polices courantes, texte de 9,5 à 11 points ; ni icône ni barre de niveau. La photo, si tu en mets une, est la seule image : les logiciels l'ignorent.",
+    "Polices courantes, texte de 7,5 à 8,5 points ; ni icône ni barre de niveau. La photo, si tu en mets une, est la seule image : les logiciels l'ignorent.",
     "Puces simples et dates au même format partout (MM.AAAA) ; Word et PDF au texte sélectionnable.",
 )
 
@@ -338,8 +338,8 @@ def fabriquer(cible, piece, modele=None):
     s.left_margin = s.right_margin = Cm(cote)
     s.top_margin, s.bottom_margin = (Cm(haut), Cm(haut)) if cv else (Cm(2.5), Cm(2.2))
     styles = doc.styles
-    taille = m["taille"] if cv else 11
-    serre = cv and m["taille"] < 10                             # modèle compact : espacements resserrés
+    taille = m["taille"] if cv else 9
+    serre = cv and m.get("serre", False)                        # modèle compact : espacements resserrés
 
     normal = styles["Normal"]
     _police(normal, taille, **police)
@@ -360,16 +360,16 @@ def fabriquer(cible, piece, modele=None):
     compact.paragraph_format.first_line_indent = Cm(-0.3)
 
     titre = styles["Title"]
-    _police(titre, m["titre"] if cv else 16, True, m["titres"], **police)
+    _police(titre, m["titre"] if cv else 14, True, m["titres"], **police)
     _paragraphe(titre, 0, 2, 1.0, suivant=True)
     _sans_bordure(titre)
 
     h1 = styles["Heading 1"]
-    _police(h1, m["h1"] if cv else 12, True, m["titres"], **police)
+    _police(h1, m["h1"] if cv else 10, True, m["titres"], **police)
     _paragraphe(h1, m["avant_h1"] if cv else 10, m["apres_h1"] if cv else 3, 1.0, suivant=True)
 
     h2 = styles["Heading 2"]
-    _police(h2, m["h2"] if cv else 11, True, m["encre"], **police)
+    _police(h2, m["h2"] if cv else 9, True, m["encre"], **police)
     _paragraphe(h2, 4 if serre else 6, 1, 1.0, suivant=True)
 
     for st in (titre, h1, h2):

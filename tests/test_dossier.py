@@ -106,7 +106,7 @@ def test_cv_trop_long_raccourci_jusqu_a_deux_pages(reg, isole, monkeypatch):
         "cq": "CQ-13 CV sur 2 pages au plus", "ok": True, "detail": "2 pages"}
     consigne = c.appels[4][1]
     assert "fait 3 pages" in consigne and "guide de CV de Harvard" in consigne
-    assert "portent 1 ligne(s) : supprime au moins 4 lignes entières" in consigne   # une ligne déborde
+    assert "portent 1 ligne(s) : supprime 4 lignes entières du rendu, pas beaucoup plus" in consigne   # une ligne déborde
     assert any("CV raccourci · 3 → 2 pages" in j["texte"] for j in reg.journal(e))
 
 
@@ -133,6 +133,112 @@ def test_aucune_ecriture_ouverte_pendant_les_appels_au_moteur(reg, isole, monkey
     monkeypatch.setattr(dossier, "_appel", lambda *a: ouvertes.append(reg.cx.in_transaction) or appel(*a))
     dossier.produire(reg, e, c=FluxFaux([ANALYSE, CV, LETTRE, ENVOI, CV, CV]))
     assert len(ouvertes) == 4 + dossier.RACCOURCIS_MAX and not any(ouvertes)
+
+
+# 10.12 : « Refaire » sert à appliquer les règles actuelles ou un nouveau modèle, pas à changer le contenu.
+
+
+def test_premier_dossier_sans_version_precedente(reg, isole):
+    e = annonce(reg, statut="retenue", texte="We are looking for an AI Product Manager. " * 5, langue="en")
+    c = FluxFaux([ANALYSE, CV, LETTRE, ENVOI])
+    dossier.produire(reg, e, c=c)
+    assert not any("_precedent>" in m or "pas pour en changer le contenu" in m for _, m in c.appels)
+    assert not list(Path(dossier.etat(reg, e)["chemin"]).glob("*.avant-refaire.md"))
+
+
+@pytest.mark.parametrize("autre_jour", [False, True])
+def test_refaire_part_de_la_version_d_avant(reg, isole, monkeypatch, autre_jour):
+    e = annonce(reg, statut="retenue", texte="We are looking for an AI Product Manager. " * 5, langue="en")
+    dossier.produire(reg, e, c=FluxFaux([ANALYSE, CV, LETTRE, ENVOI]))
+    avant = Path(dossier.etat(reg, e)["chemin"])
+    if autre_jour:                                              # refait un autre jour : un nouveau dossier
+        monkeypatch.setattr(dossier, "nom_dossier", lambda f: "2026-12-11 - refait")
+    dossier.demarrer(reg, e)                                   # le clic sur Refaire
+    dossier.demarrer(reg, e)                                   # puis la tâche : la copie n'est pas refaite
+    nouveau = Path(dossier.etat(reg, e)["chemin"])
+    assert (nouveau != avant) == autre_jour
+    assert (nouveau / "CV.avant-refaire.md").read_text() == CV and (nouveau / "Analyse.avant-refaire.md").read_text() == ANALYSE
+    c = FluxFaux([ANALYSE, CV.replace("2 weeks", "two weeks"), LETTRE, ENVOI])
+    dossier.produire(reg, e, c=c)
+    for (tache, message), piece, texte in zip(c.appels, ("analyse", "cv", "lettre", "envoi"), (ANALYSE, CV, None, None)):
+        assert "<%s_precedent>" % piece in message and "pas pour en changer le contenu" in message
+        assert "<tache>" in message and message.index("pas pour en changer") > message.index("<tache>")
+        if texte:
+            assert texte.strip() in message.split("<%s_precedent>" % piece)[1]
+    assert "<cv_precedent>" not in c.appels[0][1] and "<analyse_precedent>" not in c.appels[1][1]
+    assert (nouveau / "CV.avant-refaire.md").read_text() == CV                 # la version d'avant reste là
+    assert "two weeks" in (nouveau / "CV.md").read_text()
+
+
+def test_refaire_ecarte_la_copie_d_une_piece_disparue(reg, isole):
+    e = annonce(reg, statut="retenue", texte="We are looking for an AI Product Manager. " * 5, langue="en")
+    dossier.produire(reg, e, c=FluxFaux([ANALYSE, CV, LETTRE, ENVOI]))
+    chemin = Path(dossier.etat(reg, e)["chemin"])
+    dossier.demarrer(reg, e)
+    reg.cx.execute("UPDATE dossiers SET etat='echec' WHERE empreinte=?", (e,))
+    (chemin / "Lettre.md").unlink()                             # un dossier en échec sans lettre
+    dossier.demarrer(reg, e)
+    assert not (chemin / "Lettre.avant-refaire.md").exists() and (chemin / "CV.avant-refaire.md").exists()
+
+
+# 10.12 : un nouveau modèle de CV s'applique aussi aux dossiers déjà écrits, pas encore envoyés, sans IA.
+
+
+def _modele_du_cv(reg, e):
+    from jobsearch import apercu
+    f, d = reg.get(e), dossier.etat(reg, e)
+    return apercu.modele_du_docx(Path(d["chemin"]) / dossier.nom_fichier(f, "cv"))
+
+
+def test_remise_en_page_avec_le_nouveau_modele(reg, isole):
+    from jobsearch import profil
+    pret = annonce(reg, entreprise="Pret SA", statut="retenue", texte="We need an AI Product Manager. " * 5, langue="en")
+    envoye = annonce(reg, entreprise="Envoye SA", statut="retenue", texte="We need an AI Product Manager. " * 5, langue="en")
+    for e in (pret, envoye):
+        dossier.produire(reg, e, c=FluxFaux([ANALYSE, CV, LETTRE, ENVOI]))
+    reg.maj(envoye, statut="candidature")
+    importe = annonce(reg, entreprise="Ancien SA", statut="retenue", texte="x")
+    reg.cx.execute("INSERT INTO dossiers (empreinte, etat, chemin) VALUES (?, 'importe', ?)", (importe, str(isole)))
+    assert dossier.a_remettre_en_page(reg) == [pret]                   # ni envoyé, ni repris de l'ancienne recherche
+    assert _modele_du_cv(reg, pret) == "classique"
+    profil.poser_modele_cv("moderne")
+    cv = (Path(dossier.etat(reg, pret)["chemin"]) / "CV.md").read_text()
+    assert dossier.remettre_en_page(reg, pret) in ("pret", "a_revoir")
+    assert _modele_du_cv(reg, pret) == "moderne" and _modele_du_cv(reg, envoye) == "classique"
+    assert (Path(dossier.etat(reg, pret)["chemin"]) / "CV.md").read_text() == cv            # le texte ne change pas
+    assert any(j["texte"].startswith("CV remis en page · modèle Moderne") for j in reg.journal(pret))
+    assert dossier.remettre_en_page(reg, envoye) is None
+
+
+def test_remise_en_page_saute_un_dossier_en_preparation(reg, isole):
+    e = annonce(reg, statut="retenue", texte="We need an AI Product Manager. " * 5, langue="en")
+    dossier.produire(reg, e, c=FluxFaux([ANALYSE, CV, LETTRE, ENVOI]))
+    dossier.demarrer(reg, e)                                           # « Refaire » vient d'être cliqué
+    assert dossier.a_remettre_en_page(reg) == [] and dossier.remettre_en_page(reg, e) is None
+    assert dossier.etat(reg, e)["etat"] == "en_cours"
+
+
+def test_remise_en_page_en_tache_et_notification(reg, isole, monkeypatch, tmp_path):
+    import threading
+    from jobsearch import notify, profil
+    from jobsearch.db import Registre
+    bon = annonce(reg, entreprise="Bon SA", statut="retenue", texte="We need an AI Product Manager. " * 5, langue="en")
+    casse = annonce(reg, entreprise="Casse SA", statut="retenue", texte="We need an AI Product Manager. " * 5, langue="en")
+    for e in (bon, casse):
+        dossier.produire(reg, e, c=FluxFaux([ANALYSE, CV, LETTRE, ENVOI]))
+    (Path(dossier.etat(reg, casse)["chemin"]) / "Envoi.md").unlink()     # une pièce manquante : on passe au suivant
+    reg.commit()
+    assert dossier.remettre_en_page_en_tache(Registre(tmp_path / "vide.db")) == 0     # rien à faire, aucune tâche
+    profil.poser_modele_cv("compact")
+    envoyees = []
+    monkeypatch.setattr(dossier, "Registre", lambda: Registre(tmp_path / "test.db"))
+    monkeypatch.setattr(notify, "notifier", lambda titre, texte, **k: envoyees.append((titre, texte)))
+    assert dossier.remettre_en_page_en_tache(reg) == 2
+    for t in threading.enumerate():
+        if t.name == "remise-en-page":
+            t.join(10)
+    assert envoyees and envoyees[0][0] == "CV remis en page" and envoyees[0][1].startswith("1 dossier avec le nouveau modèle")
+    assert _modele_du_cv(reg, bon) == "compact" and _modele_du_cv(reg, casse) == "classique"
 
 
 def test_harvard_dans_chaque_ecriture_du_cv():

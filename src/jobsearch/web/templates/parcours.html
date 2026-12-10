@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icone, fil_entretien, compositeur %}
+{% from "_macros.html" import icone, fil_entretien, compositeur, bouton_signaler %}
 {% block titre %}Ton parcours · Piston{% endblock %}
 {# Mode concentré : pas de barre de menu. Pendant l'entretien, la page prend toute la fenêtre ; le message
    du passage précédent s'affiche au-dessus de la saisie plutôt qu'en haut. #}
@@ -91,6 +91,7 @@
       <a class="retour-salle" href="{{ retour.href }}">{{ icone("precedent") }}<span>{{ retour.nom }}</span></a>
       <h1>Ton parcours</h1>
       {% if rang is not none %}<p class="etape-salle">Bien démarrer · {{ rang + 1 }} sur {{ total }}</p>{% endif %}
+      {{ bouton_signaler(signalement) }}
     </div>
     <div class="bande-entretien">
       <div class="dedans-salle">

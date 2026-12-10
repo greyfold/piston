@@ -395,6 +395,15 @@ def peupler_scenario_complet(reg, tmp_path: Path) -> dict[str, Any]:
         ),
     )
 
+    # Consommation de l'IA : quelques appels récents, pour auditer la page remplie (chiffres, tableaux).
+    from jobsearch import consommation, moteur
+    for nom, entree, cache, sortie, modele in (("évaluation", 1200, 18000, 650, "claude-sonnet-5-5"),
+                                                ("dossier", 4200, 21000, 3900, "claude-opus-5-5"),
+                                                ("lecture d'une annonce", 900, 0, 240, "claude-haiku-5-5")):
+        consommation.noter(moteur.Tache(nom, ""), moteur.Resultat("", usage={
+            "input_tokens": entree, "cache_read_input_tokens": cache, "output_tokens": sortie}, modele=modele),
+            "claude", reg)
+
     reg.commit()
     return {
         "a1": emp_a1,

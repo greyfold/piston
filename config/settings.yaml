@@ -110,3 +110,9 @@ notifications:
   # Le nom est long et impossible à deviner : qui le connaît lit les notifications. Vide = coupé.
   # Un clic sur la notification ouvre le tableau de bord (sur le réseau local).
   ntfy_sujet: ""
+
+signalements:
+  # Le volet « Signaler » remet le signalement anonymisé à ce relais (services/relais-signalements), qui le
+  # publie en issue dans le suivi du projet sur GitHub, avec son propre jeton. Adresse en https://. Vide : le
+  # volet n'apparaît pas.
+  relais: "https://greyfold.ch/piston/signalements/"

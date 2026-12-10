@@ -57,7 +57,12 @@ de l'installateur (`windows.yml`), l'enveloppe sur Mac (fenêtre, entrée, insta
 ## Le passage et les échéances
 
 - [ ] Le passage du matin part à l'heure (ou au réveil) : sourcing, lecture, ingestion, pré-tri, note, dossiers.
-- [ ] L'alerte du matin et la surveillance arrivent en notification ; un clic ramène Piston.
+- [ ] L'alerte du matin et la surveillance arrivent en notification, au nom de Piston (sans « Piston · » dans le
+  titre) ; un clic ramène Piston.
+- [ ] Un clic sur « Dossier prêt » ouvre la page du dossier, fenêtre cachée comme Piston quitté (lancé par le
+  clic : la page vient une fois le tableau de bord ouvert).
+- [ ] « Formulaire : connecte-toi » : une seule notification, qui reste affichée ; son bouton « Ouvrir le
+  navigateur » ouvre « Navigateur », « Plus tard » la ferme.
 - [ ] Navigateur : se connecter à un site dans le Chrome de la VM ; un pré-remplissage s'y fait sans envoi.
 
 ## Courrier, clés, dictée

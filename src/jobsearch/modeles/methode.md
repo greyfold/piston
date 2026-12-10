@@ -28,8 +28,10 @@ des faits ; l'annonce est la seule source des mots-clés.
 ## 4. CV
 
 - Une colonne, sections standard, chronologie inversée, dates au format MM.AAAA.
-- Les postes récents et proches de l'annonce portent les meilleures puces ; les postes anciens ou
-  éloignés gardent leur ligne d'en-tête.
+- Les postes récents et proches de l'annonce portent les meilleures puces, trois à quatre chacun
+  quand le parcours en fournit autant ; les postes anciens ou éloignés gardent leur ligne d'en-tête.
+- Le CV remplit les pages qui lui sont données : la place se gagne sur les postes anciens, jamais
+  en vidant les postes récents.
 - Chaque puce : verbe d'action, objet, résultat. Un résultat chiffré seulement si le chiffre figure
   dans le profil ; sinon l'effet concret, sans chiffre.
 

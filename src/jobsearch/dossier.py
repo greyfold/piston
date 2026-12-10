@@ -113,7 +113,7 @@ HARVARD_LETTRE = """Règles des guides de Harvard pour la lettre : adressée à 
 
 PIECES = {
     "analyse": """Écris Analyse.md. Commence exactement par « ## Angle proposé » (%(angles)s, et pourquoi en trois phrases). Puis : « ## Exigences » (explicites, implicites, signaux culturels), « ## Correspondance » (chaque exigence majeure → preuve P-xx, élément E-n du parcours ou poste), « ## Écarts assumés » (et comment la lettre les traite), « ## Mots-clés de l'annonce » (15 à 25 termes, dans la langue de l'annonce, marqués présent / à aligner / écart), « ## Questions en attente » (hypothèses prises faute d'information ; vide si aucune). Tu peux citer P-xx et E-n ici : c'est une note de travail.""",
-    "cv": """Écris CV.md, le CV adapté. Première ligne : « # %(nom)s », deuxième : « ## <titre exact de l'annonce, accordé selon la règle d'accord s'il y en a une> ». Puis les sections usuelles dans la langue de l'annonce, dans cet ordre : profil, expérience, compétences, formation, certifications, langues ; une seule colonne, dates au format MM.AAAA. Puces choisies et réordonnées depuis le CV maître (ou les réalisations de la base Parcours) pour l'angle retenu ; mots-clés de l'annonce repris seulement s'ils sont vrais. Aucune référence P-xx ni E-n, aucun lien, aucun tiret cadratin. Le CV tient sur %(pages_cv)s pages A4 au plus, soit %(mots_cv)s mots environ : les postes anciens ou éloignés de l'annonce gardent leur ligne d'en-tête et perdent leurs puces, les compétences sont resserrées sur l'annonce. Section formation : %(formations)s
+    "cv": """Écris CV.md, le CV adapté. Première ligne : « # %(nom)s », deuxième : « ## <titre exact de l'annonce, accordé selon la règle d'accord s'il y en a une> ». Puis les sections usuelles dans la langue de l'annonce, dans cet ordre : profil, expérience, compétences, formation, certifications, langues ; une seule colonne, dates au format MM.AAAA. Puces choisies et réordonnées depuis le CV maître (ou les réalisations de la base Parcours) pour l'angle retenu ; mots-clés de l'annonce repris seulement s'ils sont vrais. Aucune référence P-xx ni E-n, aucun lien, aucun tiret cadratin. Chaque poste récent, et tout poste qui sert l'annonce, porte trois à quatre puces : les réalisations du parcours qui la servent le mieux (toutes s'il en a moins de trois) ; jamais une ou deux puces sur un tel poste quand le parcours en fournit davantage. Le CV tient sur %(pages_cv)s pages A4 au plus, soit %(mots_cv)s mots environ, et les remplit : la place se gagne d'abord sur les postes anciens, éloignés de l'annonce ou menés en parallèle d'un autre (ligne d'en-tête seule, ou retirés s'ils ne laissent aucun trou dans le parcours), sur des puces tenues en une ligne et des compétences resserrées sur l'annonce, jamais en vidant les postes récents. Section formation : %(formations)s
 Section certifications : %(certifications)s
 Section langues : %(langues)s
 
@@ -344,12 +344,42 @@ def demarrer(reg, emp):
         raise evaluation.EvaluationImpossible("texte de l'annonce absent : un CV ne se construit pas sur un titre")
     dossier = DATA / "dossiers" / nom_dossier(f)
     dossier.mkdir(parents=True, exist_ok=True)
+    avant = reg.cx.execute("SELECT etat, chemin FROM dossiers WHERE empreinte=?", (emp,)).fetchone()
+    if avant and avant["etat"] != "en_cours" and avant["chemin"]:     # refait : pas une reprise ni un second appel
+        _garder_precedente(Path(avant["chemin"]), dossier)
     reg.cx.execute("INSERT INTO dossiers (empreinte, etat, debut, chemin, etape) VALUES (?,?,?,?,?) ON CONFLICT(empreinte) "
                    "DO UPDATE SET etat=excluded.etat, debut=excluded.debut, chemin=excluded.chemin, "
                    "etape=excluded.etape, fin=NULL, erreur=NULL",
                    (emp, "en_cours", maintenant(), str(dossier), "démarrage"))
     reg.commit()
     return f, dossier
+
+
+PRECEDENTE = "%s.avant-refaire.md"      # la version d'une pièce avant « Refaire », dans le dossier refait
+
+MISE_A_JOUR = """Ce dossier a déjà une version de cette pièce (<%(piece)s_precedent>) : %(prenom)s la refait pour appliquer les règles actuelles ou un nouveau modèle de mise en page, pas pour en changer le contenu. Pars de cette version : garde ses choix, ses formulations, ses puces et leur ordre. Ne change que ce que les règles ci-dessus exigent et qu'elle ne respecte pas (format, longueur, nombre de puces par poste : un poste qui en a trop peu se complète avec les réalisations du parcours), ce que demandent les retouches du dossier, et ce que l'annonce ou le profil ont changé depuis."""
+
+
+def _garder_precedente(ancien, dossier):
+    """Le dossier est refait : chaque pièce de la version d'avant est copiée dans le dossier refait (le même s'il
+    est refait le jour même), pour que la nouvelle version en parte et qu'elle reste à portée de main."""
+    for _, fichier in FICHIERS:
+        source, copie = ancien / fichier, dossier / (PRECEDENTE % Path(fichier).stem)
+        texte = source.read_text(encoding="utf-8") if source.is_file() else ""
+        if texte.strip():
+            copie.write_text(texte, encoding="utf-8")
+        elif copie.exists():
+            copie.unlink()                      # celle d'un « Refaire » plus ancien ne vaut plus
+
+
+def _precedentes(dossier):
+    """Les pièces de la version d'avant « Refaire » ; vide pour un premier dossier."""
+    pieces = {}
+    for piece, fichier in FICHIERS:
+        copie = dossier / (PRECEDENTE % Path(fichier).stem)
+        if copie.is_file():
+            pieces[piece] = copie.read_text(encoding="utf-8")
+    return pieces
 
 
 def produire(reg, emp, c=None, reprise=False):
@@ -396,15 +426,21 @@ def _produire(reg, emp, c, deja):
         (dossier / "Annonce.md").write_text("# %s — %s\n\n%s\n\n%s\n" % (
             f["entreprise"], f["titre"], f.get("url") or "", f.get("texte") or ""), encoding="utf-8")
         from . import retouches
-        prefs = {p: retouches.bloc_preferences(reg, p) for p in retouches.PIECES}      # ce que les retouches ont appris
+        retouches.integrer_au_dossier_refait(reg, emp)       # les retouches à valider sont reprises ci-dessous
+        # ce que les retouches ont appris : celles de ce dossier (un dossier refait les garde), puis les préférences
+        prefs = {p: retouches.consignes_apprises(reg, p, emp) for p in retouches.PIECES}
         reg.commit()
-        pieces = {}
+        pieces, precedentes = {}, _precedentes(dossier)
         for piece, fichier in FICHIERS:
             if piece in deja:
                 pieces[piece] = deja[piece]
                 continue
             _etape(reg, emp, piece)
-            pieces[piece] = _appel(c, fixe, pieces_a_ecrire()[piece], _avec(_donnees(f, ev, pieces), prefs.get(piece)))
+            consigne_piece, autour = pieces_a_ecrire()[piece], dict(pieces)
+            if piece in precedentes:            # refait : mise à jour de la version d'avant, pas réécriture
+                consigne_piece += "\n\n" + MISE_A_JOUR % dict(_valeurs(), piece=piece)
+                autour[piece + "_precedent"] = precedentes[piece]
+            pieces[piece] = _appel(c, fixe, consigne_piece, _avec(_donnees(f, ev, autour), prefs.get(piece)))
             if piece == "envoi":
                 pieces[piece] = completer_envoi(pieces[piece], f)
             (dossier / fichier).write_text(pieces[piece], encoding="utf-8")
@@ -418,7 +454,7 @@ def _produire(reg, emp, c, deja):
         raise
 
 
-def finir(reg, emp, c=None):
+def finir(reg, emp, c=None, note="dossier produit"):
     """Termine un dossier dont les quatre pièces sont déjà écrites (mesure, Word, contrôles).
     Sans moteur, Claude n'est pas rappelé : un CV trop long est seulement signalé (CQ-13)."""
     _schema(reg)
@@ -427,10 +463,75 @@ def finir(reg, emp, c=None):
         raise evaluation.EvaluationImpossible("dossier introuvable")
     dossier = Path(d["chemin"])
     pieces = {piece: (dossier / fichier).read_text(encoding="utf-8") for piece, fichier in FICHIERS}
-    return _finaliser(reg, f, dossier, pieces, contexte_fixe(), c)
+    return _finaliser(reg, f, dossier, pieces, contexte_fixe(), c, note)
 
 
-RACCOURCIR = """Le CV ci-dessous, rendu en Word puis en PDF A4, fait %(pages)s pages ; il en faut %(pages_cv)s au plus. %(debord)sIl compte %(mots)s mots : ramène-le à %(cible)s mots au plus. Garde le titre exact, l'en-tête, le profil et les expériences récentes et pertinentes pour l'annonce avec leurs meilleures puces. Condense d'abord ce qui sert le moins l'annonce : postes anciens ou éloignés réduits à leur ligne d'en-tête, sans puces, compétences resserrées, puces plus courtes, détails redondants. Ne rien inventer, ne rien ajouter ; les mots-clés de l'annonce déjà présents restent, les sections certifications et langues restent complètes. Même format : sections, dates MM.AAAA, une puce par ligne, aucun tiret cadratin, aucune référence P-xx.
+# --- Remise en page : un autre modèle de CV pour les dossiers déjà écrits -------------------
+
+
+def a_remettre_en_page(reg):
+    """Les dossiers dont le Word et le PDF prennent le modèle de CV choisi quand il change : ceux qui sont
+    écrits (prêts ou à revoir) et dont la candidature n'est pas partie. Un CV envoyé reste celui qui est parti ;
+    un dossier repris de l'ancienne recherche reste tel qu'il est venu."""
+    from .db import ENVOYEES
+    _schema(reg)
+    return [r["empreinte"] for r in reg.cx.execute(
+        "SELECT d.empreinte FROM dossiers d JOIN annonces a ON a.empreinte = d.empreinte "
+        "WHERE d.etat IN ('pret', 'a_revoir') AND a.statut NOT IN (%s) ORDER BY d.fin DESC"
+        % ",".join("?" * len(ENVOYEES)), ENVOYEES)]
+
+
+def remettre_en_page(reg, emp):
+    """Le Word et le PDF du dossier refaits avec le modèle de CV choisi, depuis les pièces telles qu'elles
+    sont : aucun appel à l'IA, le texte ne change pas. Mesure et contrôles sont refaits (un modèle plus aéré
+    peut faire passer le CV à trois pages : CQ-13 le signale). Rend l'état du dossier, None s'il est en
+    préparation ou n'est plus à remettre en page."""
+    with _en_production(emp) as pris:
+        if not pris or emp not in a_remettre_en_page(reg):
+            return None
+        from . import modeles
+        nom = modeles.MODELES_CV.get(profil.modele_cv(), {}).get("nom") or "personnel"
+        return finir(reg, emp, note="CV remis en page · modèle %s" % nom)
+
+
+def remettre_en_page_en_tache(reg=None):
+    """Remet en page, en arrière-plan, tous les dossiers concernés (le PDF de chacun passe par la machine
+    virtuelle) ; une notification dit quand c'est fait. Rend le nombre de dossiers concernés."""
+    r = reg or Registre()
+    try:
+        emps = a_remettre_en_page(r)
+    finally:
+        if reg is None:
+            r.fermer()
+    if not emps:
+        return 0
+
+    def tache():
+        reg = Registre()
+        faits, a_revoir = 0, 0
+        try:
+            for emp in emps:
+                try:
+                    fin = remettre_en_page(reg, emp)
+                except Exception:
+                    reg.cx.rollback()
+                    continue                    # pièce manquante, Word illisible : le dossier reste comme il était
+                faits += fin is not None
+                a_revoir += fin == "a_revoir"
+            if faits:
+                from . import notify
+                notify.notifier("CV remis en page", "%d dossier%s avec le nouveau modèle%s" % (
+                    faits, "s" if faits > 1 else "",
+                    " · %d à revoir (contrôles)" % a_revoir if a_revoir else ""), lien="/")
+        except Exception:
+            pass
+        finally:
+            reg.fermer()
+    threading.Thread(target=tache, name="remise-en-page", daemon=True).start()
+    return len(emps)
+
+
+RACCOURCIR = """Le CV ci-dessous, rendu en Word puis en PDF A4, fait %(pages)s pages ; il en faut %(pages_cv)s au plus. %(debord)sIl compte %(mots)s mots : ramène-le à %(cible)s mots environ, pas beaucoup moins : le CV raccourci doit encore remplir ses %(pages_cv)s pages, couper trop est une faute autant que couper trop peu. Garde le titre exact, l'en-tête, le profil et les expériences récentes ou pertinentes pour l'annonce avec trois à quatre puces chacune (toutes si elles en ont moins) : un tel poste ne descend jamais sous trois puces pour gagner de la place. Coupe dans cet ordre, et seulement ce qu'il faut : postes anciens, éloignés de l'annonce ou menés en parallèle d'un autre réduits à leur ligne d'en-tête (ou retirés s'ils ne laissent aucun trou dans le parcours), puces qui passent sur deux lignes ramenées à une, détails redondants, compétences resserrées sur l'annonce ; en dernier seulement, la quatrième puce d'un poste récent. Ne rien inventer, ne rien ajouter ; les mots-clés de l'annonce déjà présents restent, les sections certifications et langues restent complètes, ce que demandent les retouches du dossier reste. Même format : sections, dates MM.AAAA, une puce par ligne, aucun tiret cadratin, aucune référence P-xx.
 
 """ + HARVARD.replace("%", "%%") + """
 
@@ -449,21 +550,23 @@ def _raccourcir(c, f, cv, pages, fixe, tour, par_page=None, preferences=""):
     mots = len(cv.split())
     if par_page and len(par_page) > PAGES_CV:
         debord = sum(par_page[PAGES_CV:])
-        lignes = (debord + 3) * tour                                  # le second tour coupe plus franchement
-        texte = ("Les pages en trop portent %d ligne(s) : supprime au moins %d lignes entières du rendu "
-                 "(une puce entière, une ligne de compétences, un poste très ancien et sans lien avec l'annonce, "
-                 "une puce qui passe sur deux lignes ramenée à une) ; raccourcir des mots à l'intérieur d'une "
-                 "ligne ne libère aucune place. " % (debord, lignes))
-        coupe = 12 * lignes
+        # Le second tour coupe un peu plus, pas le double : multiplier faisait fondre le CV (constat du
+        # 10.12 : 20 lignes en trop, 46 lignes demandées, un CV de deux pages rendu sur une et demie).
+        lignes = debord + 3 * tour
+        texte = ("Les pages en trop portent %d ligne(s) : supprime %d lignes entières du rendu, pas beaucoup plus "
+                 "(la ligne d'en-tête d'un poste ancien mené en parallèle d'un autre, une puce d'un poste ancien, "
+                 "une ligne de compétences, une puce qui passe sur deux lignes ramenée à une) ; raccourcir des mots "
+                 "à l'intérieur d'une ligne ne libère aucune place. " % (debord, lignes))
+        coupe = 8 * lignes                                            # une ligne du rendu : 8 mots environ
     else:
         coupe = mots - int(MOTS_PAR_PAGE * PAGES_CV * (0.95 if tour == 1 else 0.85))
         texte = ""
-    cible = mots - max(coupe, 40)
+    cible = max(mots - max(coupe, 40), int(mots * 0.75))             # jamais plus d'un quart du CV d'un coup
     return _appel(c, fixe, RACCOURCIR % dict(_valeurs(), pages=pages, mots=mots, cible=cible, debord=texte),
                   _avec(_donnees(f, None, {"cv_actuel": cv}), preferences))
 
 
-def _finaliser(reg, f, dossier, pieces, fixe, c=None):
+def _finaliser(reg, f, dossier, pieces, fixe, c=None, note="dossier produit"):
     emp = f["empreinte"]
     _etape(reg, emp, "finition")
     from .lettre import date_cible, dater_markdown
@@ -486,7 +589,7 @@ def _finaliser(reg, f, dossier, pieces, fixe, c=None):
         avant = pages
         from . import retouches
         pieces["cv"] = _raccourcir(c, f, pieces["cv"], pages, fixe, tour, lignes_par_page(pdf),
-                                   retouches.bloc_preferences(reg, "cv"))
+                                   retouches.consignes_apprises(reg, "cv", emp))
         (dossier / "CV.md").write_text(pieces["cv"], encoding="utf-8")
         pdf = rendre("cv")
         pages = nombre_pages(pdf)
@@ -502,8 +605,8 @@ def _finaliser(reg, f, dossier, pieces, fixe, c=None):
                    (etat, maintenant(), couverture, json.dumps(resultats, ensure_ascii=False), emp))
     reg.maj(emp, dossier=dossier.name, cv_genere=True,
             prochaine_action="Relire le dossier et envoyer" if etat == "pret" else "Dossier à revoir avant envoi")
-    reg.noter(emp, "dossier produit · %s · couverture %s %%" % ("prêt" if etat == "pret" else "à revoir",
-                                                              couverture if couverture is not None else "?"))
+    reg.noter(emp, "%s · %s · couverture %s %%" % (note, "prêt" if etat == "pret" else "à revoir",
+                                                 couverture if couverture is not None else "?"))
     reg.commit()
     return etat
 
@@ -542,7 +645,7 @@ def _reviser_cv(reg, emp, termes, precision, c):
         from . import retouches
         donnees = _donnees(f, None, {"cv_actuel": cv}) + "\n\n<termes_confirmes>\n%s\n</termes_confirmes>" % "\n".join(
             "- " + t for t in termes)
-        donnees = _avec(donnees, retouches.bloc_preferences(reg, "cv"))
+        donnees = _avec(donnees, retouches.consignes_apprises(reg, "cv", emp))
         if precision.strip():
             donnees += "\n\n<precision>\n%s\n</precision>" % precision.strip()
         nouveau = _appel(c, contexte_fixe(), REVISION % _valeurs(), donnees)

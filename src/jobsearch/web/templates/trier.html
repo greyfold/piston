@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icone, meta, delais, adequation, meme_employeur as bandeau_employeur %}
+{% from "_macros.html" import icone, meta, delais, adequation, meme_employeur as bandeau_employeur, bouton_signaler %}
 {% block titre %}À trancher · Piston{% endblock %}
 {# Tri en mode concentré : à l'ouverture de l'application, s'il y a des annonces à trancher, elles passent avant
    tout le reste. Pas de barre de menu : une carte à la fois (pile de tri, tri.js), oui, non ou peut-être en bas.
@@ -16,6 +16,7 @@
       <a class="retour-salle" href="/?ensuite=1">{{ icone("precedent") }}<span>Aujourd'hui</span></a>
       <h1>À trancher</h1>
       <p class="etape-salle" aria-live="polite"><span data-rang>1</span> sur {{ total }}</p>
+      {{ bouton_signaler(signalement) }}
     </div>
     <div class="dedans-salle">
       <div class="progression" role="progressbar" aria-valuemin="1" aria-valuemax="{{ total }}" aria-valuenow="1"

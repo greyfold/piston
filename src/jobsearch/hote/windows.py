@@ -11,6 +11,7 @@ import stat
 import subprocess
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 from .commun import code_pays, echapper_xml, region_env
 
@@ -27,7 +28,9 @@ APPLICATION = "app.rechercheemploi.piston"
 """L'AppUserModelID de l'application : l'identifiant de l'enveloppe (plateformes/windows/app/tauri.conf.json),
 posé sur son raccourci par l'installateur ; une notification toast s'affiche à son nom."""
 SCHEMA = "piston"
-"""Le schéma d'adresse de l'application (piston://ouvrir) : un clic sur une notification la ramène."""
+"""Le schéma d'adresse de l'application (piston://ouvrir?page=/dossier/x) : un clic sur une notification la
+ramène, à la page du tableau de bord qu'elle désigne (plateformes/windows/app/src/navigation.rs)."""
+PREFIXE = "Piston · "             # inutile sous le nom de l'application, qui coiffe la notification
 
 CREATE_NO_WINDOW = 0x08000000
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -182,11 +185,21 @@ $x.LoadXml(@'
 """
 
 
-def xml_toast(titre, texte, urgent=False, bouton=None):
+def lien_ouvrir(lien="/"):
+    """piston://ouvrir, avec la page à montrer (un chemin du tableau de bord, filtré par notify.lien_local)."""
+    if not lien or lien == "/":
+        return "%s://ouvrir" % SCHEMA
+    return "%s://ouvrir?page=%s" % (SCHEMA, quote(lien, safe=""))
+
+
+def xml_toast(titre, texte, urgent=False, bouton=None, lien="/"):
     """Le contenu d'une notification toast. Échappé en XML : ni le titre ni le texte ne peuvent fermer la
     chaîne PowerShell qui le porte (`'@` devient `&apos;@`). Un clic sur la notification, ou sur son
-    bouton, ouvre l'application (piston://ouvrir) ; jamais Chrome, jamais une adresse web."""
-    ouvrir = "%s://ouvrir" % SCHEMA
+    bouton, ouvre l'application à la page `lien` (piston://ouvrir?page=…) ; jamais Chrome, jamais une
+    adresse web."""
+    if titre.startswith(PREFIXE):
+        titre = titre[len(PREFIXE):]
+    ouvrir = echapper_xml(lien_ouvrir(lien))
     attributs = ' launch="%s" activationType="protocol"' % ouvrir
     if bouton:
         attributs += ' scenario="reminder"'                   # reste affichée jusqu'à ce qu'on réponde
@@ -218,12 +231,12 @@ def _toast(xml, attendre):
         return False
 
 
-def notifier(titre, texte, urgent=False):
-    return _toast(xml_toast(titre, texte[:900], urgent), attendre=True)
-
-
-def alerte_action(titre, texte, bouton):
-    return _toast(xml_toast(titre, texte[:400], bouton=bouton), attendre=False)
+def notifier(titre, texte, urgent=False, lien="/", bouton=None):
+    """Un clic ramène l'application à la page `lien`. Avec `bouton`, la notification reste jusqu'à ce qu'on
+    réponde et n'est pas attendue."""
+    if bouton:
+        return _toast(xml_toast(titre, texte[:400], urgent, bouton=bouton, lien=lien), attendre=False)
+    return _toast(xml_toast(titre, texte[:900], urgent, lien=lien), attendre=True)
 
 
 # --- Région, réseau --------------------------------------------------------------------

@@ -104,6 +104,83 @@ def test_les_preferences_retenues_entrent_dans_le_prochain_dossier(reg, dos):
     assert retouches.bloc_preferences(reg, "cv") == ""
 
 
+def test_refaire_le_dossier_reprend_ses_retouches(reg, dos):
+    # 10.12 : « Refaire » repartait de zéro, les retouches du dossier (même gardées) étaient perdues.
+    gardee = retouches.demarrer(reg, dos, "cv", "Dis la taille de mon équipe", "Led AI adoption for 300 employees",
+                                "Les recruteurs veulent voir que je dirige")
+    retouches.retoucher(reg, gardee, c=FauxMoteur([reponse(CV_EQUIPE)]))
+    retouches.decider(reg, gardee, True)                                   # gardée, préférence non retenue
+    annulee = retouches.demarrer(reg, dos, "cv", "Retire la deuxième puce")
+    retouches.retoucher(reg, annulee, c=FauxMoteur([reponse(CV_EQUIPE.replace("- Launched e-commerce in 2 weeks\n", ""))]))
+    retouches.decider(reg, annulee, False)
+    a_valider = retouches.demarrer(reg, dos, "cv", "Parle de moi comme AI builder")
+    retouches.retoucher(reg, a_valider, c=FauxMoteur([reponse(
+        CV_EQUIPE.replace("## Experience", "AI builder.\n## Experience"),
+        faits_nouveaux=["Construit lui-même des outils d'IA."])]))
+    lettre = retouches.demarrer(reg, dos, "lettre", "Plus court")
+    retouches.retoucher(reg, lettre, c=FauxMoteur([reponse(LETTRE.replace(" and drive", ""), changements=[])]))
+    assert retouches.bloc_preferences(reg, "cv") == ""                    # rien de retenu pour les autres dossiers
+
+    c = FauxMoteur([ANALYSE, CV, LETTRE, ENVOI])
+    dossier.produire(reg, dos, c=c)
+    analyse, cv, lettre_, envoi = [m for _, m in c.appels]
+    assert "<retouches_du_dossier piece=\"cv\">" in cv
+    assert "« Dis la taille de mon équipe » (sur le passage : « Led AI adoption for 300 employees »)" in cv
+    assert "Pourquoi : Les recruteurs veulent voir que je dirige" in cv
+    assert "« Parle de moi comme AI builder »" in cv and "- Construit lui-même des outils d'IA." in cv
+    assert "Retire la deuxième puce" not in cv                             # annulée : ne revient pas
+    assert cv.index("Dis la taille") < cv.index("Parle de moi")          # dans l'ordre où elles ont été faites
+    assert "<retouches_du_dossier piece=\"lettre\">" in lettre_ and "« Plus court »" in lettre_
+    assert "Plus court" not in cv and "<retouches_du_dossier" not in analyse + envoi
+    # Reprises dans la nouvelle version : elles ne se tranchent plus, leur version d'avant est remplacée.
+    assert retouches.lire(reg, a_valider)["etat"] == "gardee" and retouches.lire(reg, lettre)["etat"] == "gardee"
+    assert retouches.lire(reg, annulee)["etat"] == "annulee"
+    assert any("2 retouche(s) à valider reprise(s)" in j["texte"] for j in reg.journal(dos))
+
+
+def test_raccourcir_et_reviser_gardent_les_retouches_du_dossier(reg, dos, monkeypatch):
+    ident = retouches.demarrer(reg, dos, "cv", "Dis la taille de mon équipe")
+    retouches.retoucher(reg, ident, c=FauxMoteur([reponse(CV_EQUIPE)]))
+    monkeypatch.setattr("jobsearch.apercu.en_pdf", lambda docx, langue="fr": docx)
+    pages = [3, 2]
+    monkeypatch.setattr(dossier, "nombre_pages", lambda pdf: pages.pop(0) if pages else 2)
+    monkeypatch.setattr(dossier, "lignes_par_page", lambda pdf: None)
+    c = FauxMoteur([CV_EQUIPE, CV_EQUIPE])
+    dossier.reviser_cv(reg, dos, ["roadmap"], c=c)
+    revision, raccourci = [m for _, m in c.appels]
+    assert "« Dis la taille de mon équipe »" in revision and "« Dis la taille de mon équipe »" in raccourci
+
+
+def test_bloc_du_dossier_vide_et_borne(reg, dos):
+    assert retouches.bloc_du_dossier(reg, dos, "cv") == "" and retouches.consignes_apprises(reg, "cv", dos) == ""
+    assert retouches.bloc_du_dossier(reg, "inconnu", "cv") == ""
+    for i in range(retouches.RETOUCHES_DU_DOSSIER_MAX + 3):
+        reg.cx.execute("INSERT INTO retouches (empreinte, piece, demande, commentaires, etat, cree_le) "
+                       "VALUES (?,?,?,?,?,?)", (dos, "cv", "demande %d" % i,
+                                                '[{"passage": "", "texte": "demande n%d"}]' % i, "gardee", "2026-12-10"))
+    bloc = retouches.bloc_du_dossier(reg, dos, "cv")
+    assert "« demande n2 »" not in bloc and "« demande n3 »" in bloc        # les plus récentes, dans l'ordre
+    assert "« demande n%d »" % (retouches.RETOUCHES_DU_DOSSIER_MAX + 2) in bloc
+    assert "Faits affirmés" not in bloc
+
+
+def test_consignes_du_cv_etoffees():
+    # 10.12 : un CV refait n'avait plus qu'une ou deux puces par poste récent.
+    cv = dossier.pieces_a_ecrire()["cv"]
+    assert "trois à quatre puces" in cv and "jamais en vidant les postes récents" in cv
+    racc = dossier.RACCOURCIR % dict(dossier._valeurs(), pages=3, mots=700, cible=600, debord="")
+    assert "ne descend jamais sous trois puces" in racc and "couper trop est une faute" in racc
+
+
+def test_le_second_raccourci_ne_fait_pas_fondre_le_cv(monkeypatch):
+    vues = []
+    monkeypatch.setattr(dossier, "_appel", lambda c, fixe, consigne, donnees: vues.append(consigne) or "")
+    cv = " ".join(["mot"] * 700)
+    dossier._raccourcir(None, {"entreprise": "E", "titre": "T"}, cv, 3, "", 2, [50, 50, 20])
+    assert "supprime 26 lignes entières" in vues[0]                    # 20 + 3 × 2, et non (20 + 3) × 2 = 46
+    assert "ramène-le à 525 mots environ" in vues[0]                    # au plus un quart du CV d'un coup
+
+
 def test_annuler_retablit_la_version_d_avant(reg, dos):
     ident = retouches.demarrer(reg, dos, "cv", "Dis la taille de mon équipe")
     retouches.retoucher(reg, ident, c=FauxMoteur([reponse(CV_EQUIPE)]))

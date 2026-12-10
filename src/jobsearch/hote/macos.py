@@ -1,11 +1,13 @@
-"""macOS : trousseau (`security`), notifications et alertes (`osascript`), Application Support.
+"""macOS : trousseau (`security`), notifications (par l'application Piston), Application Support.
 
 Importable sur tout système (les tests de chaque système le vérifient) : ce qui n'existe que sur un
 système POSIX (`fcntl`) est importé à l'appel.
 """
 
+import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 from .commun import code_pays, region_env
@@ -80,27 +82,46 @@ class Coffre:
 
 
 # --- Notifications -----------------------------------------------------------------------
+#
+# Une vraie notification de macOS (icône et nom de Piston, bouton, clic qui ouvre la bonne page) ne peut
+# partir que de l'application elle-même (UserNotifications). Python la dépose donc, en JSON, dans le dossier
+# que l'application lui donne (`JOBSEARCH_NOTIFICATIONS`) ; l'application le surveille, la poste et efface
+# le fichier (plateformes/macos/app/Sources/RechercheEmploi/Notifications.swift). Sans application (tableau
+# de bord lancé à la main pendant le développement) : une notification simple par osascript.
+
+DOSSIER_NOTIFICATIONS = "JOBSEARCH_NOTIFICATIONS"
+PREFIXE = "Piston · "                     # inutile sous le nom de l'application, qui coiffe la notification
 
 
 def _osa(texte):
     return texte.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def alerte_action(titre, texte, bouton):
-    """Fenêtre avec un bouton qui ouvre l'application (une notification envoyée par osascript ne
-    fait rien quand on clique dessus). Lancée à part : la commande qui l'appelle ne l'attend pas."""
-    script = ('display alert "%s" message "%s" buttons {"Plus tard", "%s"} default button 2 giving up after 900\n'
-              'if button returned of result is "%s" then tell application id "%s" to activate'
-              % (_osa(titre), _osa(texte[:400]), _osa(bouton), _osa(bouton), APPLICATION))
-    try:
-        subprocess.Popen(["osascript", "-e", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
-        return True
-    except OSError:
-        return False
+def deposer(dossier, titre, texte, urgent=False, lien="/", bouton=None):
+    """Écrit la notification pour l'application : d'abord sous un nom provisoire, puis renommée d'un coup,
+    pour que l'application ne lise jamais un fichier à moitié écrit. Rend le chemin du fichier."""
+    dossier = Path(dossier)
+    dossier.mkdir(parents=True, exist_ok=True)
+    if titre.startswith(PREFIXE):
+        titre = titre[len(PREFIXE):]
+    contenu = {"titre": titre[:200], "texte": texte[:900], "urgent": bool(urgent), "lien": lien or "/",
+               "bouton": (bouton or "")[:40] or None}
+    nom = "%d-%d" % (time.time_ns(), os.getpid())
+    provisoire = dossier / (nom + ".tmp")
+    provisoire.write_text(json.dumps(contenu, ensure_ascii=False), encoding="utf-8")
+    final = dossier / (nom + ".json")
+    os.replace(provisoire, final)
+    return final
 
 
-def notifier(titre, texte, urgent=False):
+def notifier(titre, texte, urgent=False, lien="/", bouton=None):
+    dossier = os.environ.get(DOSSIER_NOTIFICATIONS)
+    if dossier:
+        try:
+            deposer(dossier, titre, texte, urgent, lien, bouton)
+            return True
+        except OSError:
+            pass
     try:
         subprocess.run(["osascript", "-e", 'display notification "%s" with title "%s"%s'
                         % (_osa(texte[:900]), _osa(titre), ' sound name "Basso"' if urgent else "")],

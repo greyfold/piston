@@ -15,12 +15,18 @@ def test_aujourdhui_attend_les_conditions_puis_les_retient(reg, monkeypatch):
     page = web.get("/conditions").text
     assert "Limitation de responsabilité" in page and "art. 100 du Code des obligations" in page
     assert 'action="/conditions/accepter"' in page and 'class="menu-lateral"' not in page   # sans menu
+    # La langue : une liste déroulante dans la barre, à gauche de « Signaler », pas des onglets.
+    barre = page.split('<div class="outils-barre">', 1)[1].split("</header>", 1)[0]
+    assert '<select name="langue"' in barre and '<option value="fr" lang="fr" selected>Français</option>' in barre
+    assert "onglets-annonce" not in page
     en, de = web.get("/conditions?langue=en").text, web.get("/conditions?langue=de").text
     assert "Limitation of liability" in en and 'lang="en"' in en and "the French text prevails" in en
     assert "Haftungsbeschränkung" in de and "Art. 100 OR" in de and 'action="/conditions/accepter"' in de
+    assert '<option value="de" lang="de" selected>Deutsch</option>' in de
     assert "Limitation de responsabilité" in web.get("/conditions?langue=xx").text       # inconnue : le français
     assert web.post("/conditions/accepter", follow_redirects=False).headers["location"] == "/"
     assert not vraie()
     assert web.get("/", follow_redirects=False).headers.get("location") != "/conditions"
     page = web.get("/conditions").text                    # acceptées : une page de réglage, sans le bouton
     assert 'action="/conditions/accepter"' not in page and 'class="menu-lateral"' in page
+    assert '<div class="actions-entete"><form class="choix-langue"' in page   # la langue à droite du titre
