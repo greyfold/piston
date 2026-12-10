@@ -213,3 +213,46 @@ def test_connexion_sur_l_entree_et_la_sortie_de_ce_processus(monkeypatch):
     assert cmd[-1].startswith("unset DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR")
     assert kw["stdin"] is sys.stdin and kw["stdout"] is sys.stdout and kw["stderr"] is sys.stderr
     assert kw["creationflags"] == wsl.CREATE_NO_WINDOW and kw["env"]["WSL_UTF8"] == "1"
+
+
+# Sur un vrai Windows (CI windows-latest) : la chaîne de la connexion, sans WSL. La page lance
+# `jobsearch connexion` (tuyaux, sans fenêtre), qui lance wsl.exe par `interactif` ; wsl.exe est ici
+# remplacé par un Python qui affiche une adresse puis lit le code, comme `claude auth login`.
+MOTEUR_SIMULE = "print('https://exemple.invalid/connexion', flush=True); print('recu:' + input(), flush=True)"
+INTERMEDIAIRE = """import subprocess, sys
+from jobsearch.vm import wsl
+wsl.distribution = lambda: "Piston-essai"
+vraie = subprocess.call
+moteur = [sys.executable, "-c", %r]
+if sys.argv[1] == "ancienne":          # l'appel d'avant la correction : ni entrée ni sortie passées
+    sys.exit(vraie(moteur, env=wsl._env(), creationflags=wsl.CREATE_NO_WINDOW))
+wsl.subprocess.call = lambda cmd, **kw: vraie(moteur, **kw)
+sys.exit(wsl.interactif("exec claude auth login --claudeai"))
+""" % MOTEUR_SIMULE
+
+
+def _connexion_reelle(variante):
+    from jobsearch.hote import windows
+    p = subprocess.Popen([__import__("sys").executable, "-c", INTERMEDIAIRE, variante], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **windows.options_groupe())
+    try:
+        sortie, _ = p.communicate(b"code-colle\n", timeout=20)
+        return sortie.decode("utf-8", "replace"), False
+    except subprocess.TimeoutExpired:
+        windows.terminer_groupe(p)
+        sortie, _ = p.communicate(timeout=10)
+        return sortie.decode("utf-8", "replace"), True
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="poignées et consoles de Windows")
+def test_windows_la_page_lit_l_adresse_et_le_code_arrive_au_moteur():
+    sortie, bloquee = _connexion_reelle("corrigee")
+    assert not bloquee, sortie
+    assert "https://exemple.invalid/connexion" in sortie and "recu:code-colle" in sortie, sortie
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="poignées et consoles de Windows")
+def test_windows_sans_les_poignees_la_connexion_restait_muette():
+    """Le diagnostic du 10.12.2026 : sans poignées, la sortie part dans une console invisible."""
+    sortie, bloquee = _connexion_reelle("ancienne")
+    assert "https://exemple.invalid/connexion" not in sortie, sortie
