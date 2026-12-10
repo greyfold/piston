@@ -231,28 +231,42 @@ sys.exit(wsl.interactif("exec claude auth login --claudeai"))
 """ % MOTEUR_SIMULE
 
 
-def _connexion_reelle(variante):
+def _connexion_reelle(variante, capfd):
+    import faulthandler
+    import sys
     from jobsearch.hote import windows
+    with capfd.disabled():           # bloqué : la pile dans le journal du CI, pas un job figé
+        faulthandler.dump_traceback_later(90, exit=True, file=sys.stderr)
+        try:
+            return _lancer(variante, windows)
+        finally:
+            faulthandler.cancel_dump_traceback_later()
+
+
+def _lancer(variante, windows):
+    print("connexion %s : lancement" % variante, flush=True)
     p = subprocess.Popen([__import__("sys").executable, "-c", INTERMEDIAIRE, variante], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **windows.options_groupe())
     try:
         sortie, _ = p.communicate(b"code-colle\n", timeout=20)
+        print("connexion %s : finie" % variante, flush=True)
         return sortie.decode("utf-8", "replace"), False
     except subprocess.TimeoutExpired:
+        print("connexion %s : délai dépassé, arrêt" % variante, flush=True)
         windows.terminer_groupe(p)
         sortie, _ = p.communicate(timeout=10)
         return sortie.decode("utf-8", "replace"), True
 
 
 @pytest.mark.skipif(__import__("sys").platform != "win32", reason="poignées et consoles de Windows")
-def test_windows_la_page_lit_l_adresse_et_le_code_arrive_au_moteur():
-    sortie, bloquee = _connexion_reelle("corrigee")
+def test_windows_la_page_lit_l_adresse_et_le_code_arrive_au_moteur(capfd):
+    sortie, bloquee = _connexion_reelle("corrigee", capfd)
     assert not bloquee, sortie
     assert "https://exemple.invalid/connexion" in sortie and "recu:code-colle" in sortie, sortie
 
 
 @pytest.mark.skipif(__import__("sys").platform != "win32", reason="poignées et consoles de Windows")
-def test_windows_sans_les_poignees_la_connexion_restait_muette():
+def test_windows_sans_les_poignees_la_connexion_restait_muette(capfd):
     """Le diagnostic du 10.12.2026 : sans poignées, la sortie part dans une console invisible."""
-    sortie, bloquee = _connexion_reelle("ancienne")
+    sortie, bloquee = _connexion_reelle("ancienne", capfd)
     assert "https://exemple.invalid/connexion" not in sortie, sortie
