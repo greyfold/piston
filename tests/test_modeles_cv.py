@@ -269,7 +269,8 @@ def test_styles_absents_remplaces_par_un_voisin(profil_neuf, tmp_path):
 
 @pytest.mark.parametrize("contenu, raison", [(b"", "vide"), (b"pas un zip", ".docx"),
                                              (b"PK\x03\x04" + b"x" * 50, ".docx"),
-                                             (b"x" * (modeles.TAILLE_MAX + 1), "Mo")])
+                                             (b"x" * (modeles.TAILLE_MAX + 1), "Mo")],
+                         ids=["vide", "pas-un-zip", "zip-tronque", "trop-gros"])   # le contenu en nom : trop long pour Windows
 def test_modele_refuse_sans_rien_changer(profil_neuf, contenu, raison):
     modeles.importer(_word())
     avant = modeles.fichier_personnel().read_bytes()
