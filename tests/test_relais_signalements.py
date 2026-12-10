@@ -132,8 +132,9 @@ def test_relais_publie_l_issue_avec_sa_capture(relais):
     captures = list((dossier / "captures").glob("*.png"))
     assert len(captures) == 1 and len(captures[0].stem) == 32
     # Lisibles par le serveur web (sinon 403) ; les limites, non.
-    assert (dossier / "captures").stat().st_mode & 0o777 == 0o755 and captures[0].stat().st_mode & 0o777 == 0o644
-    assert (dossier / "donnees").stat().st_mode & 0o007 == 0
+    if os.name == "posix":                   # les droits du serveur (Linux) ; Windows n'en a pas l'équivalent
+        assert (dossier / "captures").stat().st_mode & 0o777 == 0o755 and captures[0].stat().st_mode & 0o777 == 0o644
+        assert (dossier / "donnees").stat().st_mode & 0o007 == 0
     assert "Require all denied" in (dossier / "captures" / ".htaccess").read_text() and ".png" not in (dossier / "captures" / ".htaccess").read_text()
     assert "](https://relais.exemple/captures/%s)" % captures[0].name in corps
     assert captures[0].read_bytes().startswith(b"\x89PNG")
