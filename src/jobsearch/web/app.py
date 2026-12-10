@@ -496,10 +496,8 @@ def accueil(request: Request, ensuite: str = "", ouverture: str = ""):
             agent_claude.relever(reg)
         except Exception:
             pass
-        jour = dt.date.today().isoformat()
-        retenues_ouvertes = reg.liste(["retenue"])
-        validees_jour = [f for f in reg.liste(ENVOYEES) if (f.get("postulee_le") or "")[:10] == jour]
-        candidatures_jour = retenues_ouvertes + validees_jour
+        # Seules les annonces encore à envoyer : une postulation validée quitte la liste aussitôt (elle est dans Candidatures).
+        candidatures_jour = reg.liste(["retenue"])
         dossiers = {f["empreinte"]: infos_dossier(reg, f) for f in candidatures_jour}
         taches_postulation = agent_claude.dernieres_postulations(reg, [f["empreinte"] for f in candidatures_jour])
         statuts_postulation = {
@@ -513,7 +511,7 @@ def accueil(request: Request, ensuite: str = "", ouverture: str = ""):
             candidatures_jour,
             key=lambda f: (statuts_postulation[f["empreinte"]]["priorite"], *priorite(f, note(f))),
         )
-        postules = {f["empreinte"] for f in retenues_ouvertes if postuler_ouvert(reg, f["empreinte"])}
+        postules = {f["empreinte"] for f in candidatures_jour if postuler_ouvert(reg, f["empreinte"])}
         p = profil_mod.charger()
         claude = etat_ia()
         premiers = (profil_mod.premiers_pas(p, ia_connectee=bool(claude.get("connecte")))

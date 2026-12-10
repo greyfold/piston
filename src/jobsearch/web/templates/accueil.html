@@ -95,7 +95,7 @@
 {% endif %}
 
 {% if retenues %}
-  {# Les oui et les postulations validées du jour : la note à gauche, le statut de postulation (ou du dossier) à droite. #}
+  {# Les oui pas encore envoyés : la note à gauche, le statut de postulation (ou du dossier) à droite. #}
   {% set nb_alerte = statuts_postulation.values() | selectattr("classe", "equalto", "retard") | list | length %}
   {{ titre_liste("retenues", "Dossiers prêts à envoyer", retenues | length, "retard" if nb_alerte else "") }}
   <ul class="liste-volet">

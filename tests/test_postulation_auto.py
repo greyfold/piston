@@ -206,7 +206,7 @@ def test_cycle_des_statuts_sur_aujourdhui_et_vue_postuler(web, reg, tmp_path, mo
     assert "Omega SA" in vue_postuler and "Valider l&#39;envoi" in vue_postuler or "Valider l'envoi" in vue_postuler
     assert "Pas validé" in vue_postuler
 
-    # Validation de l'envoi sur Omega : passe en « validée » en bas de la liste d'Aujourd'hui pour la journée,
+    # Validation de l'envoi sur Omega : quitte aussitôt la liste d'Aujourd'hui (elle est dans Candidatures),
     # et libère Chrome (Delta démarre aussitôt de « en file » à « en cours »).
     r = web.post("/action", data={
         "empreinte": e_err, "type": "candidature", "date": dt.date.today().isoformat(),
@@ -217,22 +217,15 @@ def test_cycle_des_statuts_sur_aujourdhui_et_vue_postuler(web, reg, tmp_path, mo
 
     accueil2 = web.get("/?ensuite=1").text
     liste2 = accueil2.split('id="retenues"')[1].split('id="detail"')[0]
-    assert "validée" in liste2 and "en cours" in liste2
-    assert liste2.index("Alpha SA") < liste2.index("Delta SA") < liste2.index("Omega SA")
+    assert "Omega SA" not in liste2 and ">validée<" not in liste2 and "en cours" in liste2
+    assert liste2.index("Alpha SA") < liste2.index("Delta SA")
+    assert "Omega SA" in web.get("/candidatures").text
 
     # 3. Invalidation explicite par la personne (« Pas validé ») : visible en rouge sur Aujourd'hui.
     web.post("/annonce/%s/invalider" % e_pret, data={"motif": "Offre expirée sur le site"}, follow_redirects=False)
     accueil3 = web.get("/?ensuite=1").text
     liste3 = accueil3.split('id="retenues"')[1].split('id="detail"')[0]
     assert ">non validée<" in liste3 and "Offre expirée sur le site" in liste3
-
-    # Dès le lendemain, la candidature validée la veille ne figure plus dans Aujourd'hui (uniquement dans Candidatures).
-    hier = (dt.date.today() - dt.timedelta(days=1)).isoformat()
-    reg.maj(e_err, postulee_le=hier)
-    reg.commit()
-    liste4 = web.get("/?ensuite=1").text.split('id="retenues"')[1].split('id="detail"')[0]
-    assert "Omega SA" not in liste4
-    assert "Omega SA" in web.get("/candidatures").text
 
 
 def test_page_comptes_plateformes_securite_et_reconnexion(web, reg, monkeypatch):
