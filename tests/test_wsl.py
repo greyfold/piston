@@ -39,6 +39,9 @@ class FauxWSL:
         if args[0] == "-d":
             self.allumees.add(args[1])
             utilisateur = args[3]
+            if isinstance(input, str):
+                assert input.startswith(wsl.SANS_BUREAU)       # jamais l'écran WSLg du bureau de Windows
+                input = input[len(wsl.SANS_BUREAU):]
             self.scripts.append((utilisateur, input if isinstance(input, str) else "<tar>"))
             if isinstance(input, str) and "wsl.conf.piston" in input:
                 change, self.wsl_conf_change = self.wsl_conf_change, False
@@ -193,3 +196,20 @@ def test_moteurs_installes_selon_l_architecture():
     s = fournisseurs.installer_vm()
     assert 'case "$(uname -m)" in' in s and "cli_linux_x64.tar.gz" in s and "cli_linux_arm64.tar.gz" in s
     assert "sudo " not in s.replace("n'exige sudo", "")
+
+
+def test_connexion_sur_l_entree_et_la_sortie_de_ce_processus(monkeypatch):
+    """La connexion d'un moteur (wsl.exe sans fenêtre) écrit et lit sur les poignées de ce processus,
+    que la page lit et où elle colle le code : sans elles, CREATE_NO_WINDOW donnait à wsl.exe une
+    console invisible, et la modale restait sur « Préparation de la connexion… »."""
+    import sys
+    vus = []
+    monkeypatch.setattr(wsl, "distribution", lambda: "Piston-essai")
+    monkeypatch.setattr(wsl.subprocess, "call", lambda cmd, **kw: vus.append((cmd, kw)) or 0)
+    assert wsl.interactif("exec claude auth login --claudeai") == 0
+    cmd, kw = vus[0]
+    assert cmd[0] == "wsl.exe" and cmd[-1].endswith("; exec claude auth login --claudeai")
+    # sans l'écran WSLg : la page de connexion ne s'ouvre pas dans le Chrome de la VM, sur le bureau
+    assert cmd[-1].startswith("unset DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR")
+    assert kw["stdin"] is sys.stdin and kw["stdout"] is sys.stdout and kw["stderr"] is sys.stderr
+    assert kw["creationflags"] == wsl.CREATE_NO_WINDOW and kw["env"]["WSL_UTF8"] == "1"

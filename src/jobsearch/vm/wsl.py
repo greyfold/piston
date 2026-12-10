@@ -44,6 +44,13 @@ CREATE_NO_WINDOW = 0x08000000
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 
+# WSLg (Windows 11) donne à toute distribution un écran sur le bureau de Windows : DISPLAY=:0,
+# WAYLAND_DISPLAY et XDG_RUNTIME_DIR vers /mnt/wslg. Tout script de la VM les retire d'abord. Sinon
+# Chrome (en Wayland dès que WAYLAND_DISPLAY existe) s'ouvrait en fenêtre sur le bureau de la personne
+# au lieu de l'écran Xvnc de la VM, et la connexion d'un moteur y ouvrait sa page au lieu d'en donner
+# l'adresse à la modale, pour le navigateur de la personne.
+SANS_BUREAU = "unset DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR PULSE_SERVER\n"
+
 CONFIGURER = """set -e
 # Sans UID imposé : l'image d'Ubuntu a déjà un compte « ubuntu » (UID 1000).
 id -u %(compte)s >/dev/null 2>&1 || useradd -m -s /bin/bash %(compte)s
@@ -201,7 +208,7 @@ def instance():
 def shell(script, timeout=600, root=False, **kw):
     """Un script bash dans la distribution, par l'entrée standard (aucune limite de ligne de commande,
     aucun guillemet à échapper), au nom de `piston` ou de root."""
-    entete = "export JOBSEARCH_CHROME_HOTE=%s\n" % _hote_chrome() if not root else ""
+    entete = SANS_BUREAU + ("export JOBSEARCH_CHROME_HOTE=%s\n" % _hote_chrome() if not root else "")
     return _wsl("-d", distribution(), "-u", "root" if root else COMPTE, "--cd", "~", "-e", "bash", "-s",
                 input=entete + script, timeout=timeout, **kw)
 
@@ -355,8 +362,19 @@ def _guillemets(s):
 
 
 def interactif(script):
-    """Un script dans la VM sur l'entrée et la sortie de ce processus (la connexion d'un moteur) ; son code."""
-    return subprocess.call(["wsl.exe", "-d", distribution(), "-u", COMPTE, "--cd", "~", "-e", "bash", "-lc", script],
+    """Un script dans la VM sur l'entrée et la sortie de ce processus (la connexion d'un moteur) ; son code.
+
+    Les trois poignées sont passées à wsl.exe explicitement : sans elles, CREATE_NO_WINDOW lui donne sa
+    propre console (invisible) pour entrée et sortie. L'adresse de connexion s'y affichait sans que la
+    page la lise jamais, et le moteur y attendait un code que personne ne pouvait coller : la modale
+    restait sur « Préparation de la connexion… »."""
+    import sys
+    for flux in (sys.stdout, sys.stderr):
+        if flux is not None:
+            flux.flush()
+    return subprocess.call(["wsl.exe", "-d", distribution(), "-u", COMPTE, "--cd", "~", "-e", "bash", "-lc",
+                            SANS_BUREAU.replace("\n", "; ") + script],
+                           stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
                            env=_env(), creationflags=CREATE_NO_WINDOW)
 
 
