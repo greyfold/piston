@@ -1,8 +1,9 @@
 """Relais des signalements (services/relais-signalements, PHP) : lancé avec `php -S` face à un faux GitHub local.
 Il publie l'issue avec son jeton, garde et cite la capture, neutralise les mentions, refuse ce qui n'est pas
-attendu et limite les envois. Sans PHP sur la machine, ces tests sont sautés."""
+attendu et limite les envois. Sans PHP, ou sans son extension curl, ces tests sont sautés."""
 import base64
 import json
+import os
 import shutil
 import socket
 import struct
@@ -18,7 +19,20 @@ import pytest
 
 RELAIS = Path(__file__).resolve().parents[1] / "services" / "relais-signalements"
 PHP = shutil.which("php")
-pytestmark = pytest.mark.skipif(not PHP, reason="PHP absent : le relais n'est pas essayé ici")
+
+
+def _php_complet():
+    """PHP présent, avec curl (le relais joint GitHub par lui) ; sans, le relais ne peut pas être essayé."""
+    if not PHP:
+        return False
+    try:
+        modules = subprocess.run([PHP, "-m"], capture_output=True, text=True, timeout=30).stdout.lower().split()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "curl" in modules
+
+
+pytestmark = pytest.mark.skipif(not _php_complet(), reason="PHP absent ou sans curl : le relais n'est pas essayé ici")
 
 
 def png(largeur=4, hauteur=3):
@@ -77,7 +91,7 @@ def relais(tmp_path):
     ];""" % (github.server_port, tmp_path / "donnees", tmp_path / "captures"))
     port = port_libre()
     php = subprocess.Popen([PHP, "-S", "127.0.0.1:%d" % port, "-t", str(RELAIS)], cwd=RELAIS,
-                           env={"PISTON_RELAIS_CONFIG": str(config), "PATH": "/usr/bin:/bin"},
+                           env={**os.environ, "PISTON_RELAIS_CONFIG": str(config)},   # tout l'environnement : sans lui, PHP n'ouvre pas de port sous Windows
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     adresse = "http://127.0.0.1:%d/" % port
     for _ in range(50):
