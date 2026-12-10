@@ -23,6 +23,6 @@ jobs:
       - name: Dépendances
         run: uv sync --frozen
       - name: Tests
-        run: uv run pytest -q -rA tests/test_wsl.py tests/test_hote.py
+        run: uv run pytest -q
         env:
           PYTHONUTF8: "1"
