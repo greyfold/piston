@@ -46,7 +46,10 @@
       </td>
       {% endif %}
       <td class="petit">
-        {% if c.derniere_connexion_le %}connecté {{ c.derniere_connexion_le | moment_fr }}
+        {% if c.etat == "a_confirmer" %}
+        <span class="puce nouvelle" title="Le portail n'a pas confirmé la création : vérifie ta boîte e-mail, sinon essaie « mot de passe oublié » sur le portail ou crée le compte toi-même avec ce mot de passe.">à confirmer</span>
+        <div class="muet">création tentée le {{ c.cree_le[:10] | date_fr(True) }}, non confirmée par le portail</div>
+        {% elif c.derniere_connexion_le %}connecté {{ c.derniere_connexion_le | moment_fr }}
         {% else %}créé le {{ c.cree_le[:10] | date_fr(True) }}{% endif %}
       </td>
       {% if depuis_le_mac %}

@@ -558,7 +558,7 @@ fonctionnalites:
   postulation_automatique:
     nom: Postulation automatique et comptes des plateformes
     domaine: candidatures
-    description: Formulaire de candidature rempli par l'IA dans la VM, à vérifier et envoyer soi-même (/postuler) ; pause, reprise et invalidation d'une candidature ; comptes des portails, mots de passe au coffre à clés du système.
+    description: Formulaire de candidature rempli par l'IA dans la VM, à vérifier et envoyer soi-même (/postuler) ; pause, reprise et invalidation d'une candidature ; comptes des portails, mots de passe au coffre à clés du système, tapés dans Chrome par le serveur de la session sans jamais passer par le moteur d'IA ; compte « à confirmer » quand le portail ne confirme pas la création.
     fichiers:
       - src/jobsearch/comptes.py
       - src/jobsearch/web/templates/comptes.html
@@ -577,14 +577,21 @@ fonctionnalites:
     tests:
       - tests/test_postulation_auto.py
       - tests/test_hote.py
+      - tests/test_fournisseurs.py
+      - tests/test_agent_claude.py
     tests_interface:
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
     cas_limites:
       - Mot de passe jamais dans la base, le HTML, un journal ou une ligne de commande ; lu seulement depuis l'ordinateur
       - "Depuis un téléphone : ni lecture du mot de passe, ni ajout, ni reconnexion"
       - "Session en pause (action requise, connexion) : notification puis reprise depuis /postuler"
+      - "Le moteur d'IA ne voit aucun mot de passe : ni dans formulaire, ni dans un fichier lisible (secrets.json effacé au démarrage), ni dans la réponse de saisir_mot_de_passe"
+      - "Mot de passe d'un compte existant tapé seulement sur son portail (hôte identique, https)"
+      - "Création non confirmée par le portail : compte « à confirmer », jamais « créé » ; confirmé par une connexion constatée"
+      - "Chrome : ni adresse file:// ou chrome://, ni fichier envoyé hors des documents de la tâche"
     hors_automate:
       - "Remplissage réel d'un portail employeur dans la VM : recette à la main"
+      - "saisir_mot_de_passe dans le vrai Chrome de la VM (Workday : création et connexion) : recette à la main"
 
   vm_et_travailleur:
     nom: Machine virtuelle (Lima, WSL, invité) et serveur travailleur

@@ -5,6 +5,10 @@ dernière connexion, annonce d'origine) vivent dans `jobsearch.db` (`comptes_pla
 Les mots de passe ne vivent que dans le coffre à clés du système (`hote.coffre()`, comme `cles.py`),
 jamais dans la base, le profil, un journal ou les arguments d'une commande.
 
+Un compte que la session a tenté de créer sans que le portail le confirme (aucun message, retour à
+la page de connexion) est enregistré « à confirmer » (`etat`) : son mot de passe est gardé pour que la
+personne finisse la création elle-même ; la première connexion réussie le confirme.
+
 Chaque portail employeur garde son propre hôte (`entreprise.wd3.myworkdayjobs.com` est distinct
 d'un autre employeur sur Workday) : seules les adresses publiques `http(s)` sont admises.
 """
@@ -28,9 +32,12 @@ CREATE TABLE IF NOT EXISTS comptes_plateformes (
   annonce TEXT,
   cree_le TEXT NOT NULL,
   maj_le TEXT NOT NULL,
-  derniere_connexion_le TEXT
+  derniere_connexion_le TEXT,
+  etat TEXT NOT NULL DEFAULT 'confirme'
 );
 """
+
+ETATS_COMPTE = ("confirme", "a_confirmer")
 
 COMPTE_TROUSSEAU = "jobsearch"
 PREFIXE_TROUSSEAU = "jobsearch-portail-"
@@ -49,6 +56,10 @@ def _schema(reg):
     if getattr(reg, "_schema_comptes", False):
         return
     reg.cx.executescript(SCHEMA)
+    colonnes = {r[1] for r in reg.cx.execute("PRAGMA table_info(comptes_plateformes)")}
+    if "etat" not in colonnes:                   # base d'avant les comptes « à confirmer »
+        reg.cx.execute("ALTER TABLE comptes_plateformes ADD COLUMN etat TEXT NOT NULL DEFAULT 'confirme'")
+        reg.commit()
     reg._schema_comptes = True
 
 
@@ -191,9 +202,12 @@ def chercher(reg, url_ou_hote):
 
 
 def enregistrer(reg, url_ou_hote, identifiant, mot_de_passe=None, nom="", annonce=None,
-                connecte=False, coffre=None):
-    """Crée ou met à jour le compte sur `url_ou_hote` et range son mot de passe au trousseau."""
+                connecte=False, coffre=None, etat=None):
+    """Crée ou met à jour le compte sur `url_ou_hote` et range son mot de passe au trousseau.
+    `etat` : « confirme » ou « a_confirmer » ; None garde celui du compte (« confirme » s'il est nouveau)."""
     _schema(reg)
+    if etat is not None and etat not in ETATS_COMPTE:
+        raise CompteRefuse("état de compte inconnu : %s" % etat)
     h = hote_depuis(url_ou_hote)
     identifiant = (identifiant or "").strip()
     if not identifiant or len(identifiant) > 200 or any(ord(c) < 32 for c in identifiant):
@@ -211,27 +225,29 @@ def enregistrer(reg, url_ou_hote, identifiant, mot_de_passe=None, nom="", annonc
     now = maintenant()
     conn = now if connecte else (existant["derniere_connexion_le"] if existant else None)
     ann = annonce if annonce is not None else (existant["annonce"] if existant else None)
+    etat_ = "confirme" if connecte else (etat or (existant.get("etat") if existant else None) or "confirme")
     reg.cx.execute(
-        "INSERT INTO comptes_plateformes (hote, nom, url, identifiant, annonce, cree_le, maj_le, derniere_connexion_le) "
-        "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(hote) DO UPDATE SET "
+        "INSERT INTO comptes_plateformes (hote, nom, url, identifiant, annonce, cree_le, maj_le, derniere_connexion_le, etat) "
+        "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(hote) DO UPDATE SET "
         "nom=excluded.nom, url=excluded.url, identifiant=excluded.identifiant, "
-        "annonce=COALESCE(excluded.annonce, comptes_plateformes.annonce), "
+        "annonce=COALESCE(excluded.annonce, comptes_plateformes.annonce), etat=excluded.etat, "
         "maj_le=excluded.maj_le, derniere_connexion_le=COALESCE(excluded.derniere_connexion_le, comptes_plateformes.derniere_connexion_le)",
-        (h, nom_[:160], url_[:500], identifiant, ann, existant["cree_le"] if existant else now, now, conn),
+        (h, nom_[:160], url_[:500], identifiant, ann, existant["cree_le"] if existant else now, now, conn, etat_),
     )
     reg.commit()
     return chercher(reg, h)
 
 
-def noter_connexion(reg, url_ou_hote):
-    """Note la date de dernière connexion à ce portail."""
+def noter_connexion(reg, url_ou_hote, confirmer=False):
+    """Note la date de dernière connexion à ce portail. `confirmer` : la session a constaté la
+    connexion (et non seulement ouvert le portail), ce qui confirme un compte « à confirmer »."""
     _schema(reg)
     c = chercher(reg, url_ou_hote)
     if not c:
         return None
     now = maintenant()
-    reg.cx.execute("UPDATE comptes_plateformes SET derniere_connexion_le=?, maj_le=? WHERE id=?",
-                   (now, now, c["id"]))
+    reg.cx.execute("UPDATE comptes_plateformes SET derniere_connexion_le=?, maj_le=?, etat=? WHERE id=?",
+                   (now, now, "confirme" if confirmer else c.get("etat") or "confirme", c["id"]))
     reg.commit()
     return chercher(reg, c["hote"])
 
@@ -248,10 +264,18 @@ def retirer(reg, ident, coffre=None):
     return c
 
 
+CLE_CREATION = "creation"
+
+
 def preparer_pour_tache(reg, tache, url, email_defaut="", entreprise="", annonce=None, coffre=None):
     """Prépare ce qu'une session de postulation peut utiliser pour se connecter ou créer un compte :
     le compte existant de ce portail s'il est au trousseau, ainsi qu'un identifiant et un mot de passe
-    fort prêts au cas où le portail (ou le portail vers lequel l'annonce redirige) demande de créer un compte."""
+    fort prêts au cas où le portail (ou le portail vers lequel l'annonce redirige) demande de créer un compte.
+
+    Rend `(comptes, secrets)`. `comptes` va au moteur d'IA : identifiants et hôtes, jamais de mot de
+    passe ; chaque compte porte la clé `saisir` à passer à l'outil `saisir_mot_de_passe`. `secrets`
+    (`{clé: mot de passe}`) ne va qu'au serveur de la session dans la VM, qui tape le mot de passe
+    dans Chrome sans le montrer au moteur."""
     _schema(reg)
     propose = generer_mot_de_passe()
     ident_defaut = (email_defaut or "").strip()
@@ -267,7 +291,8 @@ def preparer_pour_tache(reg, tache, url, email_defaut="", entreprise="", annonce
             mdp = lire_mot_de_passe(c["hote"], coffre)
             if mdp:
                 existant = {"hote": c["hote"], "nom": c["nom"], "url": c["url"] or url,
-                            "identifiant": c["identifiant"], "mot_de_passe": mdp}
+                            "identifiant": c["identifiant"], "mot_de_passe": mdp,
+                            "etat": c.get("etat") or "confirme"}
     # Si l'annonce vient d'un agrégateur (jobup…) et redirige vers le portail de l'employeur où un compte
     # a déjà été créé pour cette même entreprise, on joint aussi ce compte potentiel.
     autres = []
@@ -280,15 +305,23 @@ def preparer_pour_tache(reg, tache, url, email_defaut="", entreprise="", annonce
                 mdp = lire_mot_de_passe(c["hote"], coffre)
                 if mdp:
                     autres.append({"hote": c["hote"], "nom": c["nom"], "url": c["url"],
-                                   "identifiant": c["identifiant"], "mot_de_passe": mdp})
+                                   "identifiant": c["identifiant"], "mot_de_passe": mdp,
+                                   "etat": c.get("etat") or "confirme"})
                 if len(autres) >= 3:
                     break
+    secrets_ = {c["hote"]: c["mot_de_passe"] for c in ([existant] if existant else []) + autres}
+    if ident_defaut:
+        secrets_[CLE_CREATION] = propose
+
+    def public(c):
+        return dict({k: v for k, v in c.items() if k != "mot_de_passe"}, saisir=c["hote"])
+
     info = {
-        "compte_existant": existant,
-        "autres_comptes_employeur": autres,
+        "compte_existant": public(existant) if existant else None,
+        "autres_comptes_employeur": [public(c) for c in autres],
         "creation_si_necessaire": {
             "identifiant": ident_defaut,
-            "mot_de_passe": propose,
+            "saisir": CLE_CREATION,
         } if ident_defaut else None,
     }
     _ATTENTE[int(tache)] = {
@@ -300,7 +333,19 @@ def preparer_pour_tache(reg, tache, url, email_defaut="", entreprise="", annonce
         "mot_de_passe_propose": propose,
         "comptes_fournis": {c["hote"]: c for c in ([existant] if existant else []) + autres},
     }
-    return info
+    return info, secrets_
+
+
+def noter_saisie(tache, cle, hote_page):
+    """La session a tapé le mot de passe `cle` sur `hote_page` : pour une création, c'est l'hôte du
+    portail où le compte se crée, plus sûr que l'adresse que le moteur rapporte ensuite."""
+    att = _ATTENTE.get(int(tache))
+    if att is None or cle != CLE_CREATION:
+        return
+    try:
+        att["hote_creation"] = hote_depuis(hote_page)
+    except CompteRefuse:
+        pass
 
 
 def oublier_tache(tache):
@@ -308,11 +353,19 @@ def oublier_tache(tache):
 
 
 def appliquer_evenement_tache(reg, tache, evenement, coffre=None):
-    """Applique côté Mac un événement `{"type": "compte", "action": "cree"|"connecte", "url": …, "identifiant": …}`
-    noté par la session dans la VM. Le mot de passe enregistré vient de ce que le Mac avait préparé."""
+    """Applique côté Mac un événement `{"type": "compte", "action": "cree"|"tentative"|"connecte", "url": …,
+    "identifiant": …}` noté par la session dans la VM. Le mot de passe enregistré vient de ce que le Mac
+    avait préparé. « cree » : le portail a confirmé la création ; « tentative » : la création n'est pas
+    confirmée, le compte est gardé « à confirmer »."""
     att = _ATTENTE.get(int(tache)) or {}
     action = evenement.get("action")
     cible = (evenement.get("url") or "").strip() or att.get("url_initiale") or att.get("hote_initial") or ""
+    if action in ("cree", "tentative") and att.get("hote_creation"):
+        try:
+            if hote_depuis(cible) != att["hote_creation"]:
+                cible = att["hote_creation"]
+        except CompteRefuse:
+            cible = att["hote_creation"]
     if not cible:
         return None
     try:
@@ -320,13 +373,14 @@ def appliquer_evenement_tache(reg, tache, evenement, coffre=None):
     except CompteRefuse:
         return None
     if action == "connecte":
-        return noter_connexion(reg, h)
-    if action == "cree":
+        return noter_connexion(reg, h, confirmer=True)
+    if action in ("cree", "tentative"):
         ident = (evenement.get("identifiant") or "").strip() or att.get("identifiant_defaut") or ""
         mdp = att.get("mot_de_passe_propose") or ""
         if not ident or not mdp:
             return None
         nom = nom_plateforme(cible, att.get("entreprise") or "")
         return enregistrer(reg, cible if "://" in cible else h, ident, mot_de_passe=mdp,
-                           nom=nom, annonce=att.get("annonce"), connecte=True, coffre=coffre)
+                           nom=nom, annonce=att.get("annonce"), connecte=action == "cree", coffre=coffre,
+                           etat="confirme" if action == "cree" else "a_confirmer")
     return None

@@ -64,7 +64,7 @@ EVENEMENTS_MAX = 2_000_000                     # octets lus au plus dans eveneme
 
 COMMANDES = [
     "preuves_en_attente", "jobroom_fait", "etat_tache", "formulaire",
-    "jalon", "noter_compte", "attendre_action_utilisateur", "envoyee",
+    "jalon", "noter_compte", "saisir_mot_de_passe", "attendre_action_utilisateur", "envoyee",
 ]
 
 REGLES_COMMUNES = """Règles absolues :
@@ -89,15 +89,20 @@ CONSIGNE_JOBROOM = """Tâche {tache} : saisir dans Job-Room les preuves de reche
 
 CONSIGNE_FORMULAIRE = """Tâche {tache} : remplir le formulaire de candidature de l'annonce {empreinte}, SANS L'ENVOYER.
 
-1. Appelle formulaire avec l'annonce {empreinte} : JSON avec le lien de postulation, les valeurs à saisir (coordonnées personnelles, disponibilité, motivation, prétentions, texte de la lettre en texte simple), les comptes de plateforme éventuels (compte_existant, autres_comptes_employeur, creation_si_necessaire) et les chemins des documents dans la machine virtuelle (CV et lettre, Word et PDF), à donner tels quels à upload_file. Si le champ reprise est présent, {prenom} vient d'effectuer l'action demandée précédemment : reprends là où la session en était.
+1. Appelle formulaire avec l'annonce {empreinte} : JSON avec le lien de postulation, les valeurs à saisir (coordonnées personnelles, disponibilité, motivation, prétentions, texte de la lettre en texte simple), les comptes de plateforme éventuels (compte_existant, autres_comptes_employeur, creation_si_necessaire : identifiants et clé « saisir », jamais le mot de passe) et les chemins des documents dans la machine virtuelle (CV et lettre, Word et PDF), à donner tels quels à upload_file. Si le champ reprise est présent, {prenom} vient d'effectuer l'action demandée précédemment : reprends là où la session en était.
 2. Ouvre le lien dans ton onglet et appelle jalon pour noter l'ouverture du portail. Si un bouton du type « Postuler », « Candidature », « Postuler maintenant » ou « Apply » mène au formulaire, clique-le.
-3. Si le portail demande de se connecter ou de créer un compte candidat (Workday, SuccessFactors, SmartRecruiters, Personio, portail employeur…) :
-   - Si compte_existant (ou un compte de autres_comptes_employeur correspondant au domaine affiché) existe, connecte-toi avec son identifiant et son mot_de_passe, puis appelle noter_compte avec action « connecte » et l'adresse de la page, et appelle jalon (« Connecté au compte sur le portail »).
-   - Sinon, si le portail propose de créer un compte candidat (jamais sur LinkedIn ni sur Job-Room) et que creation_si_necessaire est fourni, crée le compte avec cet identifiant et ce mot_de_passe (en répétant le mot de passe dans la confirmation si demandée), appelle aussitôt noter_compte avec action « cree », l'adresse de la page et l'identifiant (pour que le Mac l'enregistre au trousseau), et appelle jalon (« Compte candidat créé sur le portail »).
+3. Si le portail demande de se connecter ou de créer un compte candidat (Workday, SuccessFactors, SmartRecruiters, Personio, portail employeur…). Tu ne vois jamais de mot de passe : tape l'identifiant toi-même, puis appelle saisir_mot_de_passe avec la clé « saisir » du compte ; l'application tape le mot de passe (et sa confirmation) dans les champs de mot de passe visibles de la page. Ne tape jamais toi-même de mot de passe.
+   - Si compte_existant (ou un compte de autres_comptes_employeur correspondant au domaine affiché) existe, connecte-toi avec son identifiant et saisir_mot_de_passe, puis clique sur le bouton de connexion. Si la page montre que tu es connecté, appelle noter_compte avec action « connecte » et l'adresse de la page, et appelle jalon (« Connecté au compte sur le portail »). Si la connexion est refusée, ne réessaie pas (le portail pourrait verrouiller le compte) : appelle attendre_action_utilisateur en demandant à {prenom} de se connecter lui-même (mot de passe dans la page Comptes de l'application, ou « mot de passe oublié »).
+   - Sinon, si le portail propose de créer un compte candidat (jamais sur LinkedIn ni sur Job-Room) et que creation_si_necessaire est fourni, remplis l'identifiant, appelle saisir_mot_de_passe avec la clé « creation », coche l'accord de création de compte s'il y en a un, et clique sur le bouton de création. Regarde ensuite ce que la page affiche :
+     · le portail confirme (message « compte créé », demande de vérifier l'e-mail, ou tu arrives connecté sur le formulaire) : appelle noter_compte avec action « cree », l'adresse de la page et l'identifiant, puis jalon (« Compte candidat créé sur le portail ») ;
+     · aucune confirmation (retour sans message à la page de connexion, erreur, page inchangée) : le compte n'existe peut-être pas. Appelle noter_compte avec action « tentative », l'adresse et l'identifiant (le mot de passe est gardé, le compte marqué « à confirmer »), puis attendre_action_utilisateur en disant à {prenom} que la création n'est pas confirmée : vérifier la boîte de l'adresse utilisée (indésirables compris), sinon essayer « mot de passe oublié » sur le portail, sinon créer le compte lui-même avec le mot de passe de la page Comptes. Ne dis jamais qu'un compte est créé sans confirmation du portail.
    - Si une étape exige une intervention de {prenom} (lien de validation ou code envoyé par e-mail, code SMS, captcha, connexion SSO sans création de compte), appelle attendre_action_utilisateur avec un message court et précis disant quelle action effectuer : la tâche se met en pause, notifie {prenom}, et reprend dès sa confirmation.
 4. Remplis tous les champs que tu sais remplir avec les valeurs fournies, étape par étape s'il y a plusieurs pages (boutons « Suivant » / « Continuer », mais jamais le bouton final d'envoi). Les listes déroulantes (civilité ou titre, pays, nationalité…) se remplissent comme les autres : ouvre la liste, choisis l'option qui correspond à la valeur fournie (« Monsieur » vaut « M. » ou « Mr »), puis vérifie qu'elle est bien affichée. La civilité n'est pas une question sensible. Une date se saisit au format que le champ demande, à partir de la valeur fournie (jj.mm.aaaa). Avant de passer à la suite, relis chaque champ : une valeur déjà présente que tu n'as pas fournie (date par défaut du portail, option présélectionnée) est remplacée par la bonne valeur ou, si tu ne l'as pas, signalée dans le message de l'étape 5 ; ne la laisse jamais passer pour juste. Joins le CV dans le champ du CV et la lettre dans le champ de la lettre avec upload_file (Word si le champ l'accepte, sinon PDF) ; jamais dans « autres documents ». Si le portail présélectionne un ancien CV du profil, remplace-le par le bon. Appelle jalon dès que les documents sont joints (« Documents importés : CV et lettre »), puis quand les champs personnels et de candidature sont remplis (« Données personnelles et formulaire remplis »). Un champ de lettre en texte reçoit le texte simple fourni. Ne coche aucun consentement final d'envoi, ne réponds pas aux questions personnelles sensibles (genre hors civilité, origine, santé) : laisse-les à {prenom}.
 5. N'envoie pas. Garde l'onglet ouvert sur le formulaire rempli pour que {prenom} puisse vérifier dans l'application et cliquer lui-même sur Envoyer. Appelle etat_tache « a_envoyer » avec en message les éventuels champs ou cases laissés à {prenom} (ou « tous les champs reconnus sont remplis, prêt à relire »).
 6. Guette ensuite la page (toutes les 30 secondes, 30 minutes au plus) : si elle confirme l'envoi de la candidature (« candidature envoyée », « application submitted », adresse de confirmation), appelle envoyee avec l'annonce {empreinte} et l'adresse de la page, puis etat_tache « fait ». Sinon, au bout de 30 minutes : etat_tache « fait » avec le message « rempli, envoi non constaté »."""
+
+
+FICHIER_SECRETS = "secrets.json"
 
 
 def partage():
@@ -327,7 +332,7 @@ def _preparer_dans(reg, d, tache, type_, empreinte, preremplissage):
                 shutil.copy2(chemin, d / "documents" / nom)
                 documents.setdefault(genre, {})[fmt] = "/donnees/taches/%s/documents/%s" % (tache, nom)
         f = reg.get(empreinte) or {}
-        info_comptes = comptes.preparer_pour_tache(
+        info_comptes, secrets_comptes = comptes.preparer_pour_tache(
             reg, tache, url,
             email_defaut=valeurs.get("email") or profil.identite().get("email", ""),
             entreprise=f.get("entreprise") or "",
@@ -338,6 +343,10 @@ def _preparer_dans(reg, d, tache, type_, empreinte, preremplissage):
         reprise = reg.meta("tache_%d_reprise" % int(tache))
         if reprise:
             contenu["reprise"] = reprise
+        if secrets_comptes:
+            # Lu une fois puis effacé par le serveur de la session au démarrage (mcp_vm) : le moteur
+            # ne voit jamais ces mots de passe, ni dans `formulaire` ni dans un fichier.
+            (d / FICHIER_SECRETS).write_text(json.dumps(secrets_comptes, ensure_ascii=False), encoding="utf-8")
     (d / "donnees.json").write_text(json.dumps(contenu, ensure_ascii=False, indent=1), encoding="utf-8")
     return contenu
 
@@ -436,16 +445,22 @@ def relever(reg):
                 if actuel and actuel["etat"] == "en_cours":
                     reg.cx.execute("UPDATE taches_claude SET maj=?, message=? WHERE id=?",
                                    (maintenant(), texte, t["id"]))
-            elif e.get("type") == "compte" and formulaire and e.get("action") in ("cree", "connecte"):
+            elif e.get("type") == "mot_de_passe_saisi" and formulaire:
+                comptes.noter_saisie(t["id"], str(e.get("cle") or ""), str(e.get("hote") or ""))
+            elif e.get("type") == "compte" and formulaire and e.get("action") in ("cree", "tentative", "connecte"):
                 try:
                     c = comptes.appliquer_evenement_tache(reg, t["id"], e)
                 except comptes.CompteRefuse:
                     c = None
                 if t.get("empreinte"):
                     cible = (c or {}).get("nom") or (c or {}).get("hote") or str(e.get("url") or "portail")[:80]
+                    coffre = hote.libelle("coffre")
                     if e["action"] == "cree":
                         reg.noter(t["empreinte"], "postulation · compte créé sur %s%s" % (
-                            cible, " (enregistré dans le trousseau)" if c else ""))
+                            cible, " (enregistré dans le %s)" % coffre if c else ""))
+                    elif e["action"] == "tentative":
+                        reg.noter(t["empreinte"], "postulation · création de compte non confirmée sur %s%s" % (
+                            cible, " (mot de passe gardé dans le %s, compte à confirmer)" % coffre if c else ""))
                     else:
                         reg.noter(t["empreinte"], "postulation · connecté au compte %s" % cible)
             elif e.get("type") == "jobroom_fait" and t["type"] == "pre-jobroom" and e.get("empreinte") in permis:

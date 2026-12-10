@@ -84,8 +84,12 @@ def test_preparation_donnees_personnelles_documents_et_compte_trousseau(reg, tmp
     assert set(donnees["documents"]) == {"cv", "lettre"}
     assert (dossier_vm / "documents" / "cv.pdf").exists() and (dossier_vm / "documents" / "lettre.docx").exists()
     assert donnees["comptes"]["compte_existant"] is None
-    mdp_propose = donnees["comptes"]["creation_si_necessaire"]["mot_de_passe"]
-    assert len(mdp_propose) >= 16
+    # Le moteur d'IA ne reçoit jamais de mot de passe : seulement la clé à passer à saisir_mot_de_passe.
+    assert donnees["comptes"]["creation_si_necessaire"] == {"identifiant": donnees["valeurs"]["email"],
+                                                            "saisir": "creation"}
+    secrets = json.loads((dossier_vm / "secrets.json").read_text(encoding="utf-8"))
+    mdp_propose = secrets["creation"]
+    assert len(mdp_propose) >= 16 and mdp_propose not in json.dumps(donnees)
 
     # La session crée le compte sur Workday et signale ses jalons.
     evenements = [
@@ -276,3 +280,81 @@ def test_page_comptes_plateformes_securite_et_reconnexion(web, reg, monkeypatch)
     web.post("/comptes/%d/retirer" % c["id"], data={"confirmer": "1"}, follow_redirects=False)
     assert comptes.chercher(reg, "entreprise.wd3.myworkdayjobs.com") is None
     assert comptes.lire_mot_de_passe("entreprise.wd3.myworkdayjobs.com") is None
+
+
+def _lancer_avec_secrets(reg, tmp_path, monkeypatch, url="https://acme.wd3.myworkdayjobs.com/fr-FR/emplois/poste"):
+    monkeypatch.setattr("jobsearch.dossier.mettre_a_date", lambda reg, emp: None)
+    e = annonce(reg, statut="retenue", entreprise="Acme SA", titre="Product Manager")
+    _preparer_dossier_pret(reg, tmp_path, e, url=url)
+    t = agent_claude.lancer(reg, "formulaire", e)
+    return e, t, agent_claude.dossier_tache(t)
+
+
+def test_saisir_mot_de_passe_sans_le_montrer_au_moteur(reg, tmp_path, monkeypatch):
+    """Le serveur de la session lit `secrets.json` au démarrage, l'efface, et tape lui-même le mot de passe :
+    ni `formulaire` ni la réponse de `saisir_mot_de_passe` ne le contiennent."""
+    trousseau = CoffreMemoire()
+    monkeypatch.setattr("jobsearch.hote.coffre", lambda: trousseau)
+    comptes.enregistrer(reg, "https://acme.wd3.myworkdayjobs.com/login", "camille@exemple.ch", mot_de_passe="Ancien-mdp-12345!")
+    e, t, dossier_vm = _lancer_avec_secrets(reg, tmp_path, monkeypatch)
+    monkeypatch.setenv("JOBSEARCH_TACHE", str(t))
+    monkeypatch.setattr("jobsearch.config.DATA", agent_claude.partage())
+    monkeypatch.setattr(mcp_vm, "_SECRETS", {})
+
+    assert mcp_vm.charger_secrets() == 2
+    assert not (dossier_vm / "secrets.json").exists()               # effacé : plus rien à lire sur le disque
+    texte, erreur = mcp_vm.appeler("formulaire", {"annonce": e}, t)
+    assert not erreur and "Ancien-mdp-12345!" not in texte and mcp_vm._SECRETS["creation"] not in texte
+    existant = json.loads(texte)["comptes"]["compte_existant"]
+    assert existant["saisir"] == "acme.wd3.myworkdayjobs.com" and "mot_de_passe" not in existant
+
+    tapes = []
+    monkeypatch.setattr(mcp_vm, "REMPLIR", lambda mdp, hote: (tapes.append((mdp, hote)) or (1, hote or "acme.wd3.myworkdayjobs.com")))
+    texte, erreur = mcp_vm.appeler("saisir_mot_de_passe", {"cle": "acme.wd3.myworkdayjobs.com"}, t)
+    assert not erreur and "Ancien-mdp-12345!" not in texte
+    assert tapes[-1] == ("Ancien-mdp-12345!", "acme.wd3.myworkdayjobs.com")   # seulement sur ce portail
+    texte, erreur = mcp_vm.appeler("saisir_mot_de_passe", {"cle": "creation"}, t)
+    assert not erreur and tapes[-1][1] is None and tapes[-1][0] not in texte
+    assert mcp_vm.appeler("saisir_mot_de_passe", {"cle": "autre.example.com"}, t)[1]
+
+    # Aucun champ visible : erreur, rien de noté.
+    monkeypatch.setattr(mcp_vm, "REMPLIR", lambda mdp, hote: (0, ""))
+    texte, erreur = mcp_vm.appeler("saisir_mot_de_passe", {"cle": "creation"}, t)
+    assert erreur and "Aucun champ" in texte
+    evenements = (dossier_vm / "evenements.jsonl").read_text(encoding="utf-8")
+    assert "Ancien-mdp-12345!" not in evenements and evenements.count("mot_de_passe_saisi") == 2
+
+
+def test_creation_non_confirmee_compte_a_confirmer(web, reg, tmp_path, monkeypatch):
+    """« tentative » : le portail n'a rien confirmé. Le compte est gardé « à confirmer » avec son mot de passe,
+    sur l'hôte où le mot de passe a vraiment été tapé ; une connexion constatée le confirme."""
+    trousseau = CoffreMemoire()
+    monkeypatch.setattr("jobsearch.hote.coffre", lambda: trousseau)
+    e, t, dossier_vm = _lancer_avec_secrets(reg, tmp_path, monkeypatch)
+    mdp_propose = json.loads((dossier_vm / "secrets.json").read_text(encoding="utf-8"))["creation"]
+    evenements = [
+        {"type": "mot_de_passe_saisi", "cle": "creation", "hote": "acme.wd3.myworkdayjobs.com"},
+        {"type": "compte", "action": "tentative", "url": "https://ailleurs.example.com/login",
+         "identifiant": "camille@exemple.ch"},
+    ]
+    (dossier_vm / "evenements.jsonl").write_text(
+        "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in evenements), encoding="utf-8")
+    agent_claude.relever(reg)
+
+    c = comptes.chercher(reg, "acme.wd3.myworkdayjobs.com")
+    assert c and c["etat"] == "a_confirmer" and c["derniere_connexion_le"] is None
+    assert comptes.chercher(reg, "ailleurs.example.com") is None
+    assert comptes.lire_mot_de_passe("acme.wd3.myworkdayjobs.com") == mdp_propose
+    textes = [j["texte"] for j in reg.journal(e)]
+    assert any("création de compte non confirmée" in x and "à confirmer" in x for x in textes)
+    assert not any("compte créé sur" in x for x in textes)
+    page = web.get("/comptes").text
+    assert "à confirmer" in page and "non confirmée par le portail" in page
+
+    # Ouvrir le portail depuis la page Comptes ne prouve rien ; une connexion constatée par la session, si.
+    comptes.noter_connexion(reg, "acme.wd3.myworkdayjobs.com")
+    assert comptes.chercher(reg, "acme.wd3.myworkdayjobs.com")["etat"] == "a_confirmer"
+    comptes.appliquer_evenement_tache(reg, t, {"type": "compte", "action": "connecte",
+                                               "url": "https://acme.wd3.myworkdayjobs.com/fr-FR/emplois"})
+    assert comptes.chercher(reg, "acme.wd3.myworkdayjobs.com")["etat"] == "confirme"
+    assert "à confirmer" not in web.get("/comptes").text

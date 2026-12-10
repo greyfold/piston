@@ -12,7 +12,7 @@ ce dont elle a besoin dans le dossier partagé, et relève ce qu'elle y note.
                                             effectué une action attendue
 
 Mêmes commandes que la session d'avant, sur le Mac : `jobroom-attente`, `formulaire <annonce>`,
-`tache <id> <état> [--message]`, `jalon <texte>`, `compte <cree|connecte> [--url] [--identifiant]`,
+`tache <id> <état> [--message]`, `jalon <texte>`, `compte <cree|tentative|connecte> [--url] [--identifiant]`,
 `jobroom-fait <annonce> [--deja | --compteur]`, `envoyee <annonce> [--url]`. La tâche courante
 vient de JOBSEARCH_TACHE, posée par le travailleur au lancement : une session ne peut écrire que
 dans sa propre tâche.
@@ -92,7 +92,7 @@ def main(argv=None):
     s = sp.add_parser("jalon")
     s.add_argument("texte")
     s = sp.add_parser("compte")
-    s.add_argument("action", choices=("cree", "connecte"))
+    s.add_argument("action", choices=("cree", "tentative", "connecte"))
     s.add_argument("--url", default="")
     s.add_argument("--identifiant", default="")
     s = sp.add_parser("jobroom-fait")

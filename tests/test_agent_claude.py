@@ -144,7 +144,9 @@ def test_preparer_formulaire_copie_les_documents_et_rien_d_autre(reg, monkeypatc
     assert d == agent_claude.partage() / "taches" / "7"
     assert (d / "documents" / "cv.pdf").read_bytes() == b"%PDF-1.4"
     assert c["documents"] == {"cv": {"pdf": "/donnees/taches/7/documents/cv.pdf"}}
-    assert sorted(p.name for p in d.iterdir()) == ["documents", "donnees.json"]
+    # secrets.json : le mot de passe proposé pour une création de compte, lu puis effacé par le serveur de la session.
+    assert sorted(p.name for p in d.iterdir()) == ["documents", "donnees.json", "secrets.json"]
+    assert json.loads((d / "secrets.json").read_text())["creation"] not in (d / "donnees.json").read_text()
 
 
 def test_la_session_lit_sa_tache_et_note_ses_evenements(reg, sans_preparation, monkeypatch, capsys):

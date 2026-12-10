@@ -6,10 +6,14 @@ l'application, et non dans les réglages propres à chaque moteur.
 
 - `chrome` : un filtre devant le serveur MCP de Chrome (chrome-devtools-mcp, version figée). Il
   retire de la liste les outils refusés (rien qui exécute du code dans la page, installe quelque
-  chose ou lit au-delà de la page) et refuse leur appel s'il arrive quand même.
+  chose ou lit au-delà de la page) et refuse leur appel s'il arrive quand même. Il refuse aussi
+  d'ouvrir autre chose qu'une adresse http(s) (pas de `file://` vers le dossier de la tâche) et de
+  toucher un fichier hors des documents de la tâche (`upload_file` seulement, depuis `documents/`).
 - `session --tache <id> --donnees <dossier>` : les commandes de la tâche, qui étaient celles de
   `jobsearch-session` (session_vm.py) : lire ce que le Mac a préparé, noter un état ou un fait.
-  La session n'a plus de terminal : elle ne lance aucune commande.
+  La session n'a plus de terminal : elle ne lance aucune commande. Les mots de passe des portails
+  (`secrets.json`, posé par le Mac) sont lus puis effacés dès le démarrage du serveur : le moteur
+  n'en voit aucun ; `saisir_mot_de_passe` les tape lui-même dans Chrome.
 - `web` : `lire_page`, pour une tâche qui lit le web (examen d'une source) quand le moteur n'a pas
   d'outil à lui pour lire une page (Antigravity n'a que la recherche). La page s'ouvre dans un
   contexte isolé du Chrome de la VM, sans cookies ni profil ; seul son texte revient au moteur.
@@ -56,15 +60,36 @@ def filtrer_liste(reponse):
     return reponse
 
 
+DOCUMENT_TACHE = re.compile(r"^/donnees/taches/\d+/documents/[^/]+$")
+
+
+def _motif_refus(nom, args):
+    """Pourquoi l'appel est refusé, ou None."""
+    if nom in OUTILS_REFUSES:
+        return "Outil refusé par l'application : %s" % nom
+    url = args.get("url")
+    if isinstance(url, str) and url.strip() and url.strip() != "about:blank" \
+            and urlparse(url.strip()).scheme not in ("http", "https"):
+        return "Adresse refusée par l'application : http ou https seulement"
+    chemin = args.get("filePath")
+    if chemin is not None:
+        if nom != "upload_file":
+            return "Écriture de fichier refusée par l'application (%s)" % nom
+        if not isinstance(chemin, str) or ".." in chemin or not DOCUMENT_TACHE.match(chemin):
+            return "Fichier refusé par l'application : seulement les documents de la tâche"
+    return None
+
+
 def refus(message):
     """La réponse à donner au client sans rien transmettre à Chrome, ou None."""
     if message.get("method") != "tools/call" or "id" not in message:
         return None
-    nom = ((message.get("params") or {}).get("name")) or ""
-    if nom in OUTILS_REFUSES:
+    p = message.get("params") or {}
+    args = p.get("arguments") if isinstance(p.get("arguments"), dict) else {}
+    motif = _motif_refus(p.get("name") or "", args)
+    if motif:
         return {"jsonrpc": "2.0", "id": message["id"],
-                "result": {"content": [{"type": "text", "text": "Outil refusé par l'application : %s" % nom}],
-                           "isError": True}}
+                "result": {"content": [{"type": "text", "text": motif}], "isError": True}}
     return None
 
 
@@ -119,7 +144,7 @@ def _outil(nom, description, proprietes=None, requis=()):
 
 
 ETAT = {"type": "string", "enum": ["en_cours", "connexion", "action_requise", "a_envoyer", "fait", "arret"]}
-ACTION_COMPTE = {"type": "string", "enum": ["cree", "connecte"]}
+ACTION_COMPTE = {"type": "string", "enum": ["cree", "tentative", "connecte"]}
 OUTILS_SESSION = [
     _outil("preuves_en_attente", "Les preuves Job-Room à saisir (JSON)."),
     _outil("formulaire", "Le lien, les valeurs, les comptes éventuels et les documents du formulaire de cette annonce (JSON).",
@@ -128,7 +153,12 @@ OUTILS_SESSION = [
            {"etat": ETAT, "message": {"type": "string"}}, ["etat"]),
     _outil("jalon", "Inscrit un jalon d'avancement au journal de l'annonce (ouverture du portail, compte, documents joints, champs remplis).",
            {"texte": {"type": "string", "description": "étape franchie, en une phrase courte"}}, ["texte"]),
-    _outil("noter_compte", "Signale qu'un compte candidat a été créé ou connecté sur la plateforme (pour enregistrement sécurisé au trousseau).",
+    _outil("saisir_mot_de_passe", "Tape le mot de passe d'un compte dans les champs de mot de passe visibles de la page "
+           "(et leur confirmation), sans te le montrer : tu ne vois ni ne tapes jamais de mot de passe.",
+           {"cle": {"type": "string", "description": "la clé « saisir » du compte fournie par formulaire (« creation » pour un nouveau compte)"}},
+           ["cle"]),
+    _outil("noter_compte", "Signale un compte candidat : « cree » quand le portail confirme la création, « tentative » "
+           "quand il ne confirme rien (compte gardé « à confirmer »), « connecte » quand la connexion a réussi.",
            {"action": ACTION_COMPTE, "url": {"type": "string", "description": "adresse de la page du portail"},
             "identifiant": {"type": "string", "description": "adresse e-mail utilisée"}}, ["action"]),
     _outil("attendre_action_utilisateur", "Met la tâche en pause quand une action de la personne est requise (lien de confirmation reçu par e-mail, code de vérification, captcha), la notifie et attend sa confirmation avant de reprendre.",
@@ -138,6 +168,101 @@ OUTILS_SESSION = [
     _outil("envoyee", "Signale que la page confirme l'envoi de la candidature.",
            {"annonce": {"type": "string"}, "url": {"type": "string"}}, ["annonce"]),
 ]
+
+
+# Mots de passe de la tâche : lus dans `secrets.json` au démarrage du serveur, puis le fichier est effacé.
+FICHIER_SECRETS = "secrets.json"
+_SECRETS = {}
+
+
+def charger_secrets():
+    """Lit `secrets.json` du dossier de la tâche, le garde en mémoire et efface le fichier."""
+    from . import session_vm
+    f = session_vm.dossier() / FICHIER_SECRETS
+    try:
+        brut = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        brut = None
+    try:
+        f.unlink()
+    except OSError:
+        pass
+    if isinstance(brut, dict):
+        _SECRETS.clear()
+        _SECRETS.update({str(k): str(v) for k, v in brut.items() if v})
+    return len(_SECRETS)
+
+
+def _hote(url):
+    try:
+        h = (urlparse(str(url or "")).hostname or "").rstrip(".").lower()
+    except ValueError:
+        return ""
+    return h[4:] if h.startswith("www.") else h
+
+
+def remplir_mot_de_passe(mdp, hote_attendu=None):
+    """Tape `mdp` dans les champs de mot de passe visibles d'un onglet https du Chrome de la VM.
+    `hote_attendu` : seulement sur ce portail (compte existant). Rend `(nombre de champs, hôte)`."""
+    from playwright.sync_api import sync_playwright
+    from .vm.invite import adresse_devtools
+    p = sync_playwright().start()
+    try:
+        b = p.chromium.connect_over_cdp(adresse_devtools())
+        candidats = []
+        for ctx in b.contexts:
+            for page in ctx.pages:
+                h = _hote(page.url)
+                if not page.url.startswith("https://") or (hote_attendu and h != hote_attendu):
+                    continue
+                champs = []
+                for frame in page.frames:
+                    if not frame.url.startswith("https://") or (hote_attendu and _hote(frame.url) != hote_attendu):
+                        continue
+                    loc = frame.locator("input[type=password]")
+                    for i in range(loc.count()):
+                        el = loc.nth(i)
+                        try:
+                            if el.is_visible() and el.is_editable():
+                                champs.append(el)
+                        except Exception:
+                            pass
+                if champs:
+                    try:
+                        devant = page.evaluate("document.visibilityState") == "visible"
+                    except Exception:
+                        devant = False
+                    candidats.append((devant, len(candidats), page, h, champs))
+        if not candidats:
+            return 0, ""
+        _, _, page, h, champs = max(candidats, key=lambda c: (c[0], c[1]))
+        for el in champs:
+            el.fill(mdp)
+        return len(champs), h
+    finally:
+        p.stop()
+
+
+REMPLIR = remplir_mot_de_passe          # remplacé dans les tests : jamais de vrai Chrome
+
+
+def saisir_mot_de_passe(cle):
+    """(texte, erreur) de l'outil : le texte ne contient jamais le mot de passe."""
+    from . import session_vm
+    cle = str(cle or "").strip()
+    mdp = _SECRETS.get(cle)
+    if not mdp:
+        return ("Aucun mot de passe pour « %s » : utilise la clé « saisir » d'un compte fourni par formulaire. "
+                "Sinon, demande à la personne de se connecter (attendre_action_utilisateur)." % cle[:80]), True
+    hote_attendu = None if cle == "creation" else _hote("https://" + cle)
+    n, h = REMPLIR(mdp, hote_attendu)
+    if not n:
+        lieu = " sur %s" % hote_attendu if hote_attendu else ""
+        return ("Aucun champ de mot de passe visible dans un onglet https%s : affiche d'abord le formulaire "
+                "de connexion ou de création de compte." % lieu), True
+    session_vm.noter({"type": "mot_de_passe_saisi", "cle": cle[:200], "hote": h[:200]})
+    return ("Mot de passe saisi dans %d champ(s) sur %s (masqué, tu ne le verras pas). Continue : "
+            "bouton de connexion ou de création, puis regarde ce que la page confirme." % (n, h)), False
 
 
 def appeler(nom, args, tache):
@@ -163,6 +288,8 @@ def appeler(nom, args, tache):
             return "Texte du jalon manquant.", True
         session_vm.noter({"type": "jalon", "texte": texte})
         return "Jalon inscrit : %s" % texte, False
+    if nom == "saisir_mot_de_passe":
+        return saisir_mot_de_passe(args.get("cle"))
     if nom == "noter_compte":
         action = args.get("action")
         if action not in ACTION_COMPTE["enum"]:
@@ -225,6 +352,7 @@ def session(tache, donnees, entree=None, sortie=None):
         raise SystemExit("Tâche inconnue.")
     os.environ["JOBSEARCH_TACHE"] = str(tache)       # lu par session_vm : une session n'écrit que dans sa tâche
     os.environ["JOBSEARCH_DATA"] = str(donnees)
+    charger_secrets()
     entree, sortie, verrou = entree or sys.stdin, sortie or sys.stdout, threading.Lock()
     for ligne in entree:
         try:
