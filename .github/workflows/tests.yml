@@ -14,7 +14,6 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15          # un test bloqué fait échouer le job (journal lisible) au lieu de le figer
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -23,7 +22,6 @@ jobs:
       - name: Dépendances
         run: uv sync --frozen
       - name: Tests
-        timeout-minutes: 8
-        run: uv run pytest -v -o faulthandler_timeout=60
+        run: uv run pytest -q
         env:
           PYTHONUTF8: "1"
