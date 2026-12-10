@@ -23,6 +23,7 @@ jobs:
       - name: Dépendances
         run: uv sync --frozen
       - name: Tests
-        run: uv run pytest -q
+        timeout-minutes: 8
+        run: uv run pytest -v -o faulthandler_timeout=60
         env:
           PYTHONUTF8: "1"
