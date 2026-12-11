@@ -4,8 +4,9 @@ Le volet « Signaler » de l'application remet chaque signalement, déjà anonym
 `config/settings.yaml`, clé `signalements.relais`). Le relais publie l'issue dans le dépôt du projet avec son
 propre jeton GitHub : la personne qui signale n'a pas besoin de compte, et l'application n'a aucun jeton.
 
-Un script PHP seul (`index.php`), sans dépendance : PHP 8.1 ou plus, avec `curl` et `gd` (`gd` redessine la
-capture pour n'en garder que les pixels ; sans lui, l'image est seulement vérifiée).
+Un script PHP seul (`index.php`), sans dépendance : PHP 8.1 ou plus, de préférence avec `curl` et `gd` (`gd`
+redessine la capture pour n'en garder que les pixels ; sans lui, l'image est seulement vérifiée ; sans `curl`, le
+relais joint GitHub par les flux de PHP, qui demandent alors `openssl` pour le https).
 
 ## Ce qu'il fait
 

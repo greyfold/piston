@@ -827,7 +827,7 @@ fonctionnalites:
       - Nom, coordonnées, ville, NPA, AVS, IBAN, postes, employeurs, intitulés et lieux du registre, chemins personnels, jetons et adresses web retirés ; jamais la valeur d'un champ
       - La page nommée par sa route (« /annonce/{emp} »), jamais par son adresse ; paramètres réduits à leur nom
       - Envoi refusé sans accord, sans relais, avec une capture inconnue ; relais injoignable, limite atteinte (429), réponse inattendue ou adresse hors github.com — dit à la personne, rien n'est perdu
-      - Relais (PHP) — POST JSON avec l'en-tête X-Piston seulement, titre/texte/étiquette bornés, capture PNG vérifiée et redessinée, mentions @ neutralisées, limites par empreinte d'IP (jamais l'IP en clair), capture effacée si GitHub refuse, étiquette absente réessayée sans elle
+      - Relais (PHP) — POST JSON avec l'en-tête X-Piston seulement, titre/texte/étiquette bornés, capture PNG vérifiée et redessinée, mentions @ neutralisées, limites par empreinte d'IP (jamais l'IP en clair), capture effacée si GitHub refuse, étiquette absente réessayée sans elle, GitHub joint par curl ou, sans l'extension, par les flux de PHP
       - Montrer un élément — Échap revient au choix, le clic choisi ne déclenche ni lien ni formulaire
       - Capture — seuls les libellés rendus anonymisés par le serveur sont dessinés (sans réponse, tout en barres) ; jamais la valeur d'un champ ; repli fermé, image et cadre intégré non dessinés ; cartes empilées dans l'ordre des z-index
       - Capture refusée si ce n'est pas un PNG ou au-delà de 8 Mo ; libellés plafonnés à 400 ; une capture remplace la précédente et s'oublie une fois envoyée

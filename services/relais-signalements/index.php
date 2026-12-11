@@ -169,26 +169,46 @@ if ($png !== null) {
 }
 
 // --- L'issue, publiée avec le jeton du relais ----------------------------------------------------------------
+/** Un POST en JSON à l'API de GitHub : par curl s'il est là, sinon par les flux de PHP (un hébergement sans
+ * l'extension curl ne doit pas répondre 500 à chaque signalement). Ni l'un ni l'autre ne suit de redirection. */
 function github(array $c, string $chemin, array $charge): array
 {
     $api = rtrim((string) ($c['api'] ?? 'https://api.github.com'), '/');
-    $ch = curl_init("$api/repos/{$c['depot']}/$chemin");
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => json_encode($charge, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 20,
-        CURLOPT_HTTPHEADER => [
-            'Authorization: Bearer ' . $c['jeton'],
-            'Accept: application/vnd.github+json',
-            'X-GitHub-Api-Version: 2022-11-28',
-            'User-Agent: piston-relais-signalements',
-            'Content-Type: application/json',
-        ],
-    ]);
-    $reponse = curl_exec($ch);
-    $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    curl_close($ch);
+    $url = "$api/repos/{$c['depot']}/$chemin";
+    $json = json_encode($charge, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $entetes = [
+        'Authorization: Bearer ' . $c['jeton'],
+        'Accept: application/vnd.github+json',
+        'X-GitHub-Api-Version: 2022-11-28',
+        'User-Agent: piston-relais-signalements',
+        'Content-Type: application/json',
+    ];
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $json,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 20,
+            CURLOPT_HTTPHEADER => $entetes,
+        ]);
+        $reponse = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+    } else {
+        $contexte = stream_context_create(['http' => [
+            'method' => 'POST',
+            'header' => implode("\r\n", $entetes),
+            'content' => $json,
+            'timeout' => 20,
+            'follow_location' => 0,
+            'ignore_errors' => true,                 // le corps d'une réponse 4xx ou 5xx, et son code
+        ]]);
+        $reponse = @file_get_contents($url, false, $contexte);
+        $lignes = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? [])
+                                                                    : ($http_response_header ?? []);
+        $code = preg_match('#^HTTP/\S+\s+(\d{3})#', (string) ($lignes[0] ?? ''), $m) ? (int) $m[1] : 0;
+    }
     return [$code, is_string($reponse) ? json_decode($reponse, true) : null];
 }
 
