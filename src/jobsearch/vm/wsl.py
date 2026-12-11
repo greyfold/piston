@@ -32,6 +32,7 @@ import hashlib
 import io
 import os
 import platform
+import re
 import subprocess
 import tarfile
 from pathlib import Path
@@ -242,6 +243,17 @@ def _image(dossier):
     return cible
 
 
+def message_wsl(texte, n=300):
+    """Le message d'erreur de wsl.exe, pour l'écran : sa phrase et son code (« Wsl/Service/…/HCS_E_… »), sans le
+    renvoi de Microsoft vers son suivi qui les suit, sur une ligne. Coupé par le début, il ne commencerait plus
+    par la phrase qui dit ce qui ne va pas : on garde le début, au plus `n` caractères, coupés entre deux mots."""
+    t = " ".join(str(texte or "").split())
+    code = re.search(r"\bWsl/[\w/]+", t)
+    if code:
+        t = t[:code.end()]
+    return t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
+
+
 def creer(timeout=1800):
     v = _vm()
     _noms()                                          # WSL absent : message clair avant tout téléchargement
@@ -250,7 +262,7 @@ def creer(timeout=1800):
     dossier.mkdir(parents=True, exist_ok=True)
     r = _wsl("--import", distribution(), str(dossier), str(image), "--version", "2", timeout=timeout)
     if r.returncode != 0:
-        raise v.VMImpossible("import refusé par WSL : %s" % ((r.stderr or r.stdout or "").strip()[-300:]))
+        raise v.VMImpossible("import refusé par WSL : %s" % message_wsl(r.stderr or r.stdout))
     _durcir()
     return "Machine virtuelle « %s » créée (%s)." % (distribution(), dossier)
 

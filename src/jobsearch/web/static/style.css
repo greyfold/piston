@@ -573,6 +573,9 @@ a.bouton:hover { text-decoration: none; border-color: var(--texte-3); }
 
 .etat-tache { display: flex; gap: .85rem; align-items: flex-start; margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--bord); border-radius: var(--rayon-champ); }
 .etat-tache p { margin: 0; font-size: .9rem; color: var(--texte-2); line-height: 1.45; }
+/* Le texte reste dans la carte : une erreur du système (code, chemin, adresse sans espace) passe à la ligne. */
+.etat-tache > div { flex: 1; min-width: 0; }
+.etat-tache p { overflow-wrap: anywhere; }
 .etat-tache .fort, .fort { font-weight: 600; color: var(--texte); }
 .etat-tache > .icone { width: 1.3rem; height: 1.3rem; color: var(--texte-3); margin-top: .1rem; }
 [hidden] { display: none !important; }
@@ -1472,7 +1475,7 @@ html:has(> body.fenetre-mac) { overscroll-behavior: none; }
   .liste-detail:not(.selection) .volet-detail, .liste-detail.selection .volet-liste { display: none; }
 }
 
-/* Signaler (Nexus SlideOver) : le volet d'un signalement (_signalement.html, signalement.js), ouvert d'où qu'on soit
+/* Signaler (Nexus Modal) : la modale d'un signalement (_signalement.html, signalement.js), ouverte d'où qu'on soit
    par la ligne « Signaler » du menu, ou par ce bouton rond à icône seule dans les écrans sans menu (accueil,
    mode concentré). Pendant qu'on montre un élément, un cadre vert suit le pointeur. */
 .bouton-signaler { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem;
@@ -1494,6 +1497,9 @@ html:has(> body.fenetre-mac) { overscroll-behavior: none; }
 }
 /* Le formulaire d'un signalement : ce qu'il concerne (toute la page ou l'élément montré), sa capture anonymisée,
    redessinée par signalement.js, et l'aperçu repliable de ce qui part (Nexus ExplainDisclosure). */
+.etape-signalement { display: flex; flex-direction: column; gap: .75rem; margin: 1rem 0 0; }
+.etape-signalement > p, .etape-signalement > ul { margin: 0; }
+.etape-signalement .actions-modale { margin-top: .25rem; }
 .signalement .cartes-choix legend { margin-bottom: .5rem; }
 .portee-signalement { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; }
 .element-signale { margin: 0; font-size: .88rem; color: var(--texte-2); overflow-wrap: anywhere; }

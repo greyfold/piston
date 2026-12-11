@@ -608,5 +608,5 @@ def test_liste_simple_un_champ_par_valeur(profil_de_test):
 def test_liste_simple_rendue_en_champs(profil_de_test, web):
     page = web.get("/profil/recherche").text
     assert page.count('name="recherche.entreprises"') == len(config.criteres()["sourcing"]["entreprises"]) + 1
-    assert "<textarea" not in page.split('<dialog class="volet droite signalement"')[0] and "Ajouter une entreprise" in page   # hors du volet « Signaler »
+    assert "<textarea" not in page.split('<dialog class="modale large signalement"')[0] and "Ajouter une entreprise" in page   # hors de la modale « Signaler »
 

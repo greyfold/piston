@@ -302,3 +302,18 @@ def test_systeme_a_installer_suit_la_marque(faux):
     assert wsl.systeme_a_installer()
     faux.provisionne = True
     assert not wsl.systeme_a_installer()
+
+
+def test_message_d_erreur_de_wsl_garde_la_phrase_et_le_code():
+    """L'erreur de wsl.exe à l'écran : la phrase du début et le code, jamais coupée au milieu d'un mot, sans le
+    renvoi de Microsoft vers son suivi."""
+    brut = ("La machine virtuelle n'a pas pu être démarrée car une fonctionnalité requise n'est pas installée.\r\n"
+            "Code d'erreur : Wsl/Service/RegisterDistro/CreateVm/HCS/HCS_E_SERVICE_NOT_AVAILABLE\r\n"
+            "Si cette erreur était inattendue, recherchez des problèmes existants ou signalez un nouveau problème "
+            "sur https://github.com/microsoft/WSL/issues.\r\n")
+    assert wsl.message_wsl(brut) == ("La machine virtuelle n'a pas pu être démarrée car une fonctionnalité requise "
+                                     "n'est pas installée. Code d'erreur : "
+                                     "Wsl/Service/RegisterDistro/CreateVm/HCS/HCS_E_SERVICE_NOT_AVAILABLE")
+    long = "mot " * 200
+    assert wsl.message_wsl(long).startswith("mot mot") and wsl.message_wsl(long).endswith("mot…")
+    assert len(wsl.message_wsl(long)) <= 301 and wsl.message_wsl(None) == ""

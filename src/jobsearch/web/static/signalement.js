@@ -1,11 +1,14 @@
-// Signaler (volet _signalement.html, signalement.py) : une erreur, une idée ou une question, d'où qu'on soit.
+// Signaler (modale _signalement.html, signalement.py) : une erreur, une idée ou une question, d'où qu'on soit.
 //
 // 1. Le relevé, dès le chargement de la page (ce script n'est pas différé) : erreurs du navigateur, requêtes du
 //    tableau de bord en échec et messages d'erreur affichés, gardés pour l'onglet (sessionStorage) pendant une
 //    heure, d'une page à l'autre. Jamais la valeur d'un champ, jamais d'adresse complète : un chemin seulement.
-// 2. Le volet : l'accord la première fois ; puis le choix, toute la page ou un élément précis (le volet se ferme le
-//    temps de cliquer sur l'élément, ou de le choisir au clavier, Entrée ; Échap revient au choix) ; puis la saisie,
-//    avec la capture anonymisée de la page (l'élément y est encadré).
+// 2. La modale : l'accord la première fois ; puis le choix, toute la page ou un élément précis (la modale se ferme
+//    le temps de cliquer sur l'élément, ou de le choisir au clavier, Entrée ; Échap revient au choix) ; puis la
+//    saisie, avec la capture anonymisée de la page (l'élément y est encadré).
+//    Un problème système (bouton qui porte `data-signalement-titre`, comme « Signaler le problème » d'un démarrage
+//    en échec) : ni choix, ni titre, ni genre, ni capture ; une note facultative, puis « Envoyer ». Le titre vient
+//    du bouton, le diagnostic du serveur.
 // 3. « Voir ce qui part » montre le titre et le texte de l'issue, anonymisés par le serveur ; « Envoyer » les remet,
 //    avec la capture, au serveur de l'application, qui les anonymise de nouveau et les confie au relais du projet :
 //    l'issue est publiée sur GitHub, sans compte, et son lien s'affiche.
@@ -83,7 +86,7 @@
     };
   }
 
-  // Les messages d'erreur et d'avertissement affichés dans la page (hors du volet lui-même).
+  // Les messages d'erreur et d'avertissement affichés dans la page (hors de la modale elle-même).
   var AFFICHEES = ".flash-message.ko, .flash.ko:not([hidden]), .bandeau.alerte, .bandeau.attention, .etat-tache.erreur, .erreur-champ:not([hidden])";
   var releverAffichees = function () {
     document.querySelectorAll(AFFICHEES).forEach(function (el) {
@@ -411,11 +414,23 @@
     var formChoix = v.querySelector("[data-choix-signalement]");
     var formSaisie = v.querySelector("[data-saisie-signalement]");
     var choisi = null, origine = null;
+    // Le titre d'un problème système (mode réduit) ; vide : un signalement libre.
+    var titreSysteme = "";
+    var appliquerMode = function () {
+      var systeme = !!titreSysteme;
+      v.querySelectorAll("[data-mode-libre]").forEach(function (x) { x.hidden = systeme; });
+      v.querySelectorAll("[data-mode-systeme]").forEach(function (x) { x.hidden = !systeme; });
+      formSaisie.elements.titre.required = !systeme;
+      if (systeme) v.querySelector("[data-capture-choix]").hidden = true;
+    };
 
     var montrer = function (etape) {
       v.querySelectorAll("[data-etape]").forEach(function (x) { x.hidden = x.dataset.etape !== etape; });
       var e = '[data-etape="' + etape + '"] ';
-      var premier = v.querySelector(etape === "choix" ? e + "input:checked" : e + 'input:not([type="radio"]):not([type="checkbox"]), ' + e + ".go");
+      // Le premier champ visible (le titre, ou la note d'un problème système), sinon le bouton principal.
+      var premier = Array.prototype.find.call(v.querySelectorAll(etape === "choix" ? e + "input:checked"
+          : e + 'input:not([type="radio"]):not([type="checkbox"]), ' + e + "textarea:not([readonly]), " + e + ".go"),
+        function (x) { return x.getClientRects().length; });
       if (premier) premier.focus({preventScroll: true});
     };
     var erreur = function (form, texte) {
@@ -484,27 +499,33 @@
         })
         .catch(rate);
     };
-    var joindre = function () { return !!capture && formSaisie.elements.capture.checked; };
+    var joindre = function () { return !titreSysteme && !!capture && formSaisie.elements.capture.checked; };
 
+    // `depuis` : le bouton qui ouvre (absent au retour du choix d'un élément). Passer d'un mode à l'autre repart de
+    // sa première étape : la saisie pour un problème système, le choix sinon.
     var ouvrir = function (depuis) {
-      origine = depuis || origine;
+      var change = false;
+      if (depuis) {
+        origine = depuis;
+        var t = (depuis.dataset.signalementTitre || "").trim();
+        change = t !== titreSysteme;
+        titreSysteme = t;
+        appliquerMode();
+      }
       releverAffichees();
       resumer();
       if (!v.open) v.showModal();
       var visible = v.querySelector("[data-etape]:not([hidden])");
-      var etape = visible ? visible.dataset.etape : "";
+      var etape = change ? "" : visible ? visible.dataset.etape : "";
       if (v.dataset.accord !== "1") montrer("accord");                          // l'accord d'abord, une seule fois
+      else if (titreSysteme) montrer("saisie");
       else if (etape === "saisie" || etape === "choix") montrer(etape);
       else montrer("choix");
     };
     var fermer = function (ensuite) {
-      v.classList.add("ferme");
-      setTimeout(function () {
-        v.close();
-        v.classList.remove("ferme");
-        if (ensuite) ensuite();
-        else if (origine) origine.focus({preventScroll: true});
-      }, 180);
+      v.close();
+      if (ensuite) ensuite();
+      else if (origine) origine.focus({preventScroll: true});
     };
     document.querySelectorAll("[data-ouvrir-signalement]").forEach(function (b) {
       b.addEventListener("click", function () { ouvrir(b); });
@@ -513,7 +534,12 @@
       b.addEventListener("click", function () { fermer(); });
     });
     v.addEventListener("cancel", function (ev) { ev.preventDefault(); fermer(); });
-    v.addEventListener("click", function (ev) { if (ev.target === v) fermer(); });     // clic sur le fond
+    // Clic sur le fond : hors du cadre de la modale (sa marge intérieure est encore la modale).
+    v.addEventListener("click", function (ev) {
+      if (ev.target !== v) return;
+      var r = v.getBoundingClientRect();
+      if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) fermer();
+    });
 
     formAccord.addEventListener("submit", function (ev) {
       ev.preventDefault();
@@ -525,7 +551,7 @@
         .then(function (x) {
           if (!x.ok) throw new Error(x.d.erreur || "Accord non enregistré : réessaie.");
           v.dataset.accord = "1";
-          montrer("choix");
+          montrer(titreSysteme ? "saisie" : "choix");
         })
         .catch(function (e) { erreur(formAccord, e instanceof TypeError ? "L'application ne répond pas : réessaie." : e.message); })
         .finally(function () { occupe(b, false); });
@@ -547,7 +573,7 @@
     });
     v.querySelector("[data-changer-portee]").addEventListener("click", function () { montrer("choix"); });
 
-    // Choisir l'élément : le volet se ferme, un cadre suit le pointeur (ou le focus), un clic ou Entrée choisit,
+    // Choisir l'élément : la modale se ferme, un cadre suit le pointeur (ou le focus), un clic ou Entrée choisit,
     // Échap revient au choix.
     var cadre = null, consigne = null;
     var cible = function (t) {
@@ -628,15 +654,16 @@
       });
     };
 
-    // Ce que le volet envoie au serveur : le texte de la personne et ce que la page a relevé.
+    // Ce que la modale envoie au serveur : le texte de la personne et ce que la page a relevé. Un problème système
+    // est une erreur, titrée par son bouton.
     var rassembler = function () {
       var releve = lire();
       var sombre = document.documentElement.dataset.theme
         ? document.documentElement.dataset.theme === "sombre"
         : window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
       return {
-        genre: (formSaisie.querySelector('input[name="genre"]:checked') || {}).value,
-        titre: formSaisie.elements.titre.value,
+        genre: titreSysteme ? "erreur" : (formSaisie.querySelector('input[name="genre"]:checked') || {}).value,
+        titre: titreSysteme || formSaisie.elements.titre.value,
         description: formSaisie.elements.description.value,
         chemin: location.pathname,
         parametres: Array.from(new URLSearchParams(location.search).keys()),
@@ -710,6 +737,11 @@
         .catch(function (e) { erreur(formSaisie, e instanceof TypeError ? "L'application ne répond pas : réessaie." : e.message); })
         .finally(function () { occupe(b, false); });
     });
-    v.querySelector("[data-nouveau-signalement]").addEventListener("click", function () { resumer(); montrer("choix"); });
+    v.querySelector("[data-nouveau-signalement]").addEventListener("click", function () {
+      titreSysteme = "";
+      appliquerMode();
+      resumer();
+      montrer("choix");
+    });
   });
 })();

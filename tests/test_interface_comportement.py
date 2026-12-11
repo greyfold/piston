@@ -883,6 +883,66 @@ def test_signaler_accord_element_apercu_et_envoi(navigateur, reg, tmp_path, monk
             context.close()
 
 
+def test_signaler_probleme_systeme_note_facultative(navigateur, reg, tmp_path, monkeypatch):
+    """« Signaler le problème » d'un démarrage en échec : la modale (fond assombri), après l'accord, ne demande
+    qu'une note facultative ; ni choix, ni titre, ni genre, ni capture. Le titre vient de l'erreur ; envoyé sans
+    note. Rouverte depuis le menu, la modale reprend le signalement libre, au choix."""
+    import json as json_mod
+    from jobsearch import signalement
+    from jobsearch.web import app as appmod
+    recues = []
+
+    def relais(requete):
+        recues.append(json_mod.loads(requete.content))
+        return httpx.Response(201, json={"numero": 7, "url": "https://github.com/exemple/projet/issues/7"})
+    monkeypatch.setattr(signalement, "_client", lambda: httpx.Client(transport=httpx.MockTransport(relais)))
+    a = {"en_cours": False, "premiere": False, "fini": False, "erreur": "import refusé par WSL : HCS_E_SERVICE_NOT_AVAILABLE",
+         "etape_echouee": "Téléchargement d'Ubuntu et création de la machine virtuelle", "pourcentage": 10,
+         "reste_min": 0, "detail": None, "ecoule_min": 0, "depasse": False, "bloquee": False, "etapes": []}
+    monkeypatch.setattr(appmod, "_demarrage_vm", lambda: a)
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/demarrage", wait_until="networkidle")
+            page.locator("main button", has_text="Signaler le problème").click()
+            modale = page.locator("dialog#signalement")
+            expect(modale).to_be_visible()
+            assert "modale" in modale.get_attribute("class") and "volet" not in modale.get_attribute("class")
+            expect(modale.locator("#signalement-titre")).to_have_text("Signaler le problème", use_inner_text=True)
+            modale.locator('[data-etape="accord"] button.go').click()
+
+            saisie = modale.locator('[data-etape="saisie"]')
+            expect(saisie).to_be_visible()
+            expect(modale.locator('[data-etape="choix"]')).to_be_hidden()
+            for cache in ('input[name="titre"]', 'input[name="genre"]', "[data-capture-image]", "[data-capture-attente]",
+                          'input[name="capture"]', "[data-changer-portee]"):
+                expect(saisie.locator(cache).first).to_be_hidden()
+            note = saisie.locator('textarea[name="description"]')
+            expect(note).to_be_focused()
+            expect(saisie.locator('label[for="signalement-champ-description"]')).to_have_text("Une note (facultatif)", use_inner_text=True)
+
+            saisie.locator("[data-apercu] summary").click()
+            titre = "Erreur : La machine virtuelle n'a pas démarré (téléchargement d'Ubuntu et création de la machine virtuelle)"
+            expect(saisie.locator("[data-apercu-titre]")).to_have_value(titre)
+            expect(saisie.locator("[data-apercu-corps]")).not_to_have_value(re.compile("### Capture"))
+
+            saisie.locator("button.go").click()                       # sans note
+            expect(modale.locator('[data-etape="envoye"]')).to_be_visible()
+            assert len(recues) == 1 and recues[0]["titre"] == titre and recues[0]["etiquette"] == "bug"
+            assert recues[0]["capture"] is None and "_(aucune)_" in recues[0]["corps"]
+
+            # Le menu rouvre le signalement libre : le choix, le titre de la modale d'origine.
+            modale.locator('[data-etape="envoye"] button.go').click()
+            expect(modale).to_be_hidden()
+            page.goto(f"{srv.url}/offres", wait_until="networkidle")
+            page.locator(".pied-menu [data-ouvrir-signalement]").click()
+            expect(modale.locator('[data-etape="choix"]')).to_be_visible()
+            expect(modale.locator("#signalement-titre")).to_have_text("Signaler", use_inner_text=True)
+            assert not erreurs["page"]
+        finally:
+            context.close()
+
+
 def test_connexion_ia_tentatives_annulation_et_reessayer(navigateur, reg, tmp_path, monkeypatch):
     """Modale de connexion (`_connexion_ia.html`) : une relance juste après « Annuler » attend la fin de
     l'annulation, une réponse tardive de l'essai annulé n'écrase pas le nouveau lien, le code part avec

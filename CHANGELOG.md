@@ -5,6 +5,13 @@ l'application est en essai et peut changer d'une version à l'autre.
 
 ## Prochaine version
 
+### Modifié
+
+- **Signaler** : le signalement s'ouvre dans une fenêtre au centre, sur un fond assombri, au lieu d'un volet à
+  droite. « Signaler le problème », sous une erreur du système (démarrage de la machine virtuelle en échec), ne
+  demande plus qu'une note, facultative, puis « Envoyer » : le titre vient de l'erreur et le diagnostic part
+  avec, anonymisé.
+
 ### Corrigé
 
 - **Démarrage de la machine virtuelle** (retours des premiers testeurs sous Windows) : la barre ne se fige plus

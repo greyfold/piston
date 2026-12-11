@@ -5,10 +5,10 @@ besoin d'un compte.
 Rien ne part sans elle :
 1. La première fois, elle accepte que ses signalements partent au projet avec des informations techniques
    anonymisées (`consentir`, retenu dans le profil) ; elle retire cet accord sur la page Confidentialité.
-2. Le volet (`_signalement.html`, `signalement.js`) rassemble son texte, la page ouverte (sa route, jamais son
+2. La modale (`_signalement.html`, `signalement.js`) rassemble son texte, la page ouverte (sa route, jamais son
    adresse exacte), l'élément qu'elle a montré, les messages d'erreur affichés et ceux du navigateur.
 3. `preparer` y ajoute le contexte de l'application (version, système, IA choisie, erreurs récentes du serveur
-   et du dernier passage), anonymise tout et rend le titre et le texte de l'issue ; le volet les lui montre
+   et du dernier passage), anonymise tout et rend le titre et le texte de l'issue ; la modale les lui montre
    (« Voir ce qui part ») avant qu'elle envoie.
 4. `envoyer` les remet, avec la capture, au relais du projet (`relais()`, config/settings.yaml, ici
    services/relais-signalements), qui publie l'issue avec son propre jeton GitHub. L'application n'a aucun jeton.
@@ -93,7 +93,7 @@ def retirer_accord():
 
 def relais():
     """L'adresse du relais des signalements (« https://…/ », config/settings.yaml), ou None : sans lui, pas de
-    volet."""
+    signalement."""
     r = str((config.reglages().get("signalements") or {}).get("relais") or "").strip()
     return r if RELAIS.match(r) else None
 
@@ -286,7 +286,7 @@ def lignes_vm(v, anonymiser):
 def preparer(donnees, route, routes_requetes, anonymiser, contexte, erreurs=None):
     """Le signalement prêt à partir : {"titre", "corps", "etiquette"}.
 
-    `donnees` : ce que le volet envoie (texte de la personne et ce que la page a relevé) ; `route` : la route de
+    `donnees` : ce que la modale envoie (texte de la personne et ce que la page a relevé) ; `route` : la route de
     la page (« /annonce/{emp} »), jamais son adresse ; `routes_requetes` : chemin → route, pour les requêtes en
     échec ; `anonymiser` : un Anonymiseur ; `contexte` : contexte_application() ; `erreurs` : erreurs_serveur()."""
     if not isinstance(donnees, dict):
