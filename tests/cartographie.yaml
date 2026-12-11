@@ -137,7 +137,7 @@ fonctionnalites:
       - Redirection forcée vers /conditions avant acceptation ; langues FR/DE/EN
       - Tâche premiers-pas inconnue ; masquage/persistance de la checklist
       - Démarrage VM en cours, terminé ou en erreur (demarrage.json absent ou en échec)
-      - Windows sans WSL : préparation (accord refusé, échec, redémarrage attendu, déjà redémarré)
+      - "Windows sans WSL : préparation (accord refusé, échec, redémarrage attendu, déjà redémarré)"
     controles_visuels:
       - Stepper et barre de progression lisibles en clair et sombre
       - Carte d'accueil centrée sans débordement horizontal sur mobile
@@ -593,7 +593,7 @@ fonctionnalites:
     cas_limites:
       - Jeton travailleur manquant ou invalide (401/403) ; frontière partage-vm/ respectée
       - Échec d'hyperviseur dès instance() noté dans demarrage.json
-      - WSL absent, sans distribution ou virtualisation coupée : besoin noté, aucune commande à taper
+      - "WSL absent, sans distribution ou virtualisation coupée : besoin noté, aucune commande à taper"
       - État distant lu en arrière-plan sans bloquer le rendu des pages web
     hors_automate:
       - "Workflow CI invité Linux amd64/arm64 (`.github/workflows/invite.yml`)"
