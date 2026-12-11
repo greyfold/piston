@@ -504,6 +504,39 @@ def test_preparer_le_systeme_depuis_l_ecran_de_demarrage(neuve, monkeypatch):
     assert "msg=" in web.post("/demarrage/preparer", follow_redirects=False).headers["location"]
 
 
+def test_ecran_de_preparation_du_systeme(neuve, monkeypatch):
+    """L'écran de démarrage accompagne la préparation au lieu de proposer une relance inutile : chaque état
+    dit quoi faire, sans commande à taper, avec une seule action principale."""
+    from fastapi.testclient import TestClient
+    from jobsearch import profil
+    from jobsearch.travailleur import client
+    from jobsearch.web import app as appmod
+    prep = {"besoin": "activer", "etat": "a_faire", "detail": None, "deja": False}
+    a = {"en_cours": False, "premiere": True, "fini": False, "erreur": "Windows doit d'abord activer…",
+         "etape_echouee": None, "pourcentage": 0, "reste_min": 0, "detail": None, "ecoule_min": 0,
+         "depasse": False, "bloquee": False, "etapes": [], "preparation": prep}
+    monkeypatch.setattr(appmod, "_demarrage_vm", lambda: a)
+    monkeypatch.setattr(client, "distant", lambda: True)
+    web = TestClient(appmod.app)
+    profil.terminer_accueil()
+    page = web.get("/demarrage").text
+    assert 'action="/demarrage/preparer"' in page and "Relancer le démarrage" not in page
+    assert "wsl --install" not in page and "PowerShell" not in page
+    assert 'action="/demarrage/preparer" class="boutons"><button type="submit" class="go">Préparer ton PC' in page \
+        or 'action="/demarrage/preparer" class="boutons"><button type="submit" class="go">Préparer ton Mac' in page
+    prep["etat"] = "en_cours"
+    page = web.get("/demarrage").text
+    assert 'data-suivi-preparation="en_cours"' in page and "clique sur Oui" in page.replace("Clique", "clique")
+    prep["etat"] = "a_redemarrer"
+    page = web.get("/demarrage").text
+    assert 'action="/demarrage/redemarrer-ordinateur"' in page and "Redémarrer maintenant" in page
+    prep["etat"] = "refusee"
+    assert "Tu as répondu Non" in web.get("/demarrage").text
+    prep.update(etat="a_faire", besoin="virtualisation")
+    page = web.get("/demarrage").text
+    assert "BIOS" in page and ">Réessayer<" in page
+
+
 def test_connexion_ratee_journalisee_sans_adresse(monkeypatch, tmp_path):
     """Une connexion ratée laisse sa sortie entière dans logs/connexion.log (l'écran n'en montre
     qu'une ligne) ; l'adresse, qui porte l'état de la connexion, n'y est pas."""

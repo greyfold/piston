@@ -548,13 +548,54 @@
    `signalement` de page() ; avec un dépôt configuré, « Signaler le problème » ouvre le volet, dont le texte
    porte le diagnostic anonymisé du démarrage (étape, durées, versions). #}
 {% macro echec_demarrage_vm(a, principal=false, s=none) -%}
+{% if a.preparation %}{{ preparation_systeme(a.preparation, principal) }}{% else %}
 <div class="etat-tache erreur">{{ icone("alerte") }}<div>
   <p class="fort">La machine virtuelle n'a pas démarré</p>
   <p>{% if a.etape_echouee %}Étape en échec : {{ a.etape_echouee[0] | lower }}{{ a.etape_echouee[1:] }}. {% endif %}{{ a.erreur[:1] | upper }}{{ a.erreur[1:] }}.</p>
   <p>Ton profil, ta recherche et tes dossiers sont conservés : la relance reprend là où la machine en était.</p>
   <form method="post" action="/demarrage/relancer" class="boutons"><button type="submit"{% if principal %} class="go"{% endif %}>Relancer le démarrage</button>
     {% if s and s.relais %}<button type="button" class="discret" data-ouvrir-signalement aria-haspopup="dialog" aria-controls="signalement">Signaler le problème</button>{% endif %}</form>
+</div></div>{% endif %}
+{%- endmacro %}
+
+{# Préparer le système, une fois, avant la machine virtuelle (Windows : activer WSL). `p` : vm.preparation(),
+   {besoin, etat, detail, deja}. Rien à taper : « Préparer ton PC » (POST /demarrage/preparer) lance l'activation,
+   le système demande l'accord de la personne, puis « Redémarrer maintenant » (POST /demarrage/redemarrer-ordinateur)
+   finit le travail ; l'application se rouvre seule. Pendant l'activation, [data-suivi-preparation] recharge la
+   page dès que l'état change (base.html). Version de travail, en attendant la maquette retenue. #}
+{% macro preparation_systeme(p, principal=false) -%}
+{% if p.etat == "en_cours" %}
+<div class="etat-tache" role="status" data-suivi-preparation="{{ p.etat }}"><span class="spinner" aria-hidden="true"></span><div>
+  <p class="fort">{{ ordi.systeme }} prépare ta machine virtuelle…</p>
+  <p>{{ ordi.systeme }} va te demander dans une fenêtre si tu autorises une application à modifier ton appareil : clique sur Oui.</p>
+  <p>Si la fenêtre n'apparaît pas, regarde l'icône qui clignote dans la barre des tâches. L'activation prend ensuite quelques minutes.</p>
 </div></div>
+{% elif p.etat == "a_redemarrer" %}
+<div class="etat-tache ok">{{ icone("coche") }}<div>
+  <p class="fort">C'est presque fini : il reste à redémarrer {{ ordi.le }}</p>
+  <p>Enregistre d'abord ton travail ouvert dans les autres applications. Piston se rouvrira tout seul après le redémarrage et préparera sa machine.</p>
+  <form method="post" action="/demarrage/redemarrer-ordinateur" class="boutons"><button type="submit"{% if principal %} class="go"{% endif %}>Redémarrer maintenant</button></form>
+</div></div>
+{% else %}
+<div class="etat-tache{{ ' erreur' if p.etat in ('refusee', 'echec') or p.deja }}">{{ icone("alerte" if p.etat in ("refusee", "echec") or p.deja else "info") }}<div>
+  {% if p.etat == "refusee" %}
+  <p class="fort">Tu as répondu Non à {{ ordi.systeme }}</p>
+  <p>Rien n'a changé sur {{ ordi.ton }}. Sans cette fonction, l'IA et le navigateur ne peuvent pas travailler : tu peux recommencer quand tu veux.</p>
+  {% elif p.etat == "echec" %}
+  <p class="fort">L'activation n'a pas abouti</p>
+  <p>{{ p.detail }}. Tu peux réessayer ; si cela recommence, signale le problème.</p>
+  {% elif p.besoin == "virtualisation" or p.deja %}
+  <p class="fort">{{ ordi.systeme }} ne fait pas encore tourner la machine virtuelle</p>
+  <p>Sa fonction de machine virtuelle est encore éteinte, ou la virtualisation est coupée dans les réglages de démarrage de {{ ordi.ton }} (le BIOS). Piston peut réessayer de l'allumer.</p>
+  <p>Si ce message revient après le redémarrage, la virtualisation doit être allumée dans le BIOS : demande de l'aide à quelqu'un de ton entourage ou au fabricant de {{ ordi.ton }}.</p>
+  {% else %}
+  <p class="fort">Une préparation de {{ ordi.systeme }}, une seule fois</p>
+  <p>Pour protéger {{ ordi.ton }}, l'IA et le navigateur travaillent dans une machine virtuelle, à l'écart de tes fichiers. {{ ordi.systeme }} sait le faire, mais cette fonction est éteinte au départ : Piston l'allume pour toi.</p>
+  <p>1. Clique sur « Préparer {{ ordi.ton }} ». 2. {{ ordi.systeme }} te demande ton accord : clique sur Oui. 3. Après quelques minutes, redémarre {{ ordi.le }} avec le bouton qui apparaît : Piston se rouvrira tout seul.</p>
+  {% endif %}
+  <form method="post" action="/demarrage/preparer" class="boutons"><button type="submit"{% if principal %} class="go"{% endif %}>{{ ("Préparer " ~ ordi.ton) if p.etat == "a_faire" and not p.deja and p.besoin != "virtualisation" else "Réessayer" }}</button></form>
+</div></div>
+{% endif %}
 {%- endmacro %}
 
 {# État vide (Nexus EmptyState) : centré, pictogramme dans un cercle neutre, titre court, une ou deux phrases
