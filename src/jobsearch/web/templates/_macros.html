@@ -551,7 +551,7 @@
 {% if a.preparation %}{{ preparation_systeme(a.preparation, principal) }}{% else %}
 <div class="etat-tache erreur">{{ icone("alerte") }}<div>
   <p class="fort">La machine virtuelle n'a pas démarré</p>
-  <p>{% if a.etape_echouee %}Étape en échec : {{ a.etape_echouee[0] | lower }}{{ a.etape_echouee[1:] }}. {% endif %}{{ a.erreur[:1] | upper }}{{ a.erreur[1:] }}.</p>
+  <p>{% if a.etape_echouee %}Étape en échec : {{ a.etape_echouee[0] | lower }}{{ a.etape_echouee[1:] }}. {% endif %}{% set err = a.erreur | trim | trim(".") %}{{ err[:1] | upper }}{{ err[1:] }}.</p>
   <p>Ton profil, ta recherche et tes dossiers sont conservés : la relance reprend là où la machine en était.</p>
   <form method="post" action="/demarrage/relancer" class="boutons"><button type="submit"{% if principal %} class="go"{% endif %}>Relancer le démarrage</button>
     {% if s and s.relais %}<button type="button" class="discret" data-ouvrir-signalement aria-haspopup="dialog" aria-controls="signalement">Signaler le problème</button>{% endif %}</form>

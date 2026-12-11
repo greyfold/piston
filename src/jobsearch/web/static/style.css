@@ -572,7 +572,7 @@ button.go.grand .icone, a.bouton.go.grand .icone { width: 1.05rem; height: 1.05r
 a.bouton:hover { text-decoration: none; border-color: var(--texte-3); }
 
 .etat-tache { display: flex; gap: .85rem; align-items: flex-start; margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--bord); border-radius: var(--rayon-champ); }
-.etat-tache p { margin: 0; font-size: .9rem; color: var(--texte-2); line-height: 1.45; }
+.etat-tache p { margin: 0; font-size: .9rem; color: var(--texte-2); line-height: 1.45; overflow-wrap: anywhere; }
 .etat-tache .fort, .fort { font-weight: 600; color: var(--texte); }
 .etat-tache > .icone { width: 1.3rem; height: 1.3rem; color: var(--texte-3); margin-top: .1rem; }
 [hidden] { display: none !important; }

@@ -421,6 +421,18 @@ def en_administrateur(programme, parametres=""):
         kernel32.CloseHandle(info.hProcess)
 
 
+def redemarrage_en_attente():
+    """Vrai si Windows attend un redémarrage pour finir d'installer ou d'activer une fonction (servicing :
+    clé RebootPending, lisible sans droits d'administrateur)."""
+    import winreg
+    try:
+        winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                       r"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending").Close()
+        return True
+    except OSError:
+        return False
+
+
 def redemarrer(rouvrir=None, executer=None):
     """Redémarre le PC. `rouvrir` : le programme à lancer une fois, à la session suivante (RunOnce du compte,
     sans droits d'administrateur). Sans délai, donc sans forcer : une application qui a du travail non

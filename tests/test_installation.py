@@ -537,6 +537,21 @@ def test_ecran_de_preparation_du_systeme(neuve, monkeypatch):
     assert "BIOS" in page and ">Réessayer<" in page
 
 
+def test_echec_sans_double_point(neuve, monkeypatch):
+    from fastapi.testclient import TestClient
+    from jobsearch import profil
+    from jobsearch.travailleur import client
+    from jobsearch.web import app as appmod
+    a = {"en_cours": False, "premiere": False, "fini": False, "erreur": "la copie a échoué.", "etape_echouee": None,
+         "pourcentage": 0, "reste_min": 0, "detail": None, "ecoule_min": 0, "depasse": False, "bloquee": False,
+         "etapes": [], "preparation": None}
+    monkeypatch.setattr(appmod, "_demarrage_vm", lambda: a)
+    monkeypatch.setattr(client, "distant", lambda: True)
+    profil.terminer_accueil()
+    page = TestClient(appmod.app).get("/demarrage").text
+    assert "La copie a échoué.</p>" in page and "échoué..</p>" not in page
+
+
 def test_connexion_ratee_journalisee_sans_adresse(monkeypatch, tmp_path):
     """Une connexion ratée laisse sa sortie entière dans logs/connexion.log (l'écran n'en montre
     qu'une ligne) ; l'adresse, qui porte l'état de la connexion, n'y est pas."""

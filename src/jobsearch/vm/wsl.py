@@ -170,6 +170,7 @@ def _wsl(*args, input=None, **kw):
         raise v.VMImpossible(PAS_DE_WSL, besoin="activer")
     res = subprocess.CompletedProcess(r.args, r.returncode, stdout=_decoder(r.stdout), stderr=_decoder(r.stderr))
     if res.returncode != 0 and _sans_virtualisation((res.stdout or "") + (res.stderr or "")):
+        v.journal_vm("wsl.exe %s : %s" % (args[0] if args else "", ((res.stderr or "") + (res.stdout or "")).replace("\r", "").strip()))
         raise v.VMImpossible(SANS_VIRTUALISATION, besoin="virtualisation")
     return res
 
@@ -183,8 +184,18 @@ SANS_VIRTUALISATION = ("Windows ne peut pas encore faire tourner de machine virt
 
 # Ce que wsl.exe écrit quand la virtualisation manque (HCS_E_HYPERV_NOT_INSTALLED, 0x80370102) : la
 # Plateforme de machine virtuelle n'est pas activée, ou la virtualisation est coupée dans le BIOS du PC.
-_SIGNES_SANS_VIRTUALISATION = ("hcs_e_hyperv_not_installed", "0x80370102", "virtual machine platform",
-                               "plateforme de machine virtuelle")
+_SIGNES_SANS_VIRTUALISATION = ("hcs_e_hyperv_not_installed", "0x80370102", "hcs_e_service_not_available",
+                               "virtual machine platform", "plateforme de machine virtuelle",
+                               "required feature is not installed", "fonctionnalité requise n'est pas installée")
+
+
+def _refus(quoi, r):
+    """Windows ou la VM a refusé : la sortie entière va dans le journal (logs/vm.log), l'écran ne montre qu'une
+    phrase simple. Jamais la sortie brute de wsl.exe à l'écran : codes d'erreur, liens, vouvoiement de Microsoft."""
+    v = _vm()
+    sortie = ((r.stderr or "") + "\n" + (r.stdout or "")).replace("\r", "").strip()
+    v.journal_vm("%s : %s" % (quoi, sortie))
+    return v.VMImpossible("%s (le détail est dans le journal de la machine virtuelle)" % quoi)
 
 
 def _sans_virtualisation(texte):
@@ -270,7 +281,7 @@ def creer(timeout=1800):
     dossier.mkdir(parents=True, exist_ok=True)
     r = _wsl("--import", distribution(), str(dossier), str(image), "--version", "2", timeout=timeout)
     if r.returncode != 0:
-        raise v.VMImpossible("import refusé par WSL : %s" % ((r.stderr or r.stdout or "").strip()[-300:]))
+        raise _refus("Windows a refusé de créer la machine virtuelle", r)
     _durcir()
     return "Machine virtuelle « %s » créée (%s)." % (distribution(), dossier)
 
@@ -280,7 +291,7 @@ def _durcir():
     v = _vm()
     r = shell(CONFIGURER % {"compte": COMPTE, "donnees": invite.DONNEES}, root=True, timeout=120)
     if r.returncode != 0:
-        raise v.VMImpossible("configuration de la VM refusée : %s" % ((r.stderr or "").strip()[-300:]))
+        raise _refus("la configuration de la machine virtuelle a échoué", r)
     if "change" in (r.stdout or ""):
         _wsl("--terminate", distribution(), timeout=60)
 
@@ -327,7 +338,7 @@ def copier(dossier, destination):
              'rm -rf "$HOME/%s" && mkdir -p "$HOME/%s" && tar -xf - -C "$HOME/%s"' % ((destination,) * 3),
              input=tampon.getvalue(), timeout=300)
     if r.returncode != 0:
-        raise v.VMImpossible("copie du code refusée : %s" % (r.stderr or "").strip()[-300:])
+        raise _refus("la copie de l'application dans la machine virtuelle a échoué", r)
 
 
 def ports_a_jour(i):
@@ -493,6 +504,10 @@ def preparation(besoin):
     etat = e.get("etat") if meme_session else None
     if etat == "en_cours" and not _vivant(e.get("pid")):
         etat = None                                  # l'application a été fermée pendant l'activation
+    if besoin == "virtualisation" and etat != "en_cours" and _redemarrage_attendu():
+        # WSL est là mais ne tourne pas encore : Windows attend un redémarrage pour finir de l'activer. Demandé à
+        # Windows, pas à notre note, que l'effacement des données (ou une activation hors de Piston) fait perdre.
+        etat = "a_redemarrer"
     return {"besoin": besoin, "etat": etat or "a_faire", "detail": e.get("detail") if etat else None,
             "deja": bool(e) and not meme_session and e.get("etat") == "a_redemarrer"}
 
@@ -527,10 +542,17 @@ def _activer():
         v.journal_vm("préparation de Windows : échec, code %d" % code)
 
 
+def _redemarrage_attendu():
+    try:
+        return bool(_hote().redemarrage_en_attente())
+    except Exception:
+        return False
+
+
 def redemarrer_ordinateur():
     """Redémarre le PC si l'activation l'attend ; Piston se rouvre à la session suivante (l'enveloppe donne
     son chemin dans PISTON_APPLICATION)."""
-    if preparation(None)["etat"] != "a_redemarrer":
+    if preparation(None)["etat"] != "a_redemarrer" and not _redemarrage_attendu():
         return False
     _vm().journal_vm("préparation de Windows : redémarrage du PC")
     _hote().redemarrer(rouvrir=os.environ.get("PISTON_APPLICATION"))

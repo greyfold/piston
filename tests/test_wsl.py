@@ -195,6 +195,11 @@ class FauxHote:
             raise self.code
         return self.code
 
+    attente = False
+
+    def redemarrage_en_attente(self):
+        return self.attente
+
     def redemarrer(self, rouvrir=None):
         self.redemarrages.append(rouvrir)
 
@@ -410,3 +415,34 @@ def test_systeme_a_installer_suit_la_marque(faux):
     assert wsl.systeme_a_installer()
     faux.provisionne = True
     assert not wsl.systeme_a_installer()
+
+
+def test_redemarrage_attendu_demande_a_windows(preparation):
+    """Les données effacées après l'activation (ou WSL activé hors de Piston) : WSL ne tourne pas encore et
+    Windows attend un redémarrage. C'est Windows qui le dit, pas notre note : l'écran propose de redémarrer."""
+    hote, _ = preparation
+    assert vm.preparation("virtualisation")["etat"] == "a_faire"
+    hote.attente = True
+    assert vm.preparation("virtualisation")["etat"] == "a_redemarrer"
+    assert vm.preparation("activer")["etat"] == "a_faire"          # WSL absent : une mise à jour en attente n'y change rien
+    assert vm.redemarrer_ordinateur() and len(hote.redemarrages) == 1
+
+
+def test_refus_de_wsl_sans_sortie_brute_a_l_ecran(monkeypatch, tmp_path):
+    """Sortie réelle de wsl.exe (Windows en français, redémarrage pas encore fait) : reconnue, et rien de brut
+    à l'écran ; la sortie entière va dans le journal."""
+    msg = ("La machine virtuelle n\u2019a pas pu être démarrée car une fonctionnalité requise n\u2019est pas installée. "
+           "\r\n\r\nCode d\u2019erreur : Wsl/Service/RegisterDistro/CreateVm/HCS/HCS_E_SERVICE_NOT_AVAILABLE\r\n\r\n"
+           "Si cette erreur était inattendue, recherchez des problèmes existants ou signalez un nouveau problème sur "
+           "https://github.com/microsoft/WSL/issues.\r\n").encode()
+    monkeypatch.setattr(vm, "EXECUTER", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout=msg, stderr=b""))
+    monkeypatch.setattr(vm, "HYPERVISEUR", "wsl")
+    monkeypatch.setattr(vm, "DATA", tmp_path)
+    with pytest.raises(vm.VMImpossible) as e:
+        wsl._wsl("--import", "Piston-x", "d", "i", "--version", "2")
+    assert e.value.besoin == "virtualisation"
+    assert "HCS_" not in str(e.value) and "github" not in str(e.value) and "recherchez" not in str(e.value)
+    assert "HCS_E_SERVICE_NOT_AVAILABLE" in (tmp_path / "logs" / "vm.log").read_text(encoding="utf-8")
+    autre = subprocess.CompletedProcess([], 1, stdout="Erreur inconnue : 0x8000ffff, voir https://aka.ms/x", stderr="")
+    r = wsl._refus("Windows a refusé de créer la machine virtuelle", autre)
+    assert str(r).startswith("Windows a refusé de créer la machine virtuelle") and "0x8000" not in str(r)
