@@ -118,6 +118,7 @@ fonctionnalites:
       - /conditions/accepter
       - /demarrage
       - /api/demarrage
+      - /demarrage/relancer
       - /fonctions
       - /interface
       - /premiers-pas/masquer

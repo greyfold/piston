@@ -264,6 +264,7 @@ def page(request, nom, **ctx):
     # La VM démarre encore (« Continuer sans attendre ») : un bandeau d'avancement sur les autres pages.
     a = None if ctx["accueil"] else _demarrage_vm()
     ctx["demarrage_vm"] = a if a and a["en_cours"] else None
+    ctx["echec_vm"] = a if a and a["erreur"] and not a["en_cours"] else None      # bandeau : voir et relancer
     ctx["notifs"] = {"liste": [], "nouvelles": 0} if ctx["accueil"] else _notifications(request)
     p = profil_mod.charger()
     ctx["premiers_pas_affiches"] = p.get(profil_mod.PREMIERS_PAS) == "affichee"
@@ -2255,9 +2256,27 @@ def demarrage(request: Request):
     à démarrer : l'avancement seul, et « Continuer sans attendre »."""
     a = _demarrage_vm()
     decouverte = profil_mod.en_accueil()
-    if not decouverte and not (a and a["en_cours"]):
+    if not decouverte and not (a and (a["en_cours"] or a["erreur"])):
         return RedirectResponse("/", status_code=303)
     return page(request, "demarrage.html", decouverte=decouverte, avancement=a, ia=nom_ia())
+
+
+@app.post("/demarrage/relancer")
+async def demarrage_relancer(request: Request):
+    """« Relancer le démarrage » : après un échec, ou une étape bloquée (`forcer` : le démarrage en cours est
+    arrêté d'abord). Le profil, la base et les dossiers restent sur l'hôte : rien n'est perdu."""
+    from .. import vm
+    from ..travailleur import client as travailleur
+    if not travailleur.distant():
+        return RedirectResponse("/", status_code=303)
+    form = await request.form()
+    try:
+        lance = await run_in_threadpool(vm.relancer, forcer=form.get("forcer") == "1")
+    except Exception as e:
+        return RedirectResponse("/demarrage?msg=" + quote("Relance impossible : %s" % e), status_code=303)
+    if not lance:
+        return RedirectResponse("/demarrage?msg=" + quote("Le démarrage est déjà en cours."), status_code=303)
+    return RedirectResponse("/demarrage", status_code=303)
 
 
 # --- Accueil (spec Nexus « 03 Onboarding ») : IA, recherche, premières offres ----------

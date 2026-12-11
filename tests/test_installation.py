@@ -426,6 +426,59 @@ def test_vm_en_demarrage_ecran_bandeau_et_protections(neuve, monkeypatch, reg):
     assert "travailleur injoignable" in client.message_injoignable(httpx.ConnectError("x"))
 
 
+def test_vm_en_echec_nomme_l_etape_et_propose_la_relance(neuve, monkeypatch, reg):
+    """PIS-01 : un démarrage en échec dit à quelle étape et propose « Relancer le démarrage », depuis
+    l'écran de démarrage comme depuis le bandeau des autres pages ; une étape très longue propose
+    « Arrêter et relancer ». Le profil n'est pas touché."""
+    from fastapi.testclient import TestClient
+    from jobsearch import vm
+    from jobsearch.travailleur import client
+    from jobsearch.web import app as appmod
+    a = {"en_cours": False, "premiere": True, "fini": False, "erreur": "commande en échec dans la VM : E: dpkg",
+         "etape_echouee": "Installation de l'application dans la machine virtuelle", "pourcentage": 71,
+         "reste_min": 0, "detail": None, "ecoule_min": 0, "depasse": False, "bloquee": False,
+         "etapes": [{"id": "creation", "libelle": "Création", "etat": "faite"},
+                    {"id": "installation", "libelle": "Application", "etat": "en_cours"}]}
+    monkeypatch.setattr(appmod, "_reg", lambda: type(reg)(reg.chemin))
+    monkeypatch.setattr(appmod, "_demarrage_vm", lambda: a)
+    monkeypatch.setattr(client, "distant", lambda: True)
+    relances = []
+    monkeypatch.setattr(vm, "relancer", lambda forcer=False: relances.append(forcer) or True)
+    web = TestClient(appmod.app)
+    page = web.get("/demarrage").text                                     # découverte
+    assert "Étape en échec : installation de l&#39;application" in page and "E: dpkg" in page
+    assert 'action="/demarrage/relancer"' in page and "Relancer le démarrage" in page
+    assert ("Signaler le problème" in page) == bool(appmod.signalement.relais())
+    assert "Commencer" in page and 'class="go">Relancer' not in page          # une seule action principale
+    profil.terminer_accueil()
+    avant = profil.charger()
+    page = web.get("/demarrage").text                                     # ensuite : l'échec, plus de redirection
+    assert "La machine virtuelle n'a pas démarré" in page and 'class="go">Relancer le démarrage' in page
+    page = web.get("/sources").text
+    assert 'data-cle="vm-echec"' in page and "étape : installation de l&#39;application" in page
+    assert 'href="/demarrage">Voir l\'erreur et relancer' in page
+    r = web.post("/demarrage/relancer", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/demarrage" and relances == [False]
+    assert profil.charger() == avant                                       # rien de la personne n'est perdu
+
+    a.update(en_cours=True, erreur=None, etape_echouee=None, detail="Installation du système", depasse=True,
+             ecoule_min=25)                                               # plus long que prévu : on attend
+    page = web.get("/demarrage").text
+    assert "prend plus de temps que prévu (<span data-ecoule>25</span> min)" in page
+    assert "<div class=\"etat-tache\" data-bloquee hidden>" in page
+    assert 'data-cle="vm-echec"' not in web.get("/sources").text
+    a.update(bloquee=True, ecoule_min=70)                                 # bien plus : relance forcée proposée
+    page = web.get("/demarrage").text
+    assert "<div class=\"etat-tache\" data-bloquee>" in page and 'name="forcer" value="1"' in page
+    web.post("/demarrage/relancer", data={"forcer": "1"})
+    assert relances == [False, True]
+    monkeypatch.setattr(vm, "relancer", lambda forcer=False: False)       # déjà en cours : on le dit
+    r = web.post("/demarrage/relancer", follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    monkeypatch.setattr(client, "distant", lambda: False)                 # sans VM : rien à relancer
+    assert web.post("/demarrage/relancer", follow_redirects=False).headers["location"] == "/"
+
+
 def test_connexion_ratee_journalisee_sans_adresse(monkeypatch, tmp_path):
     """Une connexion ratée laisse sa sortie entière dans logs/connexion.log (l'écran n'en montre
     qu'une ligne) ; l'adresse, qui porte l'état de la connexion, n'y est pas."""

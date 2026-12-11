@@ -19,7 +19,10 @@ reposé à chaque démarrage :
   la boucle locale, donc sur celle de Windows.
 
 Une distribution sans session ouverte s'éteint au bout de quelques secondes : une session `sleep infinity`
-la garde allumée tant que l'application tourne (`garder_allumee`), et `eteindre` l'arrête.
+la garde allumée tant que l'application tourne (`garder_allumee`), et `eteindre` l'arrête. Elle est ouverte
+dès l'allumage, pas seulement à la fin du démarrage : sinon la distribution pouvait s'éteindre entre deux
+étapes (montage du dossier partagé et espace réseau isolé perdus), et il fallait garder un terminal WSL
+ouvert pour que le premier démarrage aboutisse.
 
 Limites connues, propres à WSL : le nombre de processeurs et la mémoire se règlent pour toutes les
 distributions à la fois (`.wslconfig`), pas pour celle-ci ; `vm.cpus` et `vm.memoire` n'ont pas d'effet.
@@ -41,7 +44,6 @@ ADRESSE_HOTE, ADRESSE_ISOLEE = "10.200.0.1", "10.200.0.2"
 MARQUE_SYSTEME = "/var/lib/piston/systeme-installe"
 IMAGES = "https://cloud-images.ubuntu.com/wsl/releases/24.04/current/"
 CREATE_NO_WINDOW = 0x08000000
-DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 
 # WSLg (Windows 11) donne à toute distribution un écran sur le bureau de Windows : DISPLAY=:0,
@@ -268,6 +270,7 @@ def allumer():
     from ..travailleur import jeton as jeton_vm
     v = _vm()
     _durcir()                                        # reposé à chaque démarrage (une VM modifiée est remise)
+    garder_allumee()                                 # après _durcir, qui peut arrêter la distribution
     source = str(Path(jeton_vm.partage()).resolve()).replace("'", "'\\''")
     v._shell(MONTER % {"donnees": invite.DONNEES, "source": source, "compte": COMPTE}, root=True, timeout=120)
     if shell("test -e %s" % MARQUE_SYSTEME, root=True, timeout=60).returncode != 0:
@@ -282,6 +285,16 @@ def allumer():
                  root=True, timeout=120)
     else:
         v._shell("rm -f /etc/piston/chrome-hote", root=True, timeout=30)
+
+
+def systeme_a_installer():
+    """Vrai si le système de la VM n'est pas (entièrement) installé : première installation interrompue.
+    Le démarrage suivant le montre alors comme l'étape « Système », qui prend 15 à 30 minutes, au lieu
+    d'un simple démarrage."""
+    try:
+        return shell("test -e %s" % MARQUE_SYSTEME, root=True, timeout=120).returncode != 0
+    except subprocess.TimeoutExpired:
+        return False
 
 
 def copier(dossier, destination):
@@ -310,23 +323,36 @@ def _fichier_garde():
     return _vm().DATA / "vm" / "garde.pid"
 
 
-def garder_allumee():
-    """Une session `sleep infinity`, détachée : la distribution reste allumée après la fin de
-    `jobsearch vm demarrer`, tant que l'application ne l'arrête pas."""
+def _garde_vivante(pid):
+    try:
+        import psutil
+        return psutil.pid_exists(pid) and "wsl" in psutil.Process(pid).name().lower()
+    except Exception:
+        return False
+
+
+def garder_allumee(popen=subprocess.Popen, attente_s=3):
+    """Une session `sleep infinity`, sans fenêtre et dans son propre groupe : la distribution reste allumée
+    pendant tout le démarrage et après lui, tant que l'application ne l'arrête pas. Mêmes options que les
+    autres appels à wsl.exe (CREATE_NO_WINDOW) : DETACHED_PROCESS lui retirait toute console, et
+    CREATE_NO_WINDOW est ignoré avec lui. Une session qui s'arrête aussitôt est notée dans logs/vm.log."""
     f = _fichier_garde()
     try:
         pid = int(f.read_text())
-        import psutil
-        if psutil.pid_exists(pid) and "wsl" in psutil.Process(pid).name().lower():
+        if _garde_vivante(pid):
             return pid
-    except (OSError, ValueError, ImportError, Exception):
+    except (OSError, ValueError):
         pass
-    p = subprocess.Popen(["wsl.exe", "-d", distribution(), "-u", COMPTE, "-e", "sleep", "infinity"],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         env=_env(), close_fds=True,
-                         creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
+    p = popen(["wsl.exe", "-d", distribution(), "-u", COMPTE, "-e", "sleep", "infinity"],
+              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+              env=_env(), close_fds=True, creationflags=CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(str(p.pid))
+    try:
+        code = p.wait(timeout=attente_s)
+    except subprocess.TimeoutExpired:
+        return p.pid                                 # elle tient : la distribution reste allumée
+    _vm().journal_vm("WSL : la session qui garde la distribution allumée s'est arrêtée aussitôt (code %s)" % code)
     return p.pid
 
 

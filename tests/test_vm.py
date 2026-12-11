@@ -275,19 +275,116 @@ def test_avancement_du_premier_demarrage(lima, monkeypatch):
 
 
 def test_avancement_plafonne_dans_une_etape(tmp_path, monkeypatch):
+    """Une étape plus longue que prévu ne fige pas la barre (essai Windows : « 95 % » sans savoir si ça
+    attendait) et ne la finit jamais ; l'écran le dit (`depasse`), puis propose la relance (`bloquee`)."""
     monkeypatch.setattr(vm, "DATA", tmp_path)
     monkeypatch.setattr(vm, "en_demarrage", lambda: True)
     a = vm.Avancement(["demarrage", "verification", "lancement"], False, lambda t: None)
     a.etape("demarrage")
-    loin = vm.avancement(maintenant=a.etat["debut_etape"] + 3600)      # l'étape dure bien plus que prévu
+    attendue = vm.ETAPES["demarrage"][2]
     total = sum(vm.ETAPES[i][2] for i in ("demarrage", "verification", "lancement"))
-    assert loin["pourcentage"] == int(100 * vm.ETAPES["demarrage"][2] * vm.PLAFOND_ETAPE / total)
+    debut = a.etat["debut_etape"]
+    a_l_heure = vm.avancement(maintenant=debut + attendue * .5)
+    assert not a_l_heure["depasse"] and not a_l_heure["bloquee"]
+    au_plafond = vm.avancement(maintenant=debut + attendue * vm.PLAFOND_ETAPE)
+    assert au_plafond["pourcentage"] == int(100 * attendue * vm.PLAFOND_ETAPE / total)
+    plus_tard = vm.avancement(maintenant=debut + attendue * 2)
+    assert plus_tard["depasse"] and not plus_tard["bloquee"]
+    assert au_plafond["pourcentage"] < plus_tard["pourcentage"] < int(100 * attendue / total)
+    loin = vm.avancement(maintenant=debut + 3600)                      # l'étape dure bien plus que prévu
+    assert loin["bloquee"] and loin["ecoule_min"] == 60 and loin["pourcentage"] <= int(100 * attendue / total)
     a.etape("installation", remplace="verification")                 # le code a changé
     assert [e["id"] for e in vm.avancement()["etapes"]] == ["demarrage", "installation", "lancement"]
     a.finir(erreur="démarrage refusé par Lima")
     monkeypatch.setattr(vm, "en_demarrage", lambda: False)
     e = vm.avancement()
     assert not e["en_cours"] and not e["fini"] and "Lima" in e["erreur"]
+    assert e["etape_echouee"] == vm.ETAPES["installation"][1] and not e["bloquee"]
+    journal = (tmp_path / "logs" / "vm.log").read_text(encoding="utf-8")
+    assert "étape demarrage faite en" in journal and "échec à l'étape installation" in journal
+
+
+def test_part_faite_ne_finit_jamais_l_etape():
+    assert vm._part_faite(0, 100) == 0
+    assert vm._part_faite(50, 100) == .5
+    parts = [vm._part_faite(t, 100) for t in (95, 150, 300, 1000, 10 ** 6)]
+    assert parts == sorted(parts) and all(p < 1 for p in parts)
+    assert vm._part_faite(10, 0) == vm.PLAFOND_ETAPE
+
+
+def test_relancer_sans_perdre_le_demarrage_en_cours(tmp_path, monkeypatch):
+    """« Relancer le démarrage » : rien n'est relancé par-dessus un démarrage qui tourne, sauf s'il semble
+    bloqué (forcer) ; il est alors arrêté d'abord."""
+    monkeypatch.setattr(vm, "DATA", tmp_path)
+    lances, arretes = [], []
+    monkeypatch.setattr(vm, "demarrer_en_arriere_plan", lambda: lances.append(1))
+    monkeypatch.setattr(vm, "_arreter_demarrage", lambda: arretes.append(1))
+    monkeypatch.setattr(vm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(vm, "en_demarrage", lambda: True)
+    assert vm.relancer() is False and not lances and not arretes
+    assert vm.relancer(forcer=True) is True and lances == [1] and arretes == [1]
+    monkeypatch.setattr(vm, "en_demarrage", lambda: False)
+    assert vm.relancer() is True and lances == [1, 1] and arretes == [1]
+
+
+def test_arreter_demarrage_tue_le_processus_note_et_ses_enfants(tmp_path, monkeypatch):
+    import psutil
+    monkeypatch.setattr(vm, "DATA", tmp_path)
+    (tmp_path / "vm").mkdir()
+    (tmp_path / "vm" / "demarrage.json").write_text(json.dumps({"pid": 4321}))
+    tues = []
+
+    class Proc:
+        def __init__(self, pid):
+            self.pid = pid
+
+        def children(self, recursive=False):
+            return [Proc(4322)]
+
+        def kill(self):
+            tues.append(self.pid)
+    monkeypatch.setattr(psutil, "Process", Proc)
+    monkeypatch.setattr(psutil, "wait_procs", lambda procs, timeout: ([], []))
+    vm._arreter_demarrage()
+    assert tues == [4321, 4322]
+    (tmp_path / "vm" / "demarrage.json").write_text(json.dumps({"pid": vm.os.getpid()}))
+    tues.clear()
+    vm._arreter_demarrage()                                             # jamais soi-même
+    assert tues == []
+
+
+def test_echec_oublie_quand_la_vm_repond(lima, monkeypatch):
+    """Un échec noté ne s'affiche plus quand la VM, allumée hors de ce démarrage, répond sur le bon code."""
+    etat, _ = lima
+    etat.update(instance={"name": "jobsearch", "status": "Running"})
+    a = vm.Avancement(["demarrage", "verification", "lancement"], False, lambda t: None)
+    a.etape("demarrage")
+    a.finir(erreur="le travailleur ne répond pas")
+    monkeypatch.setattr(vm, "en_demarrage", lambda: False)
+    assert vm.avancement()["erreur"]
+    monkeypatch.setattr(vm, "travailleur_etat", lambda: {"version": "1", "code": vm.empreinte_code()})
+    vm.demarrer(attente_s=1)
+    e = vm.avancement()
+    assert e["fini"] and not e["erreur"] and not e["etape_echouee"]
+
+
+def test_installation_interrompue_reprend_a_l_etape_systeme(lima, monkeypatch):
+    """Une première installation interrompue : le démarrage suivant le montre comme « Système » (15 à 30 min),
+    pas comme un démarrage de 45 s qui resterait figé."""
+    etat, _ = lima
+    etat.update(instance={"name": "jobsearch", "status": "Stopped"})
+    vus = []
+    monkeypatch.setattr(vm.lima, "systeme_a_installer", lambda: True, raising=False)
+    monkeypatch.setattr(vm.lima, "allumer", lambda: vus.append(vm.avancement()) or etat.update(
+        instance={"name": "jobsearch", "status": "Running"}))
+    monkeypatch.setattr(vm, "code_installe", lambda: vm.empreinte_code())
+    monkeypatch.setattr(vm, "installer_moteurs", lambda: None)
+    monkeypatch.setattr(vm, "travailleur_etat", lambda: {"version": "1", "code": vm.empreinte_code()})
+    monkeypatch.setattr(vm, "en_demarrage", lambda: True)
+    vm.demarrer(attente_s=1)
+    a = vus[0]
+    assert a["premiere"] and [e["id"] for e in a["etapes"]] == ["systeme", "verification", "lancement"]
+    assert a["detail"] == vm.ETAPES["systeme"][1]
 
 
 def test_en_demarrage_suit_le_verrou(tmp_path, monkeypatch):

@@ -243,3 +243,62 @@ def test_windows_la_page_lit_l_adresse_et_le_code_arrive_au_moteur():
         pytest.fail("la connexion reste muette : l'adresse n'arrive pas à la page")
     sortie = sortie.decode("utf-8", "replace")
     assert "https://exemple.invalid/connexion" in sortie and "recu:code-colle" in sortie, sortie
+
+
+def test_garde_ouverte_des_l_allumage(faux, monkeypatch):
+    """La distribution est gardée allumée dès l'allumage, avant le montage et l'installation : sinon elle
+    pouvait s'éteindre entre deux étapes du premier démarrage (essai Windows : il fallait garder un
+    terminal WSL ouvert)."""
+    ordre = []
+    monkeypatch.setattr(wsl, "garder_allumee", lambda: ordre.append(("garde", len(faux.scripts))) or 4242)
+    vm.creer()
+    faux.scripts.clear()
+    wsl.allumer()
+    assert ordre and ordre[0][0] == "garde"
+    avant = [s for _, s in faux.scripts[:ordre[0][1]]]
+    assert any("wsl.conf.piston" in s for s in avant)                       # après _durcir…
+    assert not any("mount -t drvfs" in s for s in avant)                    # … et avant le montage
+
+
+class FauxPopen:
+    def __init__(self, code=None):
+        self.code, self.appels = code, []
+
+    def __call__(self, cmd, **kw):
+        self.appels.append((cmd, kw))
+        self.pid = 777
+        return self
+
+    def wait(self, timeout=None):
+        if self.code is None:
+            raise subprocess.TimeoutExpired("wsl.exe", timeout)
+        return self.code
+
+
+def test_garder_allumee_sans_detached_process(monkeypatch, tmp_path):
+    monkeypatch.setattr(vm, "DATA", tmp_path)
+    monkeypatch.setattr(wsl, "_garde_vivante", lambda pid: False)
+    p = FauxPopen()
+    assert wsl.garder_allumee(popen=p, attente_s=0) == 777
+    cmd, kw = p.appels[0]
+    assert cmd[-2:] == ["sleep", "infinity"] and kw["stdin"] == subprocess.DEVNULL
+    assert kw["creationflags"] == wsl.CREATE_NEW_PROCESS_GROUP | wsl.CREATE_NO_WINDOW     # pas DETACHED_PROCESS (0x8)
+    assert (tmp_path / "vm" / "garde.pid").read_text() == "777"
+    assert not (tmp_path / "logs" / "vm.log").exists()
+    monkeypatch.setattr(wsl, "_garde_vivante", lambda pid: pid == 777)        # déjà là : pas de seconde session
+    p2 = FauxPopen()
+    assert wsl.garder_allumee(popen=p2) == 777 and not p2.appels
+
+
+def test_garde_qui_s_arrete_aussitot_est_journalisee(monkeypatch, tmp_path):
+    monkeypatch.setattr(vm, "DATA", tmp_path)
+    monkeypatch.setattr(wsl, "_garde_vivante", lambda pid: False)
+    wsl.garder_allumee(popen=FauxPopen(code=1), attente_s=0)
+    assert "s'est arrêtée aussitôt (code 1)" in (tmp_path / "logs" / "vm.log").read_text(encoding="utf-8")
+
+
+def test_systeme_a_installer_suit_la_marque(faux):
+    vm.creer()
+    assert wsl.systeme_a_installer()
+    faux.provisionne = True
+    assert not wsl.systeme_a_installer()

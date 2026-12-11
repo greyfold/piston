@@ -241,9 +241,7 @@ def installer_moteurs():
     try:
         _shell(fournisseurs.installer_vm(), timeout=900)
     except (VMImpossible, subprocess.TimeoutExpired) as e:
-        (DATA / "logs").mkdir(parents=True, exist_ok=True)
-        with open(DATA / "logs" / "vm.log", "a", encoding="utf-8") as fh:
-            fh.write("installation des moteurs d'IA : %s\n" % e)
+        journal_vm("installation des moteurs d'IA : %s" % e)
 
 
 
@@ -261,6 +259,25 @@ ETAPES = {
 
 
 PLAFOND_ETAPE = .95
+"""Part de son poids qu'une étape atteint à la durée attendue ; au-delà, la barre avance encore, de plus
+en plus lentement, sans jamais finir l'étape : elle ne se fige pas (un essai sous Windows restait sur
+« 95 % » sans qu'on sache si le démarrage attendait ou avait échoué)."""
+
+BLOCAGE = (3, 20 * 60)
+"""Une étape semble bloquée passé trois fois sa durée attendue, et au moins 20 minutes de plus : l'écran
+propose alors d'arrêter le démarrage et de le relancer."""
+
+
+def _part_faite(ecoule, attendue):
+    """La part (0 à 1) d'une étape en cours, d'après le temps écoulé : linéaire jusqu'au plafond, puis
+    une approche lente de 1 (la moitié du reste à chaque durée attendue de plus)."""
+    import math
+    if attendue <= 0:
+        return PLAFOND_ETAPE
+    seuil = attendue * PLAFOND_ETAPE
+    if ecoule <= seuil:
+        return max(ecoule, 0) / attendue
+    return min(1 - (1 - PLAFOND_ETAPE) * math.pow(.5, (ecoule - seuil) / attendue), .999)
 
 
 def _fichier_avancement():
@@ -285,8 +302,9 @@ class Avancement:
         self.durees = _lire_json(_fichier_durees(), {})
         self.annoncer = annoncer
         self.etat = {"debut": time.time(), "premiere": premiere, "fin": None, "erreur": None,
-                     "plan": list(plan), "faites": [], "etape": None, "debut_etape": None}
+                     "plan": list(plan), "faites": [], "etape": None, "debut_etape": None, "pid": os.getpid()}
         self._ecrire()
+        journal_vm("démarrage : %s (%s)" % ("première fois" if premiere else "VM existante", ", ".join(plan)))
 
     def _ecrire(self):
         f = _fichier_avancement()
@@ -300,6 +318,8 @@ class Avancement:
         if e["etape"]:
             self.durees[e["etape"]] = round(time.time() - e["debut_etape"])
             e["faites"].append(e["etape"])
+            e.setdefault("durees", {})[e["etape"]] = self.durees[e["etape"]]     # pour le diagnostic
+            journal_vm("démarrage : étape %s faite en %d s" % (e["etape"], self.durees[e["etape"]]))
 
     def etape(self, id_, remplace=None):
         """Passe à l'étape `id_` ; `remplace` : l'étape prévue qu'elle prend à sa place (le code a changé)."""
@@ -322,8 +342,46 @@ class Avancement:
                 _fichier_durees().write_text(json.dumps(self.durees), encoding="utf-8")
             except OSError:
                 pass
+        else:
+            journal_vm("démarrage : échec à l'étape %s après %d s : %s" % (
+                e["etape"], round(time.time() - (e["debut_etape"] or e["debut"])), erreur))
         e["etape"], e["fin"], e["erreur"] = (e["etape"] if erreur else None), time.time(), erreur
         self._ecrire()
+        if erreur is None:
+            journal_vm("démarrage : prêt en %d s" % round(e["fin"] - e["debut"]))
+
+
+def journal_vm(texte):
+    """Une ligne datée dans logs/vm.log : les étapes du démarrage et leur durée, pour le diagnostic."""
+    try:
+        (DATA / "logs").mkdir(parents=True, exist_ok=True)
+        with open(DATA / "logs" / "vm.log", "a", encoding="utf-8") as fh:
+            fh.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), texte))
+    except OSError:
+        pass
+
+
+def _oublier_echec():
+    """La VM répond (allumée hors de ce démarrage) : un échec noté avant ne doit plus s'afficher."""
+    e = _lire_json(_fichier_avancement(), None)
+    if e and e.get("erreur"):
+        e.update(erreur=None, etape=None, fin=e.get("fin") or time.time(), faites=list(e.get("plan", [])))
+        _fichier_avancement().write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+
+
+def diagnostic():
+    """Le dernier démarrage, pour un signalement (signalement.py) : rien de la personne, seulement
+    l'hyperviseur, l'étape, les durées et l'erreur (à anonymiser par l'appelant). None si aucun."""
+    e = _lire_json(_fichier_avancement(), None)
+    if not e or not e.get("debut"):
+        return None
+    a = avancement() or {}
+    fin = e.get("fin") or time.time()
+    return {"hyperviseur": hyperviseur().__name__.rsplit(".", 1)[-1], "premiere": bool(e.get("premiere")),
+            "etat": "en cours" if a.get("en_cours") else "prête" if a.get("fini") else "échec",
+            "etape": e.get("etape"), "duree_s": round(fin - e["debut"]),
+            "etape_s": round(fin - e["debut_etape"]) if e.get("etape") and e.get("debut_etape") else None,
+            "durees": dict(e.get("durees") or {}), "erreur": a.get("erreur") or ""}
 
 
 def en_demarrage():
@@ -335,7 +393,10 @@ def en_demarrage():
 def avancement(maintenant=None):
     """Où en est le démarrage de la VM, pour l'écran de démarrage et le bandeau ; None si aucun n'a
     jamais été suivi. `en_cours`, `pourcentage`, `etapes` [{id, libelle, etat}], `detail` (l'étape en
-    cours, en clair), `reste_min` (estimation), `erreur` (le dernier démarrage a échoué)."""
+    cours, en clair), `reste_min` (estimation), `erreur` (le dernier démarrage a échoué) et
+    `etape_echouee` (l'étape où il a échoué, en clair). Pendant une étape : `ecoule_min` (depuis son
+    début), `depasse` (elle dure plus que prévu, le démarrage continue) et `bloquee` (bien plus : la
+    relance est proposée)."""
     e = _lire_json(_fichier_avancement(), None)
     if not e:
         return None
@@ -346,21 +407,65 @@ def avancement(maintenant=None):
     fait = sum(attendues.get(i, 0) for i in e.get("faites", []))
     courante = e.get("etape")
     reste = total - fait
+    ecoule, depasse, bloquee = 0, False, False
     if courante and en_cours:
         attendue = attendues.get(courante, ETAPES[courante][2])
-        ecoule = maintenant - (e.get("debut_etape") or maintenant)
-        fait += min(ecoule, attendue * PLAFOND_ETAPE)
+        ecoule = max(maintenant - (e.get("debut_etape") or maintenant), 0)
+        fait += attendue * _part_faite(ecoule, attendue)
         reste = max(attendue - ecoule, 0) + sum(attendues.get(i, 0) for i in e["plan"]
                                                 if i not in e.get("faites", []) and i != courante)
+        depasse = ecoule > attendue
+        bloquee = ecoule > max(attendue * BLOCAGE[0], attendue + BLOCAGE[1])
     fini = e.get("fin") is not None and not e.get("erreur")
+    erreur = e.get("erreur") or (None if fini or en_cours else "le démarrage s'est interrompu")
     etapes = [{"id": i, "libelle": ETAPES[i][0],
                "etat": "faite" if fini or i in e.get("faites", []) else "en_cours" if i == courante else "a_faire"}
               for i in e.get("plan", []) if i in ETAPES]
-    return {"en_cours": en_cours, "premiere": bool(e.get("premiere")), "fini": fini,
-            "erreur": e.get("erreur") or (None if fini or en_cours else "le démarrage s'est interrompu"),
+    return {"en_cours": en_cours, "premiere": bool(e.get("premiere")), "fini": fini, "erreur": erreur,
+            "etape_echouee": ETAPES[courante][1] if erreur and courante in ETAPES else None,
             "pourcentage": 100 if fini else min(99, int(100 * fait / total)),
             "etapes": etapes, "detail": ETAPES[courante][1] if courante in ETAPES else None,
-            "reste_min": max(1, round(reste / 60)) if en_cours else 0}
+            "reste_min": max(1, round(reste / 60)) if en_cours else 0,
+            "ecoule_min": int(ecoule // 60), "depasse": depasse, "bloquee": bloquee}
+
+
+def relancer(forcer=False, attente_s=10):
+    """Relance le démarrage depuis l'application, sans rien perdre : le profil, la base et les dossiers
+    restent sur l'hôte, et ce que la VM a déjà installé n'est pas refait. Un démarrage encore en cours
+    n'est arrêté qu'avec `forcer` (étape bloquée) : sinon, rien n'est relancé (rend False). Attend que le
+    nouveau démarrage tienne son verrou (au plus `attente_s`) : l'écran qui suit montre alors l'avancement,
+    pas l'échec d'avant."""
+    if en_demarrage():
+        if not forcer:
+            return False
+        _arreter_demarrage()
+    demarrer_en_arriere_plan()
+    journal_vm("démarrage relancé depuis l'application%s" % (" (démarrage bloqué arrêté)" if forcer else ""))
+    for _ in range(int(attente_s / .2)):
+        if en_demarrage():
+            break
+        time.sleep(.2)
+    return True
+
+
+def _arreter_demarrage(attente_s=15):
+    """Arrête le `jobsearch vm demarrer` en cours (noté dans demarrage.json) et ce qu'il a lancé : wsl.exe,
+    limactl… La VM elle-même n'est pas touchée ; le démarrage suivant reprend où elle en est."""
+    import psutil
+    pid = (_lire_json(_fichier_avancement(), {}) or {}).get("pid")
+    if not pid or pid == os.getpid():
+        return
+    try:
+        p = psutil.Process(pid)
+        enfants = p.children(recursive=True)
+    except psutil.Error:
+        return
+    for q in [p] + enfants:
+        try:
+            q.kill()
+        except psutil.Error:
+            pass
+    psutil.wait_procs([p] + enfants, timeout=attente_s)
 
 
 def demarrer(attente_s=60, annoncer=None):
@@ -386,6 +491,7 @@ def _demarrer(attente_s, annoncer):
         # travailleur tourne sur le code de ce Mac ; aucun avancement à montrer.
         e = etat_a_jour()
         if e is not None:
+            _oublier_echec()
             return e
         if not _repond():                         # éteinte, mais son agent Lima vit encore
             _tuer_agents()
@@ -440,8 +546,13 @@ def _demarrer_suivi(a, i, attente_s):
     elif not ports_a_jour(i):
         mettre_les_ports_a_jour()
     if (instance() or {}).get("status") != "Running":
-        # La première fois, le premier démarrage installe aussi le système.
-        a.etape("systeme" if a.etat["premiere"] else "demarrage")
+        # La première fois, le premier démarrage installe aussi le système ; de même après une première
+        # installation interrompue (l'hyperviseur sait si le système est en place).
+        if not a.etat["premiere"] and getattr(hyperviseur(), "systeme_a_installer", lambda: False)():
+            a.etat["premiere"] = True
+            a.etape("systeme", remplace="demarrage")
+        else:
+            a.etape("systeme" if a.etat["premiere"] else "demarrage")
         hyperviseur().allumer()
     if code_installe() != empreinte_code():
         a.etape("installation", remplace="verification")
