@@ -260,6 +260,7 @@ fonctionnalites:
       - tests/test_moteur.py
       - tests/test_consommation.py
       - tests/test_fournisseurs.py
+      - tests/test_connexion_ia.py
       - tests/test_confidentialite.py
       - tests/test_essais_moteurs.py
       - tests/test_cas_limites_web.py

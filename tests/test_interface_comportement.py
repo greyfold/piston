@@ -881,3 +881,94 @@ def test_signaler_accord_element_apercu_et_envoi(navigateur, reg, tmp_path, monk
             assert all("404" in m for m in erreurs["console"]) and not erreurs["page"]
         finally:
             context.close()
+
+
+def test_connexion_ia_tentatives_annulation_et_reessayer(navigateur, reg, tmp_path, monkeypatch):
+    """Modale de connexion (`_connexion_ia.html`) : une relance juste après « Annuler » attend la fin de
+    l'annulation, une réponse tardive de l'essai annulé n'écrase pas le nouveau lien, le code part avec
+    sa tentative, et « Réessayer » demande une nouvelle tentative avec un lien et un champ vides."""
+    lien_a, lien_b = "https://exemple.invalid/essai-a", "https://exemple.invalid/essai-b"
+    vus, retenues, etat = [], {"etat": [], "annuler": []}, {"v": {}, "retenir": False}
+    reponses = iter([{"etat": "attente_code", "tentative": "t1", "url": lien_a},
+                     {"etat": "attente_code", "tentative": "t2", "url": lien_b},
+                     {"etat": "preparation", "tentative": "t3"}])
+
+    def json_(route, corps):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(corps))
+
+    def demarrer(route):
+        vus.append("demarrer" + (" nouvelle" if "nouvelle=1" in route.request.url else ""))
+        etat["v"] = next(reponses)
+        json_(route, etat["v"])
+
+    def suivi(route):
+        if etat["retenir"]:
+            retenues["etat"].append(route)
+        else:
+            json_(route, etat["v"])
+
+    def annuler(route):
+        vus.append("annuler " + ("t1" if "t1" in (route.request.post_data or "") else "?"))
+        retenues["annuler"].append(route)
+
+    def code(route):
+        donnees = route.request.post_data or ""
+        vus.append("code " + ("t2" if "t2" in donnees else "?") + (" nouveau" if "nouveau-code" in donnees else ""))
+        etat["v"] = {"etat": "echec", "tentative": "t2", "cause": "code_refuse",
+                     "message": "Claude a refusé ce code. Clique « Réessayer ».", "detail": "OAuth error: Invalid code"}
+        json_(route, dict(etat["v"], accepte=True))
+
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.route("**/ia/connexion/*/demarrer*", demarrer)
+            page.route("**/ia/connexion/etat", suivi)
+            page.route("**/ia/connexion/annuler", annuler)
+            page.route("**/ia/connexion/code", code)
+            page.goto(f"{srv.url}/ia", wait_until="networkidle")
+            modale = page.locator("dialog#modale-ia")
+            lien = modale.locator("[data-pour=attente_code] [data-lien-connexion]")
+            champ = modale.locator("#code-ia")
+
+            page.evaluate("() => window.ouvrirConnexionIA('claude', 'Claude')")
+            expect(lien).to_have_attribute("href", lien_a)
+            champ.fill("vieux-code")
+            etat["retenir"] = True                       # un suivi de l'essai A restera en route
+            for _ in range(40):
+                if retenues["etat"]:
+                    break
+                page.wait_for_timeout(100)
+            assert retenues["etat"], "aucun suivi de l'essai A"
+
+            modale.locator("[data-annuler]").click()
+            expect(modale).to_be_hidden()
+            page.evaluate("() => window.ouvrirConnexionIA('claude', 'Claude')")      # relance immédiate
+            expect(modale).to_be_visible()
+            page.wait_for_timeout(300)
+            assert vus == ["demarrer", "annuler t1"]     # la relance attend la fin de l'annulation
+            assert champ.input_value() == "" and lien.get_attribute("href") == "#"
+            retenues["annuler"].pop().fulfill(status=200, content_type="application/json",
+                                              body=json.dumps({"etat": "annulee", "tentative": "t1"}))
+            expect(lien).to_have_attribute("href", lien_b)
+            assert vus == ["demarrer", "annuler t1", "demarrer"]
+
+            etat["retenir"] = False                      # la réponse tardive de l'essai A arrive
+            for r in retenues["etat"]:
+                json_(r, {"etat": "attente_code", "tentative": "t1", "url": lien_a})
+            page.wait_for_timeout(300)
+            expect(lien).to_have_attribute("href", lien_b)
+
+            champ.fill("nouveau-code")
+            modale.locator("[data-form-code] button[type=submit]").click()
+            expect(modale.locator("[data-message-echec]")).to_have_text("Claude a refusé ce code. Clique « Réessayer ».")
+            expect(modale.locator("[data-detail-echec]")).to_have_text("Message reçu : OAuth error: Invalid code")
+            assert "code t2 nouveau" in vus
+
+            modale.locator("[data-reessayer]").click()
+            expect(modale.locator("[data-pour=preparation]")).to_be_visible()
+            assert vus[-1] == "demarrer nouvelle" and vus.count("code t2 nouveau") == 1
+            assert champ.input_value() == "" and lien.get_attribute("href") == "#"
+            assert not modale.locator("[data-detail-echec]").inner_text()
+            assert not erreurs["console"] and not erreurs["page"], erreurs
+        finally:
+            context.close()
