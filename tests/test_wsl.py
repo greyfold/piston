@@ -39,6 +39,9 @@ class FauxWSL:
         if args[0] == "-d":
             self.allumees.add(args[1])
             utilisateur = args[3]
+            if isinstance(input, str):
+                assert input.startswith(wsl.SANS_BUREAU)       # jamais l'écran WSLg du bureau de Windows
+                input = input[len(wsl.SANS_BUREAU):]
             self.scripts.append((utilisateur, input if isinstance(input, str) else "<tar>"))
             if isinstance(input, str) and "wsl.conf.piston" in input:
                 change, self.wsl_conf_change = self.wsl_conf_change, False
@@ -193,3 +196,50 @@ def test_moteurs_installes_selon_l_architecture():
     s = fournisseurs.installer_vm()
     assert 'case "$(uname -m)" in' in s and "cli_linux_x64.tar.gz" in s and "cli_linux_arm64.tar.gz" in s
     assert "sudo " not in s.replace("n'exige sudo", "")
+
+
+def test_connexion_sur_l_entree_et_la_sortie_de_ce_processus(monkeypatch):
+    """La connexion d'un moteur (wsl.exe sans fenêtre) écrit et lit sur les poignées de ce processus,
+    que la page lit et où elle colle le code : sans elles, CREATE_NO_WINDOW donnait à wsl.exe une
+    console invisible, et la modale restait sur « Préparation de la connexion… »."""
+    import sys
+    vus = []
+    monkeypatch.setattr(wsl, "distribution", lambda: "Piston-essai")
+    monkeypatch.setattr(wsl.subprocess, "call", lambda cmd, **kw: vus.append((cmd, kw)) or 0)
+    assert wsl.interactif("exec claude auth login --claudeai") == 0
+    cmd, kw = vus[0]
+    assert cmd[0] == "wsl.exe" and cmd[-1].endswith("; exec claude auth login --claudeai")
+    # sans l'écran WSLg : la page de connexion ne s'ouvre pas dans le Chrome de la VM, sur le bureau
+    assert cmd[-1].startswith("unset DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR")
+    assert kw["stdin"] is sys.stdin and kw["stdout"] is sys.stdout and kw["stderr"] is sys.stderr
+    assert kw["creationflags"] == wsl.CREATE_NO_WINDOW and kw["env"]["WSL_UTF8"] == "1"
+
+
+# Sur un vrai Windows (CI windows-latest) : la chaîne de la connexion, sans WSL. La page lance
+# `jobsearch connexion` (tuyaux, sans fenêtre), qui lance wsl.exe par `interactif` ; wsl.exe est ici
+# remplacé par un Python qui affiche une adresse puis lit le code, comme `claude auth login`. Sans les
+# poignées (avant le 10.12.2026), la même chaîne restait muette et bloquée : constaté sur windows-latest.
+MOTEUR_SIMULE = "print('https://exemple.invalid/connexion', flush=True); print('recu:' + input(), flush=True)"
+INTERMEDIAIRE = """import subprocess, sys
+from jobsearch.vm import wsl
+wsl.distribution = lambda: "Piston-essai"
+vraie = subprocess.call
+moteur = [sys.executable, "-c", %r]
+wsl.subprocess.call = lambda cmd, **kw: vraie(moteur, **kw)
+sys.exit(wsl.interactif("exec claude auth login --claudeai"))
+""" % MOTEUR_SIMULE
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="poignées et consoles de Windows")
+def test_windows_la_page_lit_l_adresse_et_le_code_arrive_au_moteur():
+    import sys
+    from jobsearch.hote import windows
+    p = subprocess.Popen([sys.executable, "-c", INTERMEDIAIRE], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, **windows.options_groupe())
+    try:
+        sortie, _ = p.communicate(b"code-colle\n", timeout=30)
+    except subprocess.TimeoutExpired:
+        windows.terminer_groupe(p)
+        pytest.fail("la connexion reste muette : l'adresse n'arrive pas à la page")
+    sortie = sortie.decode("utf-8", "replace")
+    assert "https://exemple.invalid/connexion" in sortie and "recu:code-colle" in sortie, sortie
