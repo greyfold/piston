@@ -109,3 +109,37 @@ def test_conditions_une_seule_fois_meme_si_le_profil_est_occupe_a_la_fin_de_l_ac
     assert r.status_code == 200 or r.headers.get("location") not in ("/conditions", "/bienvenue")
     assert not profil.conditions_a_accepter() and not profil.en_accueil()
     assert profil.charger()["recherche"]["postes"] == [{"intitule": "Designer", "variantes": []}]
+
+
+def test_conditions_avant_toute_page_meme_quand_la_vm_mene_a_demarrage(reg, monkeypatch, tmp_path):
+    """Premier lancement : la personne lit les conditions quand le démarrage de la VM mène la fenêtre à /demarrage
+    (superviseur, première étape). Elle ne doit ni sauter les conditions, ni les retrouver à la fin de l'accueil."""
+    from jobsearch import config, premiere, profil
+    monkeypatch.setattr(config, "CONFIG", config.RACINE / "config")                   # installation neuve
+    monkeypatch.setattr("jobsearch.travailleur.client.distant", lambda: False)
+    monkeypatch.setenv("JOBSEARCH_PROFIL", str(tmp_path / "neuf" / "profil.yaml"))
+    profil.oublier()
+    from jobsearch.web import app as appmod
+    vraie = lambda p=None: ((p or profil.charger()).get(profil.CONDITIONS) or {}).get("version") != profil.VERSION_CONDITIONS
+    monkeypatch.setattr(profil, "conditions_a_accepter", vraie)
+    monkeypatch.setattr(appmod, "_reg", lambda: type(reg)(reg.chemin))
+    monkeypatch.setattr(premiere, "lancer", lambda *a, **k: True)
+    monkeypatch.setattr(premiere, "etat", lambda: {"etat": "finie", "sources": ["Job-Room"], "trouvees": 1, "gardees": 1,
+                                                  "ecartees": 0, "motifs": [], "apercu": []})
+    web = TestClient(appmod.app)
+    assert web.get("/?ouverture=1", follow_redirects=False).headers["location"] == "/conditions"
+    for page in ("/demarrage", "/bienvenue", "/bienvenue/recherche", "/bienvenue/offres", "/trier", "/profil", "/reglages"):
+        r = web.get(page, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/conditions", page
+    for libre in ("/conditions", "/conditions?langue=de", "/confidentialite", "/api/etat", "/api/demarrage"):
+        assert web.get(libre, follow_redirects=False).status_code == 200, libre
+    assert "Origine refusée" not in web.post("/conditions/accepter").text
+    assert not profil.conditions_a_accepter()
+    r = web.get("/demarrage")                                     # la VM démarre : l'écran d'accueil, cette fois
+    assert "Bienvenue dans Piston" in r.text and 'action="/conditions/accepter"' not in r.text
+    web.post("/bienvenue/recherche", data={"objectif": "partiel", "poste": "Designer", "cantons": ["GE"], "rythme": "non"})
+    web.post("/bienvenue/sources", data={"sources": ["job-room"]})
+    assert "Voir mes offres" in web.get("/bienvenue/offres").text
+    r = web.post("/bienvenue/terminer", data={"suite": "/"})
+    assert "/conditions" not in str(r.url)                        # Aujourd'hui, sans les conditions une seconde fois
+    assert 'action="/conditions/accepter"' not in r.text and 'class="menu-lateral"' in r.text
