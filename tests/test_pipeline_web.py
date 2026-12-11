@@ -821,7 +821,7 @@ def test_reglages_sans_dossier_et_comptes_mail_dans_connecteurs(web):
     assert r.status_code == 303 and r.headers["location"].endswith("#apple-mail")
     assert profil.comptes_courrier() == ["iCloud", "Travail"]
     page = web.get("/connecteurs").text                                           # une valeur par champ (champ_lignes)
-    assert 'name="comptes" value="iCloud"' in page and 'name="comptes" value="Travail"' in page and "<textarea" not in page.split('<dialog class="volet droite signalement"')[0]
+    assert 'name="comptes" value="iCloud"' in page and 'name="comptes" value="Travail"' in page and "<textarea" not in page.split('<dialog class="modale large signalement"')[0]
     web.post("/connecteurs/apple-mail/comptes", data={"comptes": ["iCloud", "", "Perso"]})
     assert profil.comptes_courrier() == ["iCloud", "Perso"]
     assert web.get("/premiers-pas/dossier?formulaire=1").status_code == 200       # toujours l'entretien

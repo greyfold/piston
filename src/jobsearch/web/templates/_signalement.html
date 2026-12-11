@@ -1,121 +1,112 @@
-{# Signaler (volet à droite, Nexus SlideOver ; signalement.py, signalement.js) : une erreur, une idée
-   d'amélioration ou une question, d'où qu'on soit dans l'application. Une étape visible à la fois
-   (`data-etape`) : l'accord, demandé une fois ; le choix, toute la page ou un élément montré sur la page ; la
-   saisie, avec la capture anonymisée et l'aperçu de ce qui part ; l'envoi, publié dans le suivi du projet sur
-   GitHub par son relais, sans compte. #}
+{# Signaler (modale, Nexus Modal ; signalement.py, signalement.js) : une erreur, une idée d'amélioration ou une
+   question, d'où qu'on soit dans l'application. Une étape visible à la fois (`data-etape`) : l'accord, demandé une
+   fois ; le choix, toute la page ou un élément montré sur la page ; la saisie, avec la capture anonymisée et
+   l'aperçu de ce qui part ; l'envoi, publié dans le suivi du projet sur GitHub par son relais, sans compte.
+   Mode « problème système » : ouverte par un bouton qui porte `data-signalement-titre` (échec du démarrage de la
+   VM…), la modale passe le choix et ne demande qu'une note facultative ; le titre vient du bouton, le diagnostic
+   de l'application. Les éléments propres à un mode portent `data-mode-libre` ou `data-mode-systeme`. #}
 {% from "_macros.html" import icone %}
-<dialog class="volet droite signalement" id="signalement" aria-labelledby="signalement-titre" data-accord="{{ '1' if signalement.accord else '0' }}">
-  <div class="tete-volet">
-    <div>
-      <h2 id="signalement-titre">Signaler</h2>
-      <p class="muet petit">Une erreur, une idée d'amélioration ou une question : elle part au projet, qui la publie sur GitHub.</p>
-    </div>
-    <button type="button" class="fermer-volet" data-fermer-signalement><span class="cache">Fermer le signalement</span>{{ icone("fermer") }}</button>
+<dialog class="modale large signalement" id="signalement" aria-labelledby="signalement-titre" aria-describedby="signalement-intro" data-accord="{{ '1' if signalement.accord else '0' }}">
+  <div class="modale-tete">
+    <h2 id="signalement-titre"><span data-mode-libre>Signaler</span><span data-mode-systeme hidden>Signaler le problème</span></h2>
+    <p class="petit muet" id="signalement-intro"><span data-mode-libre>Une erreur, une idée d'amélioration ou une question : elle part au projet, qui la publie sur GitHub.</span><span data-mode-systeme hidden>Le diagnostic de l'erreur part au projet, anonymisé, qui le publie sur GitHub.</span></p>
   </div>
 
-  <form class="formulaire-volet" data-etape="accord" data-accord-signalement hidden>
-    <div class="corps-volet">
-      <p class="fort">Tu vas nous transmettre des informations, anonymisées. Est-ce que tu acceptes ?</p>
-      <p>Ton signalement part au projet, qui le publie dans son suivi public sur GitHub, sans ton nom et sans compte. Pour comprendre ce que tu signales, l'application joint à ton texte :</p>
-      <ul>
-        <li>la page ouverte (son genre, pas son adresse) et l'élément que tu montres ;</li>
-        <li>une capture de la page, redessinée : les textes de contenu y deviennent des barres et les champs restent vides ;</li>
-        <li>les messages d'erreur affichés et ceux du navigateur ;</li>
-        <li>la version de l'application, ton système et l'IA choisie.</li>
-      </ul>
-      <p>Avant de partir, ton nom, tes coordonnées, ta ville, les postes que tu cherches, les employeurs et les annonces de ton registre sont remplacés par des balises. Ce que tu as écrit dans les champs de la page ne part jamais.</p>
-      <p class="petit muet">Avant chaque envoi, tu peux voir ce qui part, déjà anonymisé. Tu peux retirer ton accord sur la page <a href="/confidentialite#signalements">Confidentialité</a>. Voir aussi les <a href="/conditions">conditions d'utilisation</a>.</p>
-      <p class="flash ko" data-erreur role="alert" hidden></p>
-    </div>
-    <div class="pied-volet">
+  <form class="etape-signalement" data-etape="accord" data-accord-signalement hidden>
+    <p class="fort">Tu vas nous transmettre des informations, anonymisées. Est-ce que tu acceptes ?</p>
+    <p>Ton signalement part au projet, qui le publie dans son suivi public sur GitHub, sans ton nom et sans compte. Pour comprendre ce que tu signales, l'application joint à ton texte :</p>
+    <ul>
+      <li>la page ouverte (son genre, pas son adresse) et l'élément que tu montres ;</li>
+      <li>une capture de la page, redessinée : les textes de contenu y deviennent des barres et les champs restent vides ;</li>
+      <li>les messages d'erreur affichés et ceux du navigateur ;</li>
+      <li>la version de l'application, ton système et l'IA choisie.</li>
+    </ul>
+    <p>Avant de partir, ton nom, tes coordonnées, ta ville, les postes que tu cherches, les employeurs et les annonces de ton registre sont remplacés par des balises. Ce que tu as écrit dans les champs de la page ne part jamais.</p>
+    <p class="petit muet">Avant chaque envoi, tu peux voir ce qui part, déjà anonymisé. Tu peux retirer ton accord sur la page <a href="/confidentialite#signalements">Confidentialité</a>. Voir aussi les <a href="/conditions">conditions d'utilisation</a>.</p>
+    <p class="flash ko" data-erreur role="alert" hidden></p>
+    <div class="actions-modale">
       <button type="button" class="lien-neutre" data-fermer-signalement>Pas maintenant</button>
       <button class="go">J'accepte</button>
     </div>
   </form>
 
-  <form class="formulaire-volet" data-etape="choix" data-choix-signalement hidden>
-    <div class="corps-volet">
-      <fieldset class="cartes-choix">
-        <legend class="fort">Sur quoi porte ton signalement ?</legend>
-        <label class="carte-choix">
-          <input type="radio" name="portee" value="page" checked>
-          <span><span class="titre-choix">Toute la page</span>
-            <span class="description-choix">Une remarque générale sur ce que tu vois. Le formulaire s'ouvre tout de suite, avec une capture de la page.</span></span>
-        </label>
-        <label class="carte-choix">
-          <input type="radio" name="portee" value="element">
-          <span><span class="titre-choix">Un élément précis</span>
-            <span class="description-choix">Un bouton, un texte, une carte, un champ… Le volet se ferme : survole la page, un cadre vert entoure ce qui est sous ta souris, et un clic le choisit. Au clavier : Tab jusqu'à l'élément, puis Entrée. Échap annule. Le formulaire s'ouvre ensuite, avec une capture où l'élément est encadré.</span></span>
-        </label>
-      </fieldset>
-    </div>
-    <div class="pied-volet">
+  <form class="etape-signalement" data-etape="choix" data-choix-signalement hidden>
+    <fieldset class="cartes-choix">
+      <legend class="fort">Sur quoi porte ton signalement ?</legend>
+      <label class="carte-choix">
+        <input type="radio" name="portee" value="page" checked>
+        <span><span class="titre-choix">Toute la page</span>
+          <span class="description-choix">Une remarque générale sur ce que tu vois. Le formulaire s'ouvre tout de suite, avec une capture de la page.</span></span>
+      </label>
+      <label class="carte-choix">
+        <input type="radio" name="portee" value="element">
+        <span><span class="titre-choix">Un élément précis</span>
+          <span class="description-choix">Un bouton, un texte, une carte, un champ… La fenêtre se ferme : survole la page, un cadre vert entoure ce qui est sous ta souris, et un clic le choisit. Au clavier : Tab jusqu'à l'élément, puis Entrée. Échap annule. Le formulaire s'ouvre ensuite, avec une capture où l'élément est encadré.</span></span>
+      </label>
+    </fieldset>
+    <div class="actions-modale">
       <button type="button" class="lien-neutre" data-fermer-signalement>Annuler</button>
       <button class="go" data-continuer-choix>Continuer</button>
     </div>
   </form>
 
-  <form class="formulaire-volet" data-etape="saisie" data-saisie-signalement hidden>
-    <div class="corps-volet">
-      <div class="portee-signalement">
-        <p class="element-signale" data-element-choisi>Toute la page</p>
-        <button type="button" class="lien-neutre petit" data-changer-portee>Changer</button>
-      </div>
-      <fieldset class="champ-puces">
-        <legend>De quoi s'agit-il ?</legend>
-        <div class="puces-cantons">
-          <label class="puce-canton"><input type="radio" name="genre" value="erreur" checked><span>Une erreur</span></label>
-          <label class="puce-canton"><input type="radio" name="genre" value="amelioration"><span>Une amélioration</span></label>
-          <label class="puce-canton"><input type="radio" name="genre" value="question"><span>Une question</span></label>
-        </div>
-      </fieldset>
-      <div class="champ">
-        <label for="signalement-champ-titre">Titre</label>
-        <input type="text" id="signalement-champ-titre" name="titre" maxlength="120" required placeholder="En quelques mots">
-      </div>
-      <div class="champ">
-        <label for="signalement-champ-description">Ce qui se passe</label>
-        <textarea id="signalement-champ-description" name="description" rows="6" maxlength="4000" aria-describedby="signalement-aide-description"></textarea>
-        <span class="aide" id="signalement-aide-description">Ce que tu faisais, ce que tu attendais, ce qui est arrivé.</span>
-      </div>
-      <figure class="capture-signalement">
-        <div class="etat-tache" data-capture-attente role="status"><span class="spinner" aria-hidden="true"></span><p>Capture en cours…</p></div>
-        <img alt="Capture anonymisée de la page" data-capture-image hidden>
-        <figcaption class="aide" data-capture-echec hidden>La capture n'a pas pu être faite : ton signalement partira sans elle.</figcaption>
-        <figcaption class="aide" data-capture-legende hidden>Capture anonymisée : les textes de contenu sont remplacés par des barres, les champs restent vides et les libellés sont anonymisés.</figcaption>
-      </figure>
-      <div class="champ" data-capture-choix hidden>
-        <fieldset class="cases"><legend class="cache">Capture</legend>
-          <label><input type="checkbox" name="capture" value="1" checked>Joindre la capture</label>
-        </fieldset>
-      </div>
-      <p class="petit muet" data-resume-erreurs></p>
-      <details class="apercu-signalement" data-apercu>
-        <summary>Voir ce qui part, déjà anonymisé{{ icone("chevron", "icone chevron") }}</summary>
-        <p class="aide" data-apercu-etat role="status"></p>
-        <div class="champ">
-          <label for="signalement-apercu-titre">Titre</label>
-          <input type="text" id="signalement-apercu-titre" readonly data-apercu-titre>
-        </div>
-        <div class="champ">
-          <label for="signalement-apercu-corps">Texte</label>
-          <textarea id="signalement-apercu-corps" rows="12" readonly data-apercu-corps></textarea>
-        </div>
-      </details>
-      <p class="flash ko" data-erreur role="alert" hidden></p>
+  <form class="etape-signalement" data-etape="saisie" data-saisie-signalement hidden>
+    <div class="portee-signalement" data-mode-libre>
+      <p class="element-signale" data-element-choisi>Toute la page</p>
+      <button type="button" class="lien-neutre petit" data-changer-portee>Changer</button>
     </div>
-    <div class="pied-volet">
+    <fieldset class="champ-puces" data-mode-libre>
+      <legend>De quoi s'agit-il ?</legend>
+      <div class="puces-cantons">
+        <label class="puce-canton"><input type="radio" name="genre" value="erreur" checked><span>Une erreur</span></label>
+        <label class="puce-canton"><input type="radio" name="genre" value="amelioration"><span>Une amélioration</span></label>
+        <label class="puce-canton"><input type="radio" name="genre" value="question"><span>Une question</span></label>
+      </div>
+    </fieldset>
+    <div class="champ" data-mode-libre>
+      <label for="signalement-champ-titre">Titre</label>
+      <input type="text" id="signalement-champ-titre" name="titre" maxlength="120" required placeholder="En quelques mots">
+    </div>
+    <div class="champ">
+      <label for="signalement-champ-description"><span data-mode-libre>Ce qui se passe</span><span data-mode-systeme hidden>Une note (facultatif)</span></label>
+      <textarea id="signalement-champ-description" name="description" rows="6" maxlength="4000" aria-describedby="signalement-aide-description"></textarea>
+      <span class="aide" id="signalement-aide-description"><span data-mode-libre>Ce que tu faisais, ce que tu attendais, ce qui est arrivé.</span><span data-mode-systeme hidden>Ce que tu faisais quand c'est arrivé, si tu veux le dire.</span></span>
+    </div>
+    <figure class="capture-signalement" data-mode-libre>
+      <div class="etat-tache" data-capture-attente role="status"><span class="spinner" aria-hidden="true"></span><p>Capture en cours…</p></div>
+      <img alt="Capture anonymisée de la page" data-capture-image hidden>
+      <figcaption class="aide" data-capture-echec hidden>La capture n'a pas pu être faite : ton signalement partira sans elle.</figcaption>
+      <figcaption class="aide" data-capture-legende hidden>Capture anonymisée : les textes de contenu sont remplacés par des barres, les champs restent vides et les libellés sont anonymisés.</figcaption>
+    </figure>
+    <div class="champ" data-capture-choix hidden>
+      <fieldset class="cases"><legend class="cache">Capture</legend>
+        <label><input type="checkbox" name="capture" value="1" checked>Joindre la capture</label>
+      </fieldset>
+    </div>
+    <p class="petit muet" data-resume-erreurs data-mode-libre></p>
+    <details class="apercu-signalement" data-apercu>
+      <summary>Voir ce qui part, déjà anonymisé{{ icone("chevron", "icone chevron") }}</summary>
+      <p class="aide" data-apercu-etat role="status"></p>
+      <div class="champ">
+        <label for="signalement-apercu-titre">Titre</label>
+        <input type="text" id="signalement-apercu-titre" readonly data-apercu-titre>
+      </div>
+      <div class="champ">
+        <label for="signalement-apercu-corps">Texte</label>
+        <textarea id="signalement-apercu-corps" rows="12" readonly data-apercu-corps></textarea>
+      </div>
+    </details>
+    <p class="flash ko" data-erreur role="alert" hidden></p>
+    <div class="actions-modale">
       <button type="button" class="lien-neutre" data-fermer-signalement>Annuler</button>
       <button class="go avec-icone">{{ icone("envoyer") }}<span>Envoyer</span></button>
     </div>
   </form>
 
-  <div class="formulaire-volet" data-etape="envoye" hidden>
-    <div class="corps-volet">
-      <p class="fort">Merci !</p>
-      <p>Ton signalement est publié dans le suivi du projet. Tu peux y suivre les réponses, sans compte : <a href="#" target="_blank" rel="noopener noreferrer" data-lien-issue>voir le signalement sur GitHub</a>.</p>
-    </div>
-    <div class="pied-volet">
+  <div class="etape-signalement" data-etape="envoye" hidden>
+    <p class="fort">Merci !</p>
+    <p>Ton signalement est publié dans le suivi du projet. Tu peux y suivre les réponses, sans compte : <a href="#" target="_blank" rel="noopener noreferrer" data-lien-issue>voir le signalement sur GitHub</a>.</p>
+    <div class="actions-modale">
       <button type="button" class="lien-neutre" data-nouveau-signalement>Nouveau signalement</button>
       <button type="button" class="go" data-fermer-signalement>Fermer</button>
     </div>

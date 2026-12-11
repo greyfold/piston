@@ -545,15 +545,16 @@
 {# Échec du démarrage de la machine virtuelle : l'étape en échec, l'erreur, et « Relancer le démarrage »
    (POST /demarrage/relancer), qui ne touche ni au profil ni aux dossiers. `principal` : le bouton est
    l'action principale de l'écran (écran de démarrage seul, sans « Commencer »). `s` : le contexte
-   `signalement` de page() ; avec un dépôt configuré, « Signaler le problème » ouvre le volet, dont le texte
-   porte le diagnostic anonymisé du démarrage (étape, durées, versions). #}
+   `signalement` de page() ; avec un dépôt configuré, « Signaler le problème » ouvre la modale de signalement en
+   mode problème système (une note facultative, puis « Envoyer ») : le titre vient du bouton, le texte porte le
+   diagnostic anonymisé du démarrage (étape, durées, versions). #}
 {% macro echec_demarrage_vm(a, principal=false, s=none) -%}
 <div class="etat-tache erreur">{{ icone("alerte") }}<div>
   <p class="fort">La machine virtuelle n'a pas démarré</p>
   <p>{% if a.etape_echouee %}Étape en échec : {{ a.etape_echouee[0] | lower }}{{ a.etape_echouee[1:] }}. {% endif %}{{ a.erreur[:1] | upper }}{{ a.erreur[1:] }}.</p>
   <p>Ton profil, ta recherche et tes dossiers sont conservés : la relance reprend là où la machine en était.</p>
   <form method="post" action="/demarrage/relancer" class="boutons"><button type="submit"{% if principal %} class="go"{% endif %}>Relancer le démarrage</button>
-    {% if s and s.relais %}<button type="button" class="discret" data-ouvrir-signalement aria-haspopup="dialog" aria-controls="signalement">Signaler le problème</button>{% endif %}</form>
+    {% if s and s.relais %}<button type="button" class="discret" data-ouvrir-signalement data-signalement-titre="La machine virtuelle n'a pas démarré{% if a.etape_echouee %} ({{ a.etape_echouee[0] | lower }}{{ a.etape_echouee[1:] }}){% endif %}" aria-haspopup="dialog" aria-controls="signalement">Signaler le problème</button>{% endif %}</form>
 </div></div>
 {%- endmacro %}
 

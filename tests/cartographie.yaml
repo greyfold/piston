@@ -792,7 +792,7 @@ fonctionnalites:
   signalements:
     nom: Signaler une erreur ou une idée (issue GitHub publiée par le relais du projet, anonymisée)
     domaine: web
-    description: Volet « Signaler » ouvert de toute page (menu latéral, bande du mode concentré, accueil) — accord demandé une fois (profil, retirable sur Confidentialité), choix entre toute la page et un élément montré sur la page, capture redessinée et anonymisée (libellés anonymisés par le serveur, contenu en barres), erreurs relevées (navigateur, requêtes en échec, messages affichés, exceptions du serveur, dernier passage), anonymisation sur l'ordinateur, aperçu « Voir ce qui part », puis envoi au relais PHP du projet (services/relais-signalements), qui publie l'issue sur GitHub avec son jeton, sans compte pour la personne.
+    description: Modale « Signaler » ouverte de toute page (menu latéral, bande du mode concentré, accueil, « Signaler le problème » d'un démarrage en échec) — accord demandé une fois (profil, retirable sur Confidentialité), choix entre toute la page et un élément montré sur la page, capture redessinée et anonymisée (libellés anonymisés par le serveur, contenu en barres), erreurs relevées (navigateur, requêtes en échec, messages affichés, exceptions du serveur, dernier passage), anonymisation sur l'ordinateur, aperçu « Voir ce qui part », puis envoi au relais PHP du projet (services/relais-signalements), qui publie l'issue sur GitHub avec son jeton, sans compte pour la personne.
     fichiers:
       - src/jobsearch/signalement.py
       - src/jobsearch/web/static/signalement.js
@@ -821,6 +821,7 @@ fonctionnalites:
       - tests/test_confidentialite.py
     tests_interface:
       - tests/test_interface_comportement.py::test_signaler_accord_element_apercu_et_envoi
+      - tests/test_interface_comportement.py::test_signaler_probleme_systeme_note_facultative
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
     cas_limites:
       - Signalement refusé sans accord (403), sans dépôt configuré (404), d'une origine étrangère (403), illisible, vide ou trop long
@@ -829,11 +830,12 @@ fonctionnalites:
       - Envoi refusé sans accord, sans relais, avec une capture inconnue ; relais injoignable, limite atteinte (429), réponse inattendue ou adresse hors github.com — dit à la personne, rien n'est perdu
       - Relais (PHP) — POST JSON avec l'en-tête X-Piston seulement, titre/texte/étiquette bornés, capture PNG vérifiée et redessinée, mentions @ neutralisées, limites par empreinte d'IP (jamais l'IP en clair), capture effacée si GitHub refuse, étiquette absente réessayée sans elle, GitHub joint par curl ou, sans l'extension, par les flux de PHP
       - Montrer un élément — Échap revient au choix, le clic choisi ne déclenche ni lien ni formulaire
+      - Problème système (« Signaler le problème » d'un démarrage en échec) — une note facultative seulement, titre tiré de l'erreur, sans capture ; envoyé sans note ; le menu rouvre ensuite le signalement libre, au choix
       - Capture — seuls les libellés rendus anonymisés par le serveur sont dessinés (sans réponse, tout en barres) ; jamais la valeur d'un champ ; repli fermé, image et cadre intégré non dessinés ; cartes empilées dans l'ordre des z-index
       - Capture refusée si ce n'est pas un PNG ou au-delà de 8 Mo ; libellés plafonnés à 400 ; une capture remplace la précédente et s'oublie une fois envoyée
     controles_visuels:
       - Ligne « Signaler » du menu, icône sous 760 px, bouton rond des écrans sans menu, clair et sombre
-      - Volet aux quatre étapes (accord, choix, saisie avec capture et aperçu repliable, envoyé avec le lien de l'issue), cadre vert de l'élément survolé, consigne en bandeau
+      - Modale centrée sur fond assombri, aux quatre étapes (accord, choix, saisie avec capture et aperçu repliable, envoyé avec le lien de l'issue), cadre vert de l'élément survolé, consigne en bandeau ; mode problème système réduit à la note
       - Capture redessinée fidèle à la page en clair, en sombre et sur mobile, élément encadré et reste estompé
 
   outillage_tests:

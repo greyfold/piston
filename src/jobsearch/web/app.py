@@ -270,7 +270,7 @@ def page(request, nom, **ctx):
     ctx["premiers_pas_affiches"] = p.get(profil_mod.PREMIERS_PAS) == "affichee"
     ctx["apparence"] = profil_mod.apparence(p)
     ctx["fonctions"] = profil_mod.fonctions(p, ia_connectee() if profil_mod.progressif(p) else True)
-    # Le volet « Signaler » (base.html) : seulement si un dépôt est configuré ; l'accord, demandé une fois.
+    # La modale « Signaler » (base.html) : seulement si un dépôt est configuré ; l'accord, demandé une fois.
     ctx["signalement"] = {"relais": signalement.relais(), "accord": bool(signalement.accord(p))}
     if "a_configurer" not in ctx:            # le bandeau ne paraît que sur ces pages (base.html)
         ctx["a_configurer"] = _a_configurer() if ctx["nav"] in ("/", "/sante") else []
@@ -1642,7 +1642,7 @@ def conditions_accepter():
 
 @app.post("/signalement/accord")
 def signalement_accord():
-    """L'accord du volet « Signaler », donné une fois pour tous les signalements suivants."""
+    """L'accord de la modale « Signaler », donné une fois pour tous les signalements suivants."""
     if not signalement.relais():
         return JSONResponse({"erreur": "Les signalements ne sont pas ouverts dans cette installation."}, status_code=404)
     signalement.consentir()
@@ -1657,7 +1657,7 @@ def signalement_retirer():
 
 
 def _refus_signalement():
-    """Le refus d'une demande du volet « Signaler » (pas de relais configuré, pas d'accord), ou None."""
+    """Le refus d'une demande de la modale « Signaler » (pas de relais configuré, pas d'accord), ou None."""
     if not signalement.relais():
         return JSONResponse({"erreur": "Les signalements ne sont pas ouverts dans cette installation."}, status_code=404)
     if not signalement.accord():
