@@ -21,6 +21,12 @@ l'application est en essai et peut changer d'une version à l'autre.
   l'étape, les durées et l'erreur du dernier démarrage, anonymisés et montrés avant l'envoi.
 - **Windows : installateur** : la publication vérifie la signature Authenticode (une signature absente ou
   invalide l'arrête quand la signature est configurée) et publie la somme SHA-256 à côté de l'installateur.
+- **Connexion à l'IA** : « Réessayer » ouvre une vraie nouvelle tentative, avec un lien et un champ vides. Une
+  réponse en retard ou la fin d'un essai annulé n'écrase plus l'essai suivant, et un code collé ne part que
+  vers la tentative pour laquelle il a été obtenu. L'adresse de connexion ne s'affiche qu'une fois reçue en
+  entier. Un code refusé, une connexion arrêtée avant le code et un code non transmis donnent chacun leur
+  message. `logs/connexion.log` note les étapes de chaque tentative (versions de Piston et de Claude Code,
+  forme de l'adresse et du code), sans jamais le code, un jeton ni l'adresse complète.
 
 ## 0.7.1 — 2026-12-11 (version d'essai)
 

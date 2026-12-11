@@ -2453,7 +2453,7 @@ def _bienvenue_terminer(request, form):
 # --- Connexion à l'IA dans une modale de la page --------------------------------------
 
 @app.post("/ia/connexion/{fournisseur}/demarrer")
-def ia_connexion_demarrer(fournisseur: str):
+def ia_connexion_demarrer(fournisseur: str, nouvelle: bool = False):
     from .. import connexion_ia
     if fournisseur not in {f["id"] for f in moteur_mod.FOURNISSEURS}:
         return JSONResponse({"etat": "echec", "message": "fournisseur inconnu"}, status_code=404)
@@ -2470,7 +2470,7 @@ def ia_connexion_demarrer(fournisseur: str):
     if autre:                                     # un seul fournisseur actif à la fois
         return JSONResponse({"etat": "echec", "message": "déconnecte d'abord %s : un seul fournisseur à la fois"
                              % autre["nom"]}, status_code=409)
-    return connexion_ia.demarrer(fournisseur)
+    return connexion_ia.demarrer(fournisseur, nouvelle=nouvelle)       # nouvelle : « Réessayer »
 
 
 @app.get("/ia/connexion/etat")
@@ -2490,16 +2490,16 @@ def ia_connexion_etat():
 
 
 @app.post("/ia/connexion/code")
-def ia_connexion_code(code: str = Form("")):
+def ia_connexion_code(code: str = Form(""), tentative: str = Form("")):
     from .. import connexion_ia
-    return {"accepte": connexion_ia.envoyer_code(code), **connexion_ia.etat()}
+    return {"accepte": connexion_ia.envoyer_code(code, tentative or None), **connexion_ia.etat()}
 
 
 @app.post("/ia/connexion/annuler")
-def ia_connexion_annuler():
+def ia_connexion_annuler(tentative: str = Form("")):
     from .. import connexion_ia
-    connexion_ia.annuler()
-    return {"etat": "annulee"}
+    connexion_ia.annuler(tentative or None)
+    return {"etat": "annulee", "tentative": tentative or None}
 
 
 # La page « Fonctions » (fonctions.html) n'est pas dans la version 1 : son adresse, et celle de l'ancienne
