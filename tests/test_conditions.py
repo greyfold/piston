@@ -30,3 +30,29 @@ def test_aujourdhui_attend_les_conditions_puis_les_retient(reg, monkeypatch):
     page = web.get("/conditions").text                    # acceptées : une page de réglage, sans le bouton
     assert 'action="/conditions/accepter"' not in page and 'class="menu-lateral"' in page
     assert '<div class="actions-entete"><form class="choix-langue"' in page   # la langue à droite du titre
+
+
+def test_nouvelle_installation_accepter_les_conditions_mene_a_l_assistant(reg, monkeypatch, tmp_path):
+    """Les conditions créent le profil : l'assistant de bienvenue (et le démarrage de la VM) ne doit pas sauter."""
+    from jobsearch import config, profil
+    monkeypatch.setattr(config, "CONFIG", config.RACINE / "config")                   # installation neuve
+    monkeypatch.setattr("jobsearch.travailleur.client.distant", lambda: False)
+    monkeypatch.setenv("JOBSEARCH_PROFIL", str(tmp_path / "neuf" / "profil.yaml"))
+    profil.oublier()
+    from jobsearch.web import app as appmod
+    vraie = lambda p=None: ((p or profil.charger()).get(profil.CONDITIONS) or {}).get("version") != profil.VERSION_CONDITIONS
+    monkeypatch.setattr(profil, "conditions_a_accepter", vraie)
+    monkeypatch.setattr(appmod, "_reg", lambda: type(reg)(reg.chemin))
+    assert not profil.existe()
+    web = TestClient(appmod.app)
+    assert web.post("/conditions/accepter", follow_redirects=False).headers["location"] == "/"
+    assert profil.existe() and profil.en_accueil()
+    assert web.get("/", follow_redirects=False).headers["location"] == "/bienvenue"
+
+
+def test_accepter_une_nouvelle_version_ne_relance_pas_l_assistant(reg):
+    """Un profil déjà rempli (sans clé d'accueil) ne repart pas dans l'assistant quand les conditions changent."""
+    from jobsearch import profil
+    profil.ecrire({"identite": {"prenom": "A"}})
+    profil.accepter_conditions()
+    assert not profil.en_accueil()

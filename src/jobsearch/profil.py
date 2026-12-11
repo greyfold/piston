@@ -285,6 +285,8 @@ def conditions_a_accepter(p=None):
 
 def accepter_conditions():
     p = copy.deepcopy(charger())
+    if not existe():                    # première écriture du profil : l'assistant reste à faire (en_accueil)
+        p[ACCUEIL] = "en_cours"
     p[CONDITIONS] = {"version": VERSION_CONDITIONS, "le": dt.date.today().isoformat()}
     ecrire(p)
 
