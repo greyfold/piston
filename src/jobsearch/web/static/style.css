@@ -700,6 +700,7 @@ a.bouton:hover { text-decoration: none; border-color: var(--texte-3); }
 .liste-offres { list-style: none; width: 100%; margin: 1rem 0 0; padding: 0; text-align: left; }
 .liste-offres li { display: flex; flex-direction: column; padding: .6rem 0; border-bottom: 1px solid var(--bord); font-size: .9rem; }
 .liste-offres li:last-child { border-bottom: 0; }
+.succes-accueil .apercu-accueil { width: 100%; margin-top: 1.5rem; text-align: left; }
 
 /* Checklist du premier tableau de bord (Nexus Checklist) */
 .premiers-pas { margin-bottom: 1.25rem; padding: 1.1rem 1.2rem; }

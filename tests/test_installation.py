@@ -128,6 +128,7 @@ def test_accueil_recherche_ia_offres_puis_checklist(neuve, monkeypatch, reg):
     assert web.get("/bienvenue/ia", follow_redirects=False).headers["location"] == "/bienvenue/offres"
     page = web.get("/bienvenue/offres").text
     assert "3 offres pour toi" in page and "Product designer" in page and "Voir mes offres" in page
+    assert "Un premier tri, encore sommaire" in page and "Ce qui compte pour toi" in page   # le contexte manque encore
     r = web.post("/bienvenue/terminer", data={"suite": "/"}, follow_redirects=False)
     assert r.headers["location"] == "/" and not profil.en_accueil()
     pas = profil.premiers_pas(ia_connectee=True)
