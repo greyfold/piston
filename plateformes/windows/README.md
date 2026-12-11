@@ -43,6 +43,30 @@ Sans Windows : chaque envoi sur GitHub construit l'installateur (`.github/workfl
 `piston-windows` de l'exécution). Les tests du code commun tournent aussi sous Windows (`tests.yml`) et l'invité
 de la VM est éprouvé sur Ubuntu amd64 et arm64 (`invite.yml`).
 
+## Compiler en mode debug (contributeurs)
+
+Pour suivre ce que fait l'application sur un PC, sans installateur. Une première construction remplit les
+ressources (Python autonome, code) que la version debug réutilise :
+
+```powershell
+plateformes\windows\construire.ps1                 # une fois : ressources\python et ressources\racine
+cd plateformes\windows\app
+cargo build                                       # debug : une console s'ouvre avec la fenêtre (journal Rust)
+$env:PISTON_DONNEES = "$env:TEMP\piston-essai"    # un dossier de données d'essai, pas celui de la personne
+$env:PISTON_PORT = "8791"                          # un autre port que l'application installée (8775)
+.\target\debug\piston.exe
+```
+
+Sans la dictée (pas de CMake ni de LLVM) : `cargo build --no-default-features`. Après une modification du code
+Python seul, inutile de reconstruire l'enveloppe : `PISTON_RACINE` pointe vers une racine du dépôt
+(`$env:PISTON_RACINE = "C:\chemin\du\depot"`), `PISTON_PYTHON` vers son Python
+(`.venv\Scripts\python.exe` après `uv sync`).
+
+Ce qu'il faut regarder, dans le dossier des données (`logs\`) : `superviseur.log` (processus lancés, délais),
+`vm.log` (étapes du démarrage de la VM et leur durée, garde de la distribution), `vm-demarrage.log` (sortie d'un
+démarrage relancé), `travailleur.log` et `connexion.log` (connexion aux moteurs d'IA, sans code ni jeton). Le
+dernier démarrage est décrit dans `vm\demarrage.json` ; « Signaler » en joint le résumé anonymisé.
+
 ## Essayer l'enveloppe sans Windows
 
 L'enveloppe tourne aussi sur Mac (sans la dictée, qui demande CMake), sur un dossier de données d'essai :

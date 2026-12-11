@@ -14,6 +14,7 @@ Ce qu'une implémentation fournit :
 - `region()` : le code du pays des réglages de région (« CH ») ;
 - `nom_reseau()` : le nom de l'ordinateur sur le réseau local, d'où le téléphone le joint ;
 - `options_groupe()` / `terminer_groupe(proc)` : un processus et ce qu'il lance, arrêtés ensemble ;
+- `version_systeme()` : la version du système, pour un diagnostic ;
 - `LIBELLES` : les mots de l'interface qui nomment l'ordinateur et ses réglages.
 
 La machine virtuelle a son propre module (`vm/`), avec un hyperviseur par système.
@@ -52,6 +53,14 @@ local : « Apple Mail », « Outlook », ou vide), barre (« la barre des menus 
 
 def libelle(cle):
     return LIBELLES[cle]
+
+
+def version_systeme():
+    """La version du système, pour un diagnostic : « 15.6 » (macOS), « 10.0.26100 » (build de Windows)."""
+    try:
+        return _impl.version_systeme() or "?"
+    except Exception:
+        return "?"
 
 
 def dossier_application():

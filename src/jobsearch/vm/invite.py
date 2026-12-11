@@ -20,6 +20,9 @@ PORT_VNC = 5901                                # l'écran, sur 127.0.0.1 dans la
 PROVISION_SYSTEME = """#!/bin/bash
 set -eux
 export DEBIAN_FRONTEND=noninteractive
+# Un démarrage relancé peut trouver apt encore pris par le précédent : attendre qu'il finisse (10 min)
+# plutôt qu'échouer aussitôt sur le verrou de dpkg.
+echo 'DPkg::Lock::Timeout "600";' > /etc/apt/apt.conf.d/99piston-attente
 ARCH=$(dpkg --print-architecture)              # arm64 ou amd64
 apt-get update
 apt-get install -y --no-install-recommends python3 python3-venv curl ca-certificates git xz-utils bubblewrap \\

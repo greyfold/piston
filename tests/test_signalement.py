@@ -343,3 +343,38 @@ def test_action_github_etiquette_selon_le_genre():
     assert "Envoyé depuis l''application" in action and "Envoyé depuis l'application" in corps
     for libelle, etiquette in signalement.GENRES.values():
         assert '"%s :"*) etiquette=%s ;;' % (libelle, etiquette) in action
+
+
+def test_diagnostic_du_demarrage_de_la_vm_anonymise(reg):
+    """PIS-04 : un échec du démarrage part avec l'hyperviseur, l'étape, les durées et l'erreur, anonymisée."""
+    contexte = {"version": "9.9.9", "systeme": "windows 10.0.26100 (AMD64)", "ia": "", "passage": [],
+                "vm": {"hyperviseur": "wsl", "premiere": True, "etat": "échec", "etape": "installation",
+                       "etape_s": 1500, "duree_s": 2700, "durees": {"creation": 240, "systeme": 960},
+                       "erreur": "commande en échec dans la VM : /Users/camille/x camille@example.ch"}}
+    r = signalement.preparer({"titre": "La VM ne démarre pas"}, "/demarrage", lambda c: c, _anonymiseur(reg), contexte)
+    corps = r["corps"]
+    assert "### Démarrage de la machine virtuelle" in corps
+    assert "`wsl` · premier démarrage · échec à l'étape `installation` (depuis 25 min), en tout 45 min" in corps
+    assert "`creation` 4 min, `systeme` 16 min" in corps
+    assert "camille" not in corps.lower() and "windows 10.0.26100 (AMD64)" in corps
+    sans = signalement.preparer({"titre": "x"}, "/", lambda c: c, _anonymiseur(reg), dict(contexte, vm=None))
+    assert "machine virtuelle" not in sans["corps"]
+
+
+def test_diagnostic_vm_lu_du_dernier_demarrage(tmp_path, monkeypatch):
+    from jobsearch import vm
+    from jobsearch.travailleur import client
+    monkeypatch.setattr(vm, "DATA", tmp_path)
+    monkeypatch.setattr(vm, "HYPERVISEUR", "wsl")
+    monkeypatch.setattr(vm, "en_demarrage", lambda: False)
+    monkeypatch.setattr(client, "distant", lambda: True)
+    assert signalement.contexte_vm() is None                                 # aucun démarrage suivi
+    a = vm.Avancement(["creation", "systeme"], True, lambda t: None)
+    a.etape("creation")
+    a.etape("systeme")
+    a.finir(erreur="apt en échec")
+    d = signalement.contexte_vm()
+    assert d["hyperviseur"] == "wsl" and d["etat"] == "échec" and d["etape"] == "systeme" and d["premiere"]
+    assert set(d["durees"]) == {"creation"} and d["erreur"] == "apt en échec"
+    monkeypatch.setattr(client, "distant", lambda: False)                    # sans VM : rien
+    assert signalement.contexte_vm() is None

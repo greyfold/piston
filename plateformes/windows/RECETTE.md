@@ -8,13 +8,36 @@ Ce qui est déjà éprouvé sans Windows, à ne pas refaire en détail : le code
 Linux), l'invité de la VM en amd64 et arm64 avec l'isolation réseau de Chrome (`invite.yml`), la construction
 de l'installateur (`windows.yml`), l'enveloppe sur Mac (fenêtre, entrée, instance unique, arrêt).
 
+## Sortie de bêta : le même build, d'un bout à l'autre
+
+À faire avec **le même installateur** sur un PC propre (Windows 11 x64, compte neuf) et chez un testeur, sans
+aide. Noter l'heure de chaque étape : le temps jusqu'au premier dossier est le chiffre à suivre.
+
+- [ ] Téléchargement depuis le lien bêta, dans Edge, protections par défaut (SmartScreen, contrôle
+      intelligent des applications) : le fichier téléchargé est `Piston-<version>-installation.exe`, sa somme
+      (`Get-FileHash -Algorithm SHA256`) est celle du fichier `.sha256` publié à côté.
+- [ ] Signature : Propriétés › Signatures numériques montre l'éditeur et « Cette signature numérique est
+      correcte » ; Edge et SmartScreen laissent lancer l'installateur sans « Exécuter quand même ». Tant que
+      l'installateur n'est pas signé, la bêta ne sort pas : on ne demande pas au testeur de contourner
+      SmartScreen.
+- [ ] VM : la machine atteint « prête » sans terminal ouvert ni action dans WSL (durée totale notée).
+- [ ] IA : connexion à Claude (refus, « Réessayer », succès) ; Antigravity par le navigateur de Windows.
+- [ ] Import : un CV (glisser-déposer et sélecteur de fichiers) ; une offre ajoutée à la main.
+- [ ] Premier dossier : CV et lettre produits, ouverts en Word et en PDF.
+- [ ] Échec provoqué (couper le réseau pendant l'étape « Système ») : l'écran nomme l'étape, « Relancer le
+      démarrage » reprend sans perdre le profil, « Signaler » montre avant envoi un diagnostic anonymisé avec
+      versions (Piston, Windows), étape et durées.
+
 ## Installation et premier lancement
 
-- [ ] L'installateur s'ouvre sans droits d'administrateur (installation pour le compte) ; SmartScreen avertit
-      tant que l'installateur n'est pas signé.
+- [ ] L'installateur s'ouvre sans droits d'administrateur (installation pour le compte).
 - [ ] Sans WSL : l'écran de démarrage dit d'exécuter `wsl --install --no-distribution` puis de redémarrer.
 - [ ] Avec WSL : `/demarrage` montre les étapes (création, système, application, lancement), la barre et le
       temps restant ; « Continuer sans attendre » ouvre l'application, le bandeau suit l'avancement.
+- [ ] Une étape plus longue que prévu le dit (« prend plus de temps que prévu ») sans que la barre se fige ;
+      bien plus longue, « Arrêter et relancer » apparaît. `logs\vm.log` donne la durée de chaque étape.
+- [ ] Après un échec (ou Piston quitté en plein démarrage), l'écran et le bandeau nomment l'étape ;
+      « Relancer le démarrage » reprend où la machine en était (le système n'est pas réinstallé s'il l'est).
 - [ ] `wsl -l -v` montre « Piston-emploi » ; son disque est dans `%LOCALAPPDATA%\Recherche emploi\wsl\`.
 - [ ] Le dossier des données n'est lisible que par le compte (Propriétés › Sécurité : le compte, SYSTEM,
       Administrateurs ; héritage désactivé).

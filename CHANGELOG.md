@@ -3,6 +3,25 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
+## Prochaine version
+
+### Corrigé
+
+- **Démarrage de la machine virtuelle** (retours des premiers testeurs sous Windows) : la barre ne se fige plus
+  à 95 % quand une étape dure plus que prévu ; l'écran le dit (« prend plus de temps que prévu »), puis propose
+  « Arrêter et relancer » si l'étape semble bloquée. Un échec nomme l'étape en cause et propose « Relancer le
+  démarrage », sur l'écran de démarrage comme dans le bandeau des pages : le profil, la base et les dossiers
+  restent, et ce qui est déjà installé n'est pas refait. Une première installation interrompue reprend à
+  l'étape « Système ». `logs/vm.log` note chaque étape et sa durée.
+- **Windows** : la distribution WSL est gardée allumée dès l'allumage, pendant tout le démarrage : il ne faut
+  plus garder de terminal ouvert pour que le premier démarrage aboutisse. Un premier démarrage long (PC ou
+  réseau lents) n'est plus coupé au bout d'une heure, et un démarrage relancé attend qu'apt se libère au lieu
+  d'échouer.
+- **Signaler** : le diagnostic joint dit la version du système et, pour la machine virtuelle, l'hyperviseur,
+  l'étape, les durées et l'erreur du dernier démarrage, anonymisés et montrés avant l'envoi.
+- **Windows : installateur** : la publication vérifie la signature Authenticode (une signature absente ou
+  invalide l'arrête quand la signature est configurée) et publie la somme SHA-256 à côté de l'installateur.
+
 ## 0.7.1 — 2026-12-11 (version d'essai)
 
 ### Corrigé

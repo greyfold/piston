@@ -232,8 +232,9 @@ def version_application():
 def contexte_application(registre=None, ia=None):
     """Ce que l'application sait d'elle-même : version, système, IA choisie, et ce qui a échoué au dernier passage."""
     from . import hote
-    c = {"version": version_application(), "systeme": "%s (%s)" % (hote.SYSTEME, platform.machine() or "?"),
-         "ia": ia or "", "passage": []}
+    c = {"version": version_application(),
+         "systeme": "%s %s (%s)" % (hote.SYSTEME, hote.version_systeme(), platform.machine() or "?"),
+         "ia": ia or "", "passage": [], "vm": contexte_vm()}
     if registre is not None:
         try:
             r = registre.cx.execute("SELECT id, statut FROM runs ORDER BY id DESC LIMIT 1").fetchone()
@@ -247,6 +248,39 @@ def contexte_application(registre=None, ia=None):
         except Exception:
             pass
     return c
+
+
+def contexte_vm():
+    """Le dernier démarrage de la machine virtuelle (vm.diagnostic), en mode distant seulement ; sinon None."""
+    try:
+        from .travailleur import client
+        if not client.distant():
+            return None
+        from . import vm
+        return vm.diagnostic()
+    except Exception:
+        return None
+
+
+def _minutes(s):
+    return "%d min" % round(s / 60) if s is not None and s >= 90 else "%d s" % (s or 0)
+
+
+def lignes_vm(v, anonymiser):
+    """Le démarrage de la VM dans le texte de l'issue : hyperviseur, état, étape, durées, erreur."""
+    if not v:
+        return []
+    etat = v.get("etat") or "?"
+    if v.get("etape") and etat != "prête":
+        etat += " à l'étape %s (depuis %s)" % (_code(v["etape"]), _minutes(v.get("etape_s")))
+    out = ["Hyperviseur : %s · %s · %s, en tout %s" % (
+        _code(v.get("hyperviseur")), "premier démarrage" if v.get("premiere") else "VM existante", etat,
+        _minutes(v.get("duree_s")))]
+    if v.get("durees"):
+        out.append("Étapes faites : " + ", ".join("%s %s" % (_code(k), _minutes(s)) for k, s in v["durees"].items()))
+    if v.get("erreur"):
+        out.append("Erreur : %s" % _code(anonymiser(_texte(v["erreur"]))))
+    return out
 
 
 def preparer(donnees, route, routes_requetes, anonymiser, contexte, erreurs=None):
@@ -308,7 +342,8 @@ def preparer(donnees, route, routes_requetes, anonymiser, contexte, erreurs=None
 
     sections = [("Messages d'erreur affichés", affichees), ("Erreurs du navigateur", navigateur),
                 ("Requêtes en échec", requetes), ("Erreurs récentes du serveur", serveur),
-                ("Dernier passage : étapes en échec", passage)]
+                ("Dernier passage : étapes en échec", passage),
+                ("Démarrage de la machine virtuelle", lignes_vm(contexte.get("vm"), anonymiser))]
     titre_issue = "%s : %s" % (libelle, titre)
     section_capture = ["", "### Capture", "", LIGNE_CAPTURE] if donnees.get("capture") is True else []
     out = ["### Description", "", description or "_(aucune)_"] + section_capture + ["", "### Contexte", ""] + contexte_l

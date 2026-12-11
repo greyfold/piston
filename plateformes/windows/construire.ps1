@@ -98,6 +98,17 @@ $nsis = Get-ChildItem (Join-Path $App "target\release\bundle\nsis") -Filter "*.e
 $installateur = Join-Path $Sortie "Piston-$Version-installation.exe"
 Copy-Item $nsis.FullName $installateur -Force
 Write-Host "Installateur : $installateur"
+# Vérifiable par le testeur : la somme SHA-256 publiée à côté, et la signature Authenticode contrôlée ici même.
+# Avec PISTON_SIGNATURE, une signature absente ou invalide arrête la publication : sinon Edge et SmartScreen
+# bloqueraient un installateur qu'on croyait signé, et on demanderait au testeur de passer outre.
+$somme = (Get-FileHash -Algorithm SHA256 $installateur).Hash.ToLower()
+Set-Content -Path "$installateur.sha256" -Value "$somme  Piston-$Version-installation.exe" -Encoding ascii
+Write-Host "SHA-256 : $somme"
+$signature = Get-AuthenticodeSignature $installateur
+Write-Host "Authenticode : $($signature.Status)$(if ($signature.SignerCertificate) { ' (' + $signature.SignerCertificate.Subject + ')' })"
+if ($env:PISTON_SIGNATURE -and $signature.Status -ne 'Valid') {
+  throw "Installateur mal signé ($($signature.Status)) : $($signature.StatusMessage)"
+}
 $sig = "$($nsis.FullName).sig"
 if (Test-Path $sig) {
   Copy-Item $sig "$installateur.sig" -Force

@@ -532,7 +532,29 @@
   <div class="progression" role="progressbar" aria-label="Préparation de la machine virtuelle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ a.pourcentage }}"><i style="width: {{ a.pourcentage }}%"></i></div>
   <p class="ligne-avancement"><span class="fort" role="status" data-detail>{{ a.detail or "Préparation" }}…</span>
     <span class="muet"><span data-pourcentage>{{ a.pourcentage }}</span> % · encore environ <span data-reste>{{ a.reste_min }}</span> min</span></p>
+  {# Attente ou blocage : l'étape dure plus que prévu (le démarrage continue), ou bien plus (relance proposée). #}
+  <p class="aide-accueil" data-depasse{% if not a.depasse or a.bloquee %} hidden{% endif %}>Cette étape prend plus de temps que prévu (<span data-ecoule>{{ a.ecoule_min }}</span> min) : le démarrage continue, il n'y a rien à faire.</p>
+  <div class="etat-tache" data-bloquee{% if not a.bloquee %} hidden{% endif %}>{{ icone("alerte") }}<div>
+    <p class="fort">Cette étape semble bloquée</p>
+    <p>Elle dure depuis <span data-ecoule>{{ a.ecoule_min }}</span> min, bien plus que prévu. Tu peux arrêter le démarrage et le relancer : ton profil et tes dossiers sont conservés, et ce qui est déjà installé n'est pas refait.</p>
+    <form method="post" action="/demarrage/relancer" class="boutons"><input type="hidden" name="forcer" value="1"><button type="submit">Arrêter et relancer</button></form>
+  </div></div>
 </div>
+{%- endmacro %}
+
+{# Échec du démarrage de la machine virtuelle : l'étape en échec, l'erreur, et « Relancer le démarrage »
+   (POST /demarrage/relancer), qui ne touche ni au profil ni aux dossiers. `principal` : le bouton est
+   l'action principale de l'écran (écran de démarrage seul, sans « Commencer »). `s` : le contexte
+   `signalement` de page() ; avec un dépôt configuré, « Signaler le problème » ouvre le volet, dont le texte
+   porte le diagnostic anonymisé du démarrage (étape, durées, versions). #}
+{% macro echec_demarrage_vm(a, principal=false, s=none) -%}
+<div class="etat-tache erreur">{{ icone("alerte") }}<div>
+  <p class="fort">La machine virtuelle n'a pas démarré</p>
+  <p>{% if a.etape_echouee %}Étape en échec : {{ a.etape_echouee[0] | lower }}{{ a.etape_echouee[1:] }}. {% endif %}{{ a.erreur[:1] | upper }}{{ a.erreur[1:] }}.</p>
+  <p>Ton profil, ta recherche et tes dossiers sont conservés : la relance reprend là où la machine en était.</p>
+  <form method="post" action="/demarrage/relancer" class="boutons"><button type="submit"{% if principal %} class="go"{% endif %}>Relancer le démarrage</button>
+    {% if s and s.relais %}<button type="button" class="discret" data-ouvrir-signalement aria-haspopup="dialog" aria-controls="signalement">Signaler le problème</button>{% endif %}</form>
+</div></div>
 {%- endmacro %}
 
 {# État vide (Nexus EmptyState) : centré, pictogramme dans un cercle neutre, titre court, une ou deux phrases

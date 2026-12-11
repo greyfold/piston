@@ -36,6 +36,7 @@
 {% if profil_manquants and not accueil and not concentre and not premiers_pas_affiches and not nav.startswith(('/profil', '/connexion')) %}<div class="bandeau attention"><span class="point"></span><span>Profil incomplet ({{ profil_manquants | map('last') | join(', ') }}) : <a href="/profil">le compléter</a>.</span><button type="button" class="fermer-flash" data-fermer-bandeau aria-label="Fermer">{{ icone("fermer") }}</button></div>{% endif %}
 {# La machine virtuelle démarre encore (« Continuer sans attendre ») : où elle en est, tenu à jour ci-dessous. #}
 {% if demarrage_vm %}<div class="bandeau info" data-cle="vm" data-avancement-vm data-fin="bandeau" data-faites="{{ demarrage_vm.etapes | selectattr('etat', 'equalto', 'faite') | list | length }}"><span class="point"></span><span data-texte>La machine virtuelle démarre (<span data-pourcentage>{{ demarrage_vm.pourcentage }}</span> %) : l'IA et le navigateur seront prêts dans environ <span data-reste>{{ demarrage_vm.reste_min }}</span> min. Le reste de l'application marche déjà. <a href="/demarrage">Voir l'avancement</a></span><button type="button" class="fermer-flash" data-fermer-bandeau aria-label="Fermer">{{ icone("fermer") }}</button></div>{% endif %}
+{% if echec_vm %}<div class="bandeau attention" data-cle="vm-echec"><span class="point"></span><span>La machine virtuelle n'a pas démarré{% if echec_vm.etape_echouee %} (étape : {{ echec_vm.etape_echouee[0] | lower }}{{ echec_vm.etape_echouee[1:] }}){% endif %} : l'IA et le navigateur attendent. Le reste de l'application marche. <a href="/demarrage">Voir l'erreur et relancer</a></span><button type="button" class="fermer-flash" data-fermer-bandeau aria-label="Fermer">{{ icone("fermer") }}</button></div>{% endif %}
 {% if a_configurer and not accueil and nav in ('/', '/sante') %}{% for c in a_configurer %}<div class="bandeau attention"><span class="point"></span><span>{{ c.nom }} n'est pas branché : {{ c.message }}. Les autres sources tournent normalement, et {{ c.nom }} reprendra de lui-même une fois le réglage fait. <a href="{{ c.lien }}">Que faire</a></span><button type="button" class="fermer-flash" data-fermer-bandeau aria-label="Fermer">{{ icone("fermer") }}</button></div>{% endfor %}{% endif %}
 {% block bandeaux %}{% endblock %}
 </div>
@@ -118,9 +119,21 @@ document.querySelectorAll("[data-avancement-vm]").forEach(function (el) {
           if (el.dataset.fin !== "bandeau") { location.reload(); return; }
           el.className = "bandeau " + (a.fini ? "ok" : "attention");
           poser("texte", a.fini ? "La machine virtuelle est prête : l'IA et le navigateur répondent."
-            : "La machine virtuelle n'a pas démarré (" + a.erreur + ") : relance-la par le menu Piston de " + {{ ordi.barre | tojson }} + ".");
+            : "La machine virtuelle n'a pas démarré" + (a.etape_echouee ? " (étape : " + a.etape_echouee.charAt(0).toLowerCase() + a.etape_echouee.slice(1) + ")" : "")
+              + " : " + a.erreur + ". ");
+          if (!a.fini) {
+            var lien = document.createElement("a");
+            lien.href = "/demarrage";
+            lien.textContent = "Voir l'erreur et relancer";
+            el.querySelector("[data-texte]").appendChild(lien);
+          }
           return;
         }
+        // L'étape dure plus que prévu (le démarrage continue) ou semble bloquée (relance proposée).
+        el.querySelectorAll("[data-ecoule]").forEach(function (c) { c.textContent = a.ecoule_min; });
+        var depasse = el.querySelector("[data-depasse]"), bloquee = el.querySelector("[data-bloquee]");
+        if (depasse) depasse.hidden = !a.depasse || a.bloquee;
+        if (bloquee) bloquee.hidden = !a.bloquee;
         if (el.dataset.fin !== "bandeau" && String(faites) !== el.dataset.faites) { location.reload(); return; }
         var barre = el.querySelector(".progression");
         if (barre) {

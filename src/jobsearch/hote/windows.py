@@ -363,3 +363,8 @@ def proteger_dossier(chemin, executer=None):
         return r.returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+def version_systeme():
+    import platform
+    return platform.version()
