@@ -272,7 +272,7 @@ def test_routes_liees_a_la_tentative(choisis, monkeypatch):
     from fastapi.testclient import TestClient
     from jobsearch.web import app as appmod
     monkeypatch.setattr(appmod, "_demarrage_vm", lambda: None)
-    monkeypatch.setattr(appmod, "_vm_eteinte", lambda: False)
+    monkeypatch.setattr(appmod, "_vm_eteinte", lambda frais=False: False)
     monkeypatch.setattr(appmod, "etats_fournisseurs", lambda: [])
     lances = []
 

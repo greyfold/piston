@@ -29,7 +29,7 @@
     </ul>
     <ul class="pied-menu">
       {% if signalement and signalement.relais %}<li><button type="button" class="bouton-menu" data-ouvrir-signalement aria-haspopup="dialog" aria-controls="signalement" title="Signaler une erreur ou une idée">{{ icone("signaler") }}<span class="libelle">Signaler</span></button></li>{% endif %}
-      <li><a href="/reglages" class="{{ 'actif' if dans_reglages }}"{% if nav == '/reglages' %} aria-current="page"{% elif dans_reglages %} aria-current="true"{% endif %}>{{ icone("reglages") }}<span>Réglages</span>{% if profil_manquants %}<span class="a-remplir" title="Profil à compléter"><span class="cache">, profil à compléter</span></span>{% endif %}</a></li>
+      <li><a href="/reglages" class="{{ 'actif' if dans_reglages }}"{% if nav == '/reglages' %} aria-current="page"{% elif dans_reglages %} aria-current="true"{% endif %}>{{ icone("reglages") }}<span>Réglages</span></a></li>
     </ul>
   </nav>
 </aside>

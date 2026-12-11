@@ -386,6 +386,21 @@ input[type=radio] { border-radius: 50%; }
 .bandeaux-page > .bandeau > span:not(.point) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .bandeaux-page > .bandeau.alerte { background: var(--alerte-pale); border-color: var(--alerte); }
 .bandeaux-page > .bandeau.attention { border-color: var(--attention); }
+/* Bandeau de la machine virtuelle (Nexus Banner, persistant) : tout en haut du contenu, sans croix, tant que l'IA et
+   le navigateur ne peuvent pas marcher ; l'échec porte son action, « Relancer » (base.html). */
+.bandeau-vm { flex-wrap: wrap; margin: 0 0 1.25rem; padding: .6rem .6rem .6rem .9rem; border-radius: var(--rayon-champ);
+  background: var(--surface); border: 1px solid var(--bord); color: var(--texte); font-size: .9rem; }
+.bandeau-vm > span:not(.point) { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; }
+.bandeau-vm.alerte { padding: .6rem .6rem .6rem .9rem; border-color: var(--alerte); }
+.bandeau-vm.alerte a { color: inherit; text-decoration: underline; }
+.bandeau-vm .action-bandeau { flex: none; }
+main:has(> .liste-detail) > .bandeau-vm { margin: .75rem 1.5rem; }
+/* Connexion à l'IA en attente de la machine virtuelle (_connexion_ia.html) : le bouton grisé, un clic dit pourquoi. */
+[data-connexion-ia][aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+:is(button, .bouton)[data-connexion-ia][aria-disabled="true"]:not(.go, .lien-neutre, .fournisseur):hover { border-color: var(--contour); }
+button.fournisseur[aria-disabled="true"]:hover { border-color: var(--bord); background: var(--surface); }
+:is(button, .bouton)[data-connexion-ia][aria-disabled="true"]:active { transform: none; }
+a[data-connexion-ia][aria-disabled="true"]:not(.bouton), button.lien-neutre[data-connexion-ia][aria-disabled="true"] { color: var(--texte-3); }
 .flash-message > .icone { flex: none; width: 1.15rem; height: 1.15rem; color: var(--vert); }
 .flash-message.ko { border-color: var(--alerte); }
 .flash-message.ko > .icone { color: var(--alerte); }
@@ -841,10 +856,6 @@ body.fenetre-mac dialog.volet { padding-top: var(--barre-fenetre); }
 .menu-lateral .tete-menu a.marque { display: inline-flex; align-self: flex-start; gap: .26em; border-left: 0; color: var(--marque-texte);
   font-size: 1.3rem; font-weight: 700; }
 .menu-lateral .tete-menu a.marque:hover { background: none; }
-/* Un point « à compléter » à droite d'un lien (profil incomplet) : dans le menu, collé au bord droit. */
-.a-remplir { display: inline-block; width: .45rem; height: .45rem; border-radius: 50%; background: var(--attention); flex: none;
-  vertical-align: middle; margin-left: .35rem; }
-.menu-lateral .a-remplir { margin-left: auto; }
 /* Le bouton des notifications : une ligne du menu ; le compte des nouvelles à droite, coloré comme la plus grave. */
 .bouton-notifications, .bouton-menu { width: 100%; background: none; border-top: 0; border-right: 0; border-bottom: 0; text-align: left;
   cursor: pointer; }
