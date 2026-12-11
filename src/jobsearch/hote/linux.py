@@ -126,3 +126,8 @@ def proteger_dossier(chemin):
     os.makedirs(chemin, exist_ok=True)
     os.chmod(chemin, 0o700)
     return True
+
+
+def version_systeme():
+    import platform
+    return platform.release()

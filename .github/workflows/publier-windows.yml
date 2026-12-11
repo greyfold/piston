@@ -94,7 +94,7 @@ jobs:
         run: |
           plateformes\windows\construire.ps1 -Publier
           $v = "${{ steps.version.outputs.version }}"
-          foreach ($f in "Piston-$v-installation.exe", "Piston-$v-installation.exe.sig", "latest.json") {
+          foreach ($f in "Piston-$v-installation.exe", "Piston-$v-installation.exe.sig", "Piston-$v-installation.exe.sha256", "latest.json") {
             if (-not (Test-Path "dist\windows\$f")) { throw "$f manque dans dist\windows : version non publiable." }
           }
 
@@ -104,7 +104,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = "${{ steps.version.outputs.version }}"
-          $fichiers = "dist\windows\Piston-$v-installation.exe", "dist\windows\Piston-$v-installation.exe.sig", "dist\windows\latest.json"
+          $fichiers = "dist\windows\Piston-$v-installation.exe", "dist\windows\Piston-$v-installation.exe.sig", "dist\windows\Piston-$v-installation.exe.sha256", "dist\windows\latest.json"
           gh release view "v$v" 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
             gh release upload "v$v" @fichiers --clobber
