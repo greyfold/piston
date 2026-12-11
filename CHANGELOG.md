@@ -3,6 +3,17 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
+## 0.7.1 — 2026-12-11 (version d'essai)
+
+### Corrigé
+
+- **Premier lancement** : après avoir accepté les conditions d'utilisation, l'application ouvrait directement
+  « Aujourd'hui », sans l'assistant de bienvenue ni la préparation de la machine virtuelle. L'assistant revient.
+- **Windows : connexion à l'IA** : la modale restait sur « Préparation de la connexion… » ; l'adresse de
+  connexion n'arrivait jamais, et le code collé n'atteignait pas le moteur. Le Chrome de la machine virtuelle ne
+  s'ouvre plus non plus en fenêtre sur le bureau.
+- **Windows** : un installateur construit sans la clé de signature des mises à jour ne démarrait pas.
+
 ## 0.7.0 — 2026-12-10 (version d'essai)
 
 ### Ajouté
