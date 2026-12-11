@@ -49,6 +49,10 @@ pub fn lancer(app: &AppHandle) {
     for v in RETIREES {
         cmd.env_remove(v);
     }
+    // Pour rouvrir Piston après le redémarrage qui finit l'activation de WSL (vm/wsl.py, `redemarrer_ordinateur`).
+    if let Ok(exe) = std::env::current_exe() {
+        cmd.env("PISTON_APPLICATION", exe);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

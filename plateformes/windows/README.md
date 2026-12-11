@@ -20,8 +20,12 @@ La même application que sur Mac, sur Windows 11 (x64 d'abord, ARM64 ensuite). T
   moteurs et Chrome (ce qui demande root vient de Windows, `wsl -u root`), seul `partage-vm` monté, Chrome et
   l'écran dans un espace de noms réseau à part (WSL relaierait sinon DevTools et VNC vers Windows). Le risque
   qui reste : une faille du noyau Linux donnerait accès au compte Windows.
-- **WSL doit être activé une fois**, avec les droits d'administrateur : `wsl --install --no-distribution`,
-  puis redémarrer. L'application le dit si ce n'est pas fait.
+- **WSL s'active une fois, depuis l'application** : rien à taper. Si WSL manque, l'écran de démarrage
+  l'explique et propose « Préparer mon PC ». Piston lance alors `wsl.exe --install --no-distribution` avec les
+  droits d'administrateur, et Windows demande son accord (contrôle de compte d'utilisateur). Un bouton
+  redémarre ensuite le PC (`shutdown /r /t 0`, sans forcer), et Piston se rouvre à la session suivante (clé
+  `RunOnce` du compte, chemin donné par l'enveloppe dans `PISTON_APPLICATION`). Si la virtualisation est
+  coupée dans le PC, l'écran le dit en clair. Voir `vm/wsl.py` (`preparer`) et `hote/windows.py`.
 - **Processeurs et mémoire** de la VM : WSL les règle pour toutes les distributions à la fois
   (`%USERPROFILE%\.wslconfig`), que l'application ne touche pas ; `vm.cpus` et `vm.memoire` n'ont pas d'effet.
 - **Dictée** : whisper.cpp sur le PC (modèle « small » multilingue, 190 Mo, téléchargé à la première dictée,

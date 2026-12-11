@@ -37,8 +37,8 @@ est dans `plateformes/<os>/` et, côté Python, dans `src/jobsearch/hote/<os>.py
 Piston se télécharge gratuitement sur [greyfold.ch](https://greyfold.ch/product/piston/).
 
 - **Mac** : Apple silicon (M1 ou plus récent) et macOS 14 ou plus.
-- **Windows** : Windows 11 (x64 d'abord), WSL activé une fois (`wsl --install --no-distribution`, droits
-  d'administrateur, puis redémarrage) ; voir `plateformes/windows/README.md`.
+- **Windows** : Windows 11 (x64 d'abord). Au premier lancement, Piston active WSL lui-même : la personne
+  dit oui à Windows, puis le PC redémarre et Piston se rouvre ; voir `plateformes/windows/README.md`.
 - **IA** : un abonnement de la personne à l'un des moteurs proposés (Claude Pro ou Max, ChatGPT,
   Google AI Pro ou Ultra, SuperGrok). Aucune clé API, aucun compte chez Greyfold.
 - **Installer** : ouvrir l'image disque et glisser Piston dans Applications. Une version publiée est

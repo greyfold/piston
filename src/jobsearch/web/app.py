@@ -2287,6 +2287,32 @@ async def demarrage_relancer(request: Request):
     return RedirectResponse("/demarrage", status_code=303)
 
 
+@app.post("/demarrage/preparer")
+async def demarrage_preparer():
+    """« Préparer l'ordinateur » : le système doit d'abord activer sa machine virtuelle (Windows : WSL). Windows
+    demande l'accord de la personne ; l'écran de démarrage suit l'activation, puis propose le redémarrage."""
+    from .. import vm
+    try:
+        await run_in_threadpool(vm.preparer)
+    except Exception as e:
+        return RedirectResponse("/demarrage?msg=" + quote("Préparation impossible : %s" % e), status_code=303)
+    return RedirectResponse("/demarrage", status_code=303)
+
+
+@app.post("/demarrage/redemarrer-ordinateur")
+async def demarrage_redemarrer_ordinateur():
+    """« Redémarrer maintenant » : finit la préparation du système ; Piston se rouvre à la session suivante."""
+    from .. import vm
+    try:
+        fait = await run_in_threadpool(vm.redemarrer_ordinateur)
+    except Exception as e:
+        return RedirectResponse("/demarrage?msg=" + quote("Redémarrage impossible : %s" % e), status_code=303)
+    if not fait:
+        return RedirectResponse("/demarrage", status_code=303)
+    return RedirectResponse("/demarrage?msg=" + quote("%s redémarre. Piston se rouvrira tout seul." % hote.libelle("le").capitalize()),
+                            status_code=303)
+
+
 # --- Accueil (spec Nexus « 03 Onboarding ») : IA, recherche, premières offres ----------
 
 # La recherche d'abord, l'IA ensuite : on ne commence pas par confier ses informations à une IA.
