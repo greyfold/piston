@@ -77,9 +77,11 @@ npx --yes @tauri-apps/cli@2 icon (Join-Path $Racine "ressources\icone.png") -o i
 # 5. L'enveloppe et l'installateur (NSIS, par utilisateur, sans droits d'administrateur).
 $config = @{ version = $Version; bundle = @{ createUpdaterArtifacts = [bool]$env:TAURI_SIGNING_PRIVATE_KEY } }
 if ($env:PISTON_SIGNATURE) { $config.bundle.windows = @{ signCommand = $env:PISTON_SIGNATURE } }
-# createUpdaterArtifacts exige la section plugins > updater (sinon « plugins > updater doesn't exist ») : la même
-# clé publique et le même flux que l'application (majs.rs).
-if ($env:TAURI_SIGNING_PRIVATE_KEY) {
+# La section plugins > updater : la même clé publique et le même flux que l'application (majs.rs). Elle est
+# exigée par createUpdaterArtifacts (sinon « plugins > updater doesn't exist »), et dès que PISTON_CLE_MAJ est
+# fournie, même sans clé privée (construction de la CI) : majs.rs enregistre alors le greffon, qui panique au
+# démarrage s'il ne trouve pas sa configuration.
+if ($env:TAURI_SIGNING_PRIVATE_KEY -or $env:PISTON_CLE_MAJ) {
   $config.plugins = @{ updater = @{ pubkey = $env:PISTON_CLE_MAJ; endpoints = @("$AdresseMaj/latest.json") } }
 }
 $fichierConfig = Join-Path $env:TEMP "piston-tauri.json"
