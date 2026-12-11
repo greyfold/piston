@@ -129,13 +129,15 @@ def test_eteindre_et_supprimer(faux):
     assert "supprimée" in vm.supprimer() and ["--unregister", wsl.distribution()] in faux.commandes
 
 
-def test_wsl_absent_dit_comment_l_installer(monkeypatch, tmp_path):
+def test_wsl_absent_demande_la_preparation_sans_commande(monkeypatch, tmp_path):
     def absent(cmd, **kw):
         raise FileNotFoundError("wsl.exe")
     monkeypatch.setattr(vm, "EXECUTER", absent)
     monkeypatch.setattr(vm, "HYPERVISEUR", "wsl")
-    with pytest.raises(vm.VMImpossible, match="wsl --install --no-distribution"):
+    with pytest.raises(vm.VMImpossible) as e:
         vm.instance()
+    assert e.value.besoin == "activer"
+    assert "wsl --install" not in str(e.value) and "PowerShell" not in str(e.value)     # rien à taper
 
 
 def test_wsl_non_installe_utf16le_avant_telechargement(monkeypatch, tmp_path):
@@ -151,14 +153,120 @@ def test_wsl_non_installe_utf16le_avant_telechargement(monkeypatch, tmp_path):
     monkeypatch.setattr(vm, "DATA", tmp_path)
     monkeypatch.setattr("jobsearch.travailleur.jeton.DATA", tmp_path)
     monkeypatch.setattr(wsl, "_image", lambda dossier: telecharge.append(1))
-    with pytest.raises(vm.VMImpossible, match="wsl --install --no-distribution"):
+    monkeypatch.setattr(wsl, "_demarrage_pc", lambda: 1000.0)
+    with pytest.raises(vm.VMImpossible, match="activer sa fonction de machine virtuelle"):
         vm.instance()
-    with pytest.raises(vm.VMImpossible, match="wsl --install --no-distribution"):
+    with pytest.raises(vm.VMImpossible, match="activer sa fonction de machine virtuelle"):
         wsl.creer()
-    with pytest.raises(vm.VMImpossible, match="wsl --install --no-distribution"):
+    with pytest.raises(vm.VMImpossible, match="activer sa fonction de machine virtuelle"):
         vm.demarrer(attente_s=1)
-    assert "wsl --install --no-distribution" in (vm.avancement() or {}).get("erreur", "")
+    a = vm.avancement() or {}
+    assert "activer sa fonction" in a.get("erreur", "")
+    assert a["preparation"] == {"besoin": "activer", "etat": "a_faire", "detail": None, "deja": False}
     assert not telecharge
+
+
+def test_wsl_sans_distribution_n_est_pas_absent(monkeypatch):
+    """WSL activé, aucune distribution : son message propose « wsl.exe --install <Distro> », ce n'est pas l'absence."""
+    msg = ("Windows Subsystem for Linux has no installed distributions.\r\nUse 'wsl.exe --list --online' to list "
+           "available distributions\r\nand 'wsl.exe --install <Distro>' to install.\r\n").encode()
+    monkeypatch.setattr(vm, "EXECUTER", lambda cmd, **kw: subprocess.CompletedProcess(cmd, -1, stdout=msg, stderr=b""))
+    monkeypatch.setattr(vm, "HYPERVISEUR", "wsl")
+    assert vm.instance() is None
+
+
+def test_virtualisation_coupee_est_un_besoin(monkeypatch):
+    msg = (b"Please enable the Virtual Machine Platform Windows feature and ensure virtualization is enabled in "
+           b"the BIOS.\r\nError code: Wsl/Service/RegisterDistro/CreateVm/HCS/HCS_E_HYPERV_NOT_INSTALLED\r\n")
+    monkeypatch.setattr(vm, "EXECUTER", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout=msg, stderr=b""))
+    monkeypatch.setattr(vm, "HYPERVISEUR", "wsl")
+    with pytest.raises(vm.VMImpossible) as e:
+        wsl._wsl("--import", "Piston-x", "d", "i", "--version", "2")
+    assert e.value.besoin == "virtualisation" and "BIOS" not in str(e.value)
+
+
+class FauxHote:
+    def __init__(self, code=0):
+        self.code, self.lances, self.redemarrages = code, [], []
+
+    def en_administrateur(self, programme, parametres=""):
+        self.lances.append((programme, parametres))
+        if isinstance(self.code, Exception):
+            raise self.code
+        return self.code
+
+    def redemarrer(self, rouvrir=None):
+        self.redemarrages.append(rouvrir)
+
+
+@pytest.fixture
+def preparation(monkeypatch, tmp_path):
+    """L'activation de WSL sans Windows : l'hôte est faux, le fil d'exécution tourne tout de suite."""
+    monkeypatch.setattr(vm, "HYPERVISEUR", "wsl")
+    monkeypatch.setattr(vm, "DATA", tmp_path)
+    demarrage = {"pc": 1000.0}
+    monkeypatch.setattr(wsl, "_demarrage_pc", lambda: demarrage["pc"])
+    hote = FauxHote()
+    monkeypatch.setattr(wsl, "_hote", lambda: hote)
+
+    class FilImmediat:
+        def __init__(self, target, **kw):
+            self.target = target
+
+        def start(self):
+            self.target()
+    monkeypatch.setattr("threading.Thread", FilImmediat)
+    return hote, demarrage
+
+
+def test_preparer_active_wsl_puis_attend_le_redemarrage(preparation, monkeypatch):
+    hote, demarrage = preparation
+    assert vm.preparation("activer")["etat"] == "a_faire"
+    assert vm.preparer()
+    assert hote.lances == [("wsl.exe", "--install --no-distribution")]
+    assert vm.preparation("activer")["etat"] == "a_redemarrer"
+    monkeypatch.setenv("PISTON_APPLICATION", r"C:\Programmes\Piston\piston.exe")
+    assert vm.redemarrer_ordinateur()
+    assert hote.redemarrages == [r"C:\Programmes\Piston\piston.exe"]
+    demarrage["pc"] = 5000.0                       # le PC a redémarré : l'état d'avant est caduc
+    p = vm.preparation("activer")
+    assert p["etat"] == "a_faire" and p["deja"]    # WSL toujours absent après le redémarrage : on le dit
+    assert not vm.redemarrer_ordinateur()
+
+
+def test_preparer_refusee_ou_en_echec(preparation):
+    hote, _ = preparation
+    hote.code = None                               # « Non » à la demande de Windows
+    vm.preparer()
+    assert vm.preparation("activer")["etat"] == "refusee"
+    assert not vm.redemarrer_ordinateur() and not hote.redemarrages
+    hote.code = 1
+    vm.preparer()
+    p = vm.preparation("activer")
+    assert p["etat"] == "echec" and "code 1" in p["detail"]
+    hote.code = OSError("accès refusé")
+    vm.preparer()
+    assert vm.preparation("activer")["detail"] == "accès refusé"
+
+
+def test_preparer_une_seule_fois_a_la_fois(preparation, monkeypatch):
+    hote, _ = preparation
+    wsl._ecrire_preparation(etat="en_cours", pid=__import__("os").getpid())
+    assert not vm.preparer() and not hote.lances
+    wsl._ecrire_preparation(etat="en_cours", pid=0)            # l'application fermée pendant l'activation
+    assert vm.preparation("activer")["etat"] == "a_faire"
+
+
+def test_lima_n_a_rien_a_preparer(monkeypatch):
+    monkeypatch.setattr(vm, "HYPERVISEUR", "lima")
+    assert vm.preparation("activer") is None and not vm.preparer() and not vm.redemarrer_ordinateur()
+
+
+def test_redemarrer_windows_sans_forcer():
+    from jobsearch.hote import windows
+    appels = []
+    windows.redemarrer(executer=lambda cmd, **kw: appels.append(cmd))
+    assert appels == [["shutdown.exe", "/r", "/t", "0"]]       # /t > 0 forcerait la fermeture des applications
 
 
 def test_copie_du_code_par_tar_sur_l_entree(faux, tmp_path):

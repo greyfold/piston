@@ -480,6 +480,30 @@ def test_vm_en_echec_nomme_l_etape_et_propose_la_relance(neuve, monkeypatch, reg
     assert web.post("/demarrage/relancer", follow_redirects=False).headers["location"] == "/"
 
 
+def test_preparer_le_systeme_depuis_l_ecran_de_demarrage(neuve, monkeypatch):
+    """Windows sans WSL : « Préparer mon PC » lance l'activation, « Redémarrer maintenant » ne redémarre que
+    si l'activation l'attend. Rien à taper pour la personne."""
+    from fastapi.testclient import TestClient
+    from jobsearch import vm
+    from jobsearch.web import app as appmod
+    appels = []
+    monkeypatch.setattr(vm, "preparer", lambda: appels.append("preparer") or True)
+    monkeypatch.setattr(vm, "redemarrer_ordinateur", lambda: appels.append("redemarrer") or False)
+    web = TestClient(appmod.app)
+    r = web.post("/demarrage/preparer", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/demarrage"
+    r = web.post("/demarrage/redemarrer-ordinateur", follow_redirects=False)
+    assert r.headers["location"] == "/demarrage" and appels == ["preparer", "redemarrer"]
+    monkeypatch.setattr(vm, "redemarrer_ordinateur", lambda: True)
+    assert "redémarre" in web.post("/demarrage/redemarrer-ordinateur", follow_redirects=False).headers["location"] \
+        or "red%C3%A9marre" in web.post("/demarrage/redemarrer-ordinateur", follow_redirects=False).headers["location"]
+
+    def refuse():
+        raise OSError("accès refusé")
+    monkeypatch.setattr(vm, "preparer", refuse)
+    assert "msg=" in web.post("/demarrage/preparer", follow_redirects=False).headers["location"]
+
+
 def test_connexion_ratee_journalisee_sans_adresse(monkeypatch, tmp_path):
     """Une connexion ratée laisse sa sortie entière dans logs/connexion.log (l'écran n'en montre
     qu'une ligne) ; l'adresse, qui porte l'état de la connexion, n'y est pas."""
