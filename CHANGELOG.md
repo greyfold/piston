@@ -3,12 +3,12 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
-## Prochaine version
+## 0.7.3 — 2026-12-12 (version d'essai)
 
 ### Corrigé
 
-- **Windows : la machine virtuelle n'était jamais « prête »** : le lancement échouait au bout d'une minute (« le travailleur ne répond pas sur le
-  port 8776 »). Deux causes : WSL arrêtait le travailleur dès la fin de la commande qui le lançait, et le dossier
+- **Windows : la machine virtuelle n'était jamais « prête »** : le lancement échouait au bout d'une minute
+  (« le travailleur ne répond pas sur le port 8776 »). Deux causes : WSL arrêtait le travailleur dès la fin de la commande qui le lançait, et le dossier
   des journaux, créé par l'administrateur de la machine virtuelle, refusait au travailleur d'y écrire son journal,
   si bien qu'il ne démarrait même pas. Le travailleur, l'écran, Chrome et leurs relais partent maintenant dans leur
   propre session, et les journaux appartiennent au compte qui les écrit.
