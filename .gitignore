@@ -6,6 +6,7 @@ __pycache__/
 .DS_Store
 dist/
 plateformes/*/app/.build/
+app/.build/
 plateformes/*/app/target/
 plateformes/*/app/node_modules/
 plateformes/*/app/gen/
