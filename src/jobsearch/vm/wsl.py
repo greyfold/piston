@@ -90,6 +90,14 @@ MONTER = """set -e
 mkdir -p %(donnees)s
 U=$(id -u %(compte)s); G=$(id -g %(compte)s)
 mountpoint -q %(donnees)s || mount -t drvfs '%(source)s' %(donnees)s -o metadata,uid=$U,gid=$G,umask=077,fmask=077
+# Les journaux de la VM sont au compte, qui les écrit (travailleur, écran, Chrome). Créés par root, ils lui
+# restaient (drvfs garde le propriétaire, droits 700/600) : le compte ne pouvait plus y écrire, et le
+# travailleur ne démarrait pas (constaté le 12.12.2026). Rien n'y est suivi : un lien posé par la VM
+# détournerait root ailleurs.
+if [ -L %(donnees)s/logs ]; then rm -f %(donnees)s/logs; fi
+mkdir -p %(donnees)s/logs
+chown -h $U:$G %(donnees)s/logs && chmod 700 %(donnees)s/logs
+find %(donnees)s/logs -maxdepth 1 -type f ! -user $U -exec chown -h $U:$G {} +
 """
 
 # L'espace de noms réseau de Chrome et de l'écran : une paire veth vers la distribution, la sortie vers
@@ -115,14 +123,16 @@ fi
 echo %(isolee)s > /etc/piston/chrome-hote
 U() { ip netns exec %(netns)s setpriv --reuid=%(compte)s --regid=%(compte)s --init-groups \\
       env HOME=/home/%(compte)s DISPLAY=:1 PATH=/usr/local/bin:/usr/bin:/bin "$@"; }
-mkdir -p %(donnees)s/logs
+# D journal commande… : au nom du compte, dans sa propre session ; le journal est ouvert par le compte, jamais
+# par root (dossier que la VM peut modifier, voir MONTER).
+D() { j=$1; shift; U setsid -f sh -c 'exec "$@" >> "$0" 2>&1' "$j" "$@" < /dev/null > /dev/null 2>&1; }
 U bash -c 'mkdir -p "$HOME/.vnc" && chmod 700 "$HOME/.vnc" && vncpasswd -f < %(donnees)s/ecran.motdepasse > "$HOME/.vnc/passwd" && chmod 600 "$HOME/.vnc/passwd"'
-pgrep -x Xvnc >/dev/null || { U setsid -f Xvnc :1 -geometry 1440x900 -depth 24 -localhost yes -rfbport %(vnc)d \\
-  -SecurityTypes VncAuth -rfbauth /home/%(compte)s/.vnc/passwd >> %(donnees)s/logs/ecran.log 2>&1 < /dev/null; sleep 2; }
-pgrep -x openbox >/dev/null || { U setsid -f openbox >> %(donnees)s/logs/ecran.log 2>&1 < /dev/null; }
-pgrep -x chrome >/dev/null || { U setsid -f google-chrome --remote-debugging-port=%(devtools)d \\
+pgrep -x Xvnc >/dev/null || { D %(donnees)s/logs/ecran.log Xvnc :1 -geometry 1440x900 -depth 24 -localhost yes \\
+  -rfbport %(vnc)d -SecurityTypes VncAuth -rfbauth /home/%(compte)s/.vnc/passwd; sleep 2; }
+pgrep -x openbox >/dev/null || D %(donnees)s/logs/ecran.log openbox
+pgrep -x chrome >/dev/null || D %(donnees)s/logs/chrome.log google-chrome --remote-debugging-port=%(devtools)d \\
   --remote-debugging-address=127.0.0.1 --user-data-dir=/home/%(compte)s/chrome-profil --no-first-run \\
-  --no-default-browser-check --hide-crash-restore-bubble --start-maximized --lang=fr-CH about:blank >> %(donnees)s/logs/chrome.log 2>&1 < /dev/null; }
+  --no-default-browser-check --hide-crash-restore-bubble --start-maximized --lang=fr-CH about:blank
 pkill -f "[s]ocat TCP-LISTEN" || true
 U setsid -f socat TCP-LISTEN:%(devtools)d,bind=%(isolee)s,fork,reuseaddr TCP:127.0.0.1:%(devtools)d >/dev/null 2>&1 < /dev/null
 U setsid -f socat TCP-LISTEN:%(vnc)d,bind=%(isolee)s,fork,reuseaddr TCP:127.0.0.1:%(vnc)d >/dev/null 2>&1 < /dev/null

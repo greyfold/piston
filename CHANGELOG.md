@@ -7,10 +7,11 @@ l'application est en essai et peut changer d'une version à l'autre.
 
 ### Corrigé
 
-- **Windows : la machine virtuelle n'était jamais « prête »** : WSL arrêtait le travailleur dès la fin de la
-  commande qui le lançait, et le lancement échouait au bout d'une minute (« le travailleur ne répond pas sur le
-  port 8776 »). Le travailleur, l'écran, Chrome et leurs relais partent maintenant dans leur propre session et
-  restent en route.
+- **Windows : la machine virtuelle n'était jamais « prête »** : le lancement échouait au bout d'une minute (« le travailleur ne répond pas sur le
+  port 8776 »). Deux causes : WSL arrêtait le travailleur dès la fin de la commande qui le lançait, et le dossier
+  des journaux, créé par l'administrateur de la machine virtuelle, refusait au travailleur d'y écrire son journal,
+  si bien qu'il ne démarrait même pas. Le travailleur, l'écran, Chrome et leurs relais partent maintenant dans leur
+  propre session, et les journaux appartiennent au compte qui les écrit.
 - **Lancement du travailleur en échec** : au lieu d'un « ne répond pas » générique, le message dit ce que l'hôte a
   reçu au dernier essai et ce qu'en voit la machine virtuelle (travailleur arrêté, vivant sans écoute, joignable
   dans la VM mais pas depuis l'ordinateur, réponse en erreur). Le détail et la fin du journal du travailleur,

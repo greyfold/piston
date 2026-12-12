@@ -546,9 +546,29 @@ def test_ce_qui_doit_durer_part_dans_sa_propre_session():
     lancer = vm.LANCER % {"donnees": "/donnees", "code": "c", "port": 8776, "ecran": 8777, "vnc": 5901, "devtools": 9222}
     isoler = wsl.ISOLER % {"netns": "n", "hote": "10.200.0.1", "isolee": "10.200.0.2", "compte": "piston",
                            "donnees": "/donnees", "vnc": 5901, "devtools": 9222}
-    for script, attendus in ((lancer, ("Xvnc", "openbox", "google-chrome", "websockify", '"$HOME/venv/bin/jobsearch" travailleur')),
-                             (isoler, ("Xvnc", "openbox", "google-chrome", "socat TCP-LISTEN:9222", "socat TCP-LISTEN:5901"))):
+    for script in (lancer, isoler):
         assert "nohup" not in script and not re.search(r"2>&1 &(\s|$)", script)
-        for commande in attendus:
-            assert re.search(r"setsid -f (\S+ )?" + re.escape(commande), script), commande
+    for commande in ("Xvnc", "openbox", "google-chrome", "websockify", '"$HOME/venv/bin/jobsearch" travailleur'):
+        assert re.search(r"setsid -f " + re.escape(commande), lancer), commande
     assert lancer.rstrip().endswith('travailleur.log 2>&1 < /dev/null')
+    # ISOLER (root) : écran et Chrome par D (setsid -f au nom du compte), relais socat par setsid -f
+    assert "U setsid -f sh -c 'exec \"$@\" >> \"$0\" 2>&1'" in isoler
+    for commande in ("ecran.log Xvnc", "ecran.log openbox", "chrome.log google-chrome"):
+        assert "D /donnees/logs/" + commande in isoler, commande
+    for port in (9222, 5901):
+        assert "U setsid -f socat TCP-LISTEN:%d" % port in isoler
+
+
+def test_journaux_de_la_vm_au_compte_jamais_ouverts_par_root():
+    """Créés par root sous WSL, les journaux lui restaient (drvfs, 700/600) : le compte ne pouvait plus y écrire
+    et le travailleur ne démarrait pas (« /donnees/logs/ecran.log: Permission denied », CI du 12.12.2026)."""
+    import re
+    from jobsearch.vm import wsl
+    isoler = wsl.ISOLER % {"netns": "n", "hote": "10.200.0.1", "isolee": "10.200.0.2", "compte": "piston",
+                           "donnees": "/donnees", "vnc": 5901, "devtools": 9222}
+    monter = wsl.MONTER % {"donnees": "/donnees", "source": "D:/partage-vm", "compte": "piston"}
+    assert not re.search(r">>? */donnees", isoler) and "mkdir -p /donnees/logs" not in isoler   # root n'y écrit rien
+    assert "if [ -L /donnees/logs ]; then rm -f /donnees/logs; fi" in monter                    # pas de lien suivi
+    assert "chown -h $U:$G /donnees/logs && chmod 700 /donnees/logs" in monter
+    assert "find /donnees/logs -maxdepth 1 -type f ! -user $U -exec chown -h $U:$G {} +" in monter
+    assert monter.index("mount -t drvfs") < monter.index("chown -h")                          # après le montage
