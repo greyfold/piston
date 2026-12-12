@@ -184,13 +184,16 @@ def copie_du_code(dest):
 
 
 def _fichiers_du_code(racine):
-    """Les fichiers que `copie_du_code` emporte, dans un ordre stable."""
+    """Les fichiers que `copie_du_code` emporte, dans le même ordre sur tous les systèmes : triés sur leur
+    chemin relatif en texte. Triés comme des chemins, Windows ignore la casse et Linux non : l'hôte Windows
+    et la VM ne calculaient pas la même empreinte (CV.docx, Lettre.docx…), le travailleur semblait toujours
+    périmé et chaque tâche le relançait (test WSL2 du 12.12.2026)."""
     racine = Path(racine)
     yield racine / "pyproject.toml"
     for d in ("src", "config"):
-        for f in sorted((racine / d).rglob("*")):
-            if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc":
-                yield f
+        fichiers = [f for f in (racine / d).rglob("*")
+                    if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"]
+        yield from sorted(fichiers, key=lambda f: f.relative_to(racine).as_posix())
 
 
 def empreinte_code(racine=None):

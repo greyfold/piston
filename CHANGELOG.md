@@ -12,6 +12,9 @@ l'application est en essai et peut changer d'une version à l'autre.
   des journaux, créé par l'administrateur de la machine virtuelle, refusait au travailleur d'y écrire son journal,
   si bien qu'il ne démarrait même pas. Le travailleur, l'écran, Chrome et leurs relais partent maintenant dans leur
   propre session, et les journaux appartiennent au compte qui les écrit.
+- **Windows : le travailleur semblait toujours périmé** : l'ordinateur et la machine virtuelle ne calculaient pas la
+  même empreinte du code (ordre des fichiers différent selon la casse) ; chaque tâche confiée à l'IA relançait le
+  travailleur et coupait ce qu'il faisait.
 - **Lancement du travailleur en échec** : au lieu d'un « ne répond pas » générique, le message dit ce que l'hôte a
   reçu au dernier essai et ce qu'en voit la machine virtuelle (travailleur arrêté, vivant sans écoute, joignable
   dans la VM mais pas depuis l'ordinateur, réponse en erreur). Le détail et la fin du journal du travailleur,

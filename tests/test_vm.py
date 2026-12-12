@@ -572,3 +572,17 @@ def test_journaux_de_la_vm_au_compte_jamais_ouverts_par_root():
     assert "chown -h $U:$G /donnees/logs && chmod 700 /donnees/logs" in monter
     assert "find /donnees/logs -maxdepth 1 -type f ! -user $U -exec chown -h $U:$G {} +" in monter
     assert monter.index("mount -t drvfs") < monter.index("chown -h")                          # après le montage
+
+
+def test_empreinte_du_code_dans_le_meme_ordre_partout(tmp_path):
+    """Triés comme des chemins, Windows ignore la casse et Linux non : l'empreinte de l'hôte Windows et celle
+    de la VM différaient, et chaque tâche relançait le travailleur. L'ordre suit le texte du chemin relatif."""
+    from pathlib import PureWindowsPath
+    (tmp_path / "pyproject.toml").write_text("x")
+    for nom in ("src/a/CV.docx", "src/a/b.py", "src/a/Lettre.docx", "src/A2/z.py", "config/settings.yaml"):
+        (tmp_path / nom).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / nom).write_text(nom)
+    ordre = [f.relative_to(tmp_path).as_posix() for f in vm._fichiers_du_code(tmp_path)]
+    assert ordre == ["pyproject.toml", "src/A2/z.py", "src/a/CV.docx", "src/a/Lettre.docx", "src/a/b.py",
+                     "config/settings.yaml"]
+    assert ordre[1:5] != sorted(ordre[1:5], key=PureWindowsPath)       # ce que donnait le tri des chemins sous Windows
