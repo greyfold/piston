@@ -431,3 +431,158 @@ def test_connexion_refusee_disque_plein(lima, monkeypatch):
 def test_espace_inconnu_ne_bloque_rien(monkeypatch):
     monkeypatch.setattr(vm, "espace_libre_go", lambda: None)
     assert vm.disque_plein(15) is None
+
+
+# --- Le travailleur ne répond pas : ce qu'en voit la VM, gardé dans le diagnostic ------------------
+
+
+class _Hyperviseur:
+    """Un hyperviseur dont seule la sonde du travailleur répond (sortie de SONDER_TRAVAILLEUR)."""
+
+    def __init__(self, sortie=None, echec=None):
+        self.sortie, self.echec, self.scripts = sortie, echec, []
+
+    def shell(self, script, timeout=600, root=False, **kw):
+        self.scripts.append(script)
+        if self.echec:
+            raise self.echec
+        return subprocess.CompletedProcess([], 0, stdout=self.sortie, stderr="")
+
+
+def _injoignable(message="travailleur injoignable (ConnectError)", cause=None):
+    from jobsearch import moteur
+    ex = moteur.MoteurImpossible(message)
+    ex.__cause__ = cause
+    return ex
+
+
+def _connexion_refusee():
+    import httpx
+    return _injoignable(cause=httpx.ConnectError("refusé"))
+
+
+@pytest.fixture
+def sonde(monkeypatch, tmp_path):
+    monkeypatch.setattr(vm, "DATA", tmp_path)
+    monkeypatch.setattr("jobsearch.travailleur.jeton.DATA", tmp_path)
+
+    def poser(sortie=None, echec=None):
+        h = _Hyperviseur(sortie, echec)
+        monkeypatch.setattr(vm, "hyperviseur", lambda: h)
+        return h
+    return poser
+
+
+def _journal_vm(tmp_path):
+    f = tmp_path / "logs" / "vm.log"
+    return f.read_text(encoding="utf-8") if f.exists() else ""
+
+
+def test_travailleur_arrete_au_lancement(sonde, tmp_path):
+    jeton = "Abcdefghijklmnopqrstuvwxyz0123456789"
+    h = sonde("processus=aucun\nsonde=impossible\n--- journal\nTraceback (most recent call last):\n"
+              "OSError: [Errno 98] address already in use\nvaleur %s\n" % jeton)
+    m = vm.travailleur_injoignable(_connexion_refusee())
+    assert m.startswith("le travailleur s'est arrêté juste après son lancement, port 8776")
+    assert str(tmp_path / "partage-vm" / "logs" / "travailleur.log") in m      # le vrai journal, dans le partage
+    assert "Traceback" not in m and "Errno" not in m                          # jamais de sortie brute à l'écran
+    j = _journal_vm(tmp_path)
+    assert "hôte « connexion refusée »" in j and "processus=aucun" in j
+    assert "travailleur.log | OSError: [Errno 98] address already in use" in j
+    assert jeton not in j and "[masqué]" in j                                 # suite opaque jamais recopiée
+    assert "8776" in h.scripts[0] and "/donnees/logs/travailleur.log" in h.scripts[0]
+    assert "Authorization" not in h.scripts[0] and "jeton" not in h.scripts[0].lower()   # sonde sans jeton
+
+
+def test_travailleur_vivant_sans_ecoute(sonde):
+    sonde("processus=123\necoute=non\nhttp=aucune\n--- journal\n")
+    assert "tourne dans la machine virtuelle mais n'écoute pas" in vm.travailleur_injoignable(_connexion_refusee())
+
+
+def test_travailleur_joignable_dans_la_vm_mais_pas_depuis_l_hote(sonde, tmp_path):
+    sonde("processus=123\necoute=oui\nhttp=401\n--- journal\nINFO: Uvicorn running on http://127.0.0.1:8776\n")
+    m = vm.travailleur_injoignable(_connexion_refusee())
+    assert "répond dans la machine virtuelle, mais pas depuis l'ordinateur (connexion refusée)" in m
+    assert "relais des ports" in m and "http=401" in _journal_vm(tmp_path)
+
+
+def test_travailleur_repond_par_une_erreur(sonde):
+    sonde("processus=123\necoute=oui\nhttp=401\n--- journal\n")
+    assert "répond, mais par une erreur (jeton refusé (HTTP 401))" in vm.travailleur_injoignable(
+        _injoignable("travailleur : jeton refusé"))
+    assert "par une erreur (HTTP 500)" in vm.travailleur_injoignable(_injoignable("travailleur : HTTP 500"))
+
+
+def test_raison_de_l_hote_sans_texte_brut():
+    import httpx
+    assert vm._raison_hote(None) == "aucun essai"
+    assert vm._raison_hote(_injoignable(cause=httpx.ReadTimeout("t"))) == "pas de réponse dans le délai"
+    assert vm._raison_hote(_injoignable(cause=httpx.RemoteProtocolError("x"))) == "connexion coupée (RemoteProtocolError)"
+    assert vm._raison_hote(RuntimeError("chemin C:\\Users\\quelqu'un")) == "erreur RuntimeError"
+
+
+def test_sonde_impossible_ne_masque_pas_l_echec(sonde, tmp_path):
+    sonde(echec=subprocess.TimeoutExpired("wsl.exe", 60))
+    m = vm.travailleur_injoignable(_connexion_refusee())
+    assert m.startswith("le travailleur ne répond pas (connexion refusée), port 8776")
+    assert "sonde=impossible (TimeoutExpired)" in _journal_vm(tmp_path)
+
+
+def test_lancement_garde_le_dernier_echec(lima, monkeypatch, tmp_path):
+    """L'attente ne masque plus l'exception du dernier essai : l'échec de l'étape « lancement » la nomme."""
+    monkeypatch.setattr(vm, "travailleur_etat", lambda: (_ for _ in ()).throw(_connexion_refusee()))
+    with pytest.raises(vm.VMImpossible, match="connexion refusée"):
+        vm.demarrer(attente_s=0.05)
+    e = vm.avancement()
+    assert e["erreur"] and "connexion refusée" in vm.diagnostic()["erreur"]
+    assert "travailleur injoignable sur le port 8776" in _journal_vm(tmp_path)
+
+
+def test_ce_qui_doit_durer_part_dans_sa_propre_session():
+    """Sous WSL, un `nohup … &` meurt avec la session wsl.exe qui l'a lancé (microsoft/WSL#5143, constaté le
+    12.12.2026) : travailleur, écran, Chrome et relais partent par `setsid -f`, entrée sur /dev/null."""
+    import re
+    from jobsearch.vm import wsl
+    lancer = vm.LANCER % {"donnees": "/donnees", "code": "c", "port": 8776, "ecran": 8777, "vnc": 5901, "devtools": 9222}
+    isoler = wsl.ISOLER % {"netns": "n", "hote": "10.200.0.1", "isolee": "10.200.0.2", "compte": "piston",
+                           "donnees": "/donnees", "vnc": 5901, "devtools": 9222}
+    for script in (lancer, isoler):
+        assert "nohup" not in script and not re.search(r"2>&1 &(\s|$)", script)
+    for commande in ("Xvnc", "openbox", "google-chrome", "websockify", '"$HOME/venv/bin/jobsearch" travailleur'):
+        assert re.search(r"setsid -f " + re.escape(commande), lancer), commande
+    assert lancer.rstrip().endswith('travailleur.log 2>&1 < /dev/null')
+    # ISOLER (root) : écran et Chrome par D (setsid -f au nom du compte), relais socat par setsid -f
+    assert "U setsid -f sh -c 'exec \"$@\" >> \"$0\" 2>&1'" in isoler
+    for commande in ("ecran.log Xvnc", "ecran.log openbox", "chrome.log google-chrome"):
+        assert "D /donnees/logs/" + commande in isoler, commande
+    for port in (9222, 5901):
+        assert "U setsid -f socat TCP-LISTEN:%d" % port in isoler
+
+
+def test_journaux_de_la_vm_au_compte_jamais_ouverts_par_root():
+    """Créés par root sous WSL, les journaux lui restaient (drvfs, 700/600) : le compte ne pouvait plus y écrire
+    et le travailleur ne démarrait pas (« /donnees/logs/ecran.log: Permission denied », CI du 12.12.2026)."""
+    import re
+    from jobsearch.vm import wsl
+    isoler = wsl.ISOLER % {"netns": "n", "hote": "10.200.0.1", "isolee": "10.200.0.2", "compte": "piston",
+                           "donnees": "/donnees", "vnc": 5901, "devtools": 9222}
+    monter = wsl.MONTER % {"donnees": "/donnees", "source": "D:/partage-vm", "compte": "piston"}
+    assert not re.search(r">>? */donnees", isoler) and "mkdir -p /donnees/logs" not in isoler   # root n'y écrit rien
+    assert "if [ -L /donnees/logs ]; then rm -f /donnees/logs; fi" in monter                    # pas de lien suivi
+    assert "chown -h $U:$G /donnees/logs && chmod 700 /donnees/logs" in monter
+    assert "find /donnees/logs -maxdepth 1 -type f ! -user $U -exec chown -h $U:$G {} +" in monter
+    assert monter.index("mount -t drvfs") < monter.index("chown -h")                          # après le montage
+
+
+def test_empreinte_du_code_dans_le_meme_ordre_partout(tmp_path):
+    """Triés comme des chemins, Windows ignore la casse et Linux non : l'empreinte de l'hôte Windows et celle
+    de la VM différaient, et chaque tâche relançait le travailleur. L'ordre suit le texte du chemin relatif."""
+    from pathlib import PureWindowsPath
+    (tmp_path / "pyproject.toml").write_text("x")
+    for nom in ("src/a/CV.docx", "src/a/b.py", "src/a/Lettre.docx", "src/A2/z.py", "config/settings.yaml"):
+        (tmp_path / nom).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / nom).write_text(nom)
+    ordre = [f.relative_to(tmp_path).as_posix() for f in vm._fichiers_du_code(tmp_path)]
+    assert ordre == ["pyproject.toml", "src/A2/z.py", "src/a/CV.docx", "src/a/Lettre.docx", "src/a/b.py",
+                     "config/settings.yaml"]
+    assert ordre[1:5] != sorted(ordre[1:5], key=PureWindowsPath)       # ce que donnait le tri des chemins sous Windows

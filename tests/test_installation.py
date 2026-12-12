@@ -522,8 +522,9 @@ def test_ecran_de_preparation_du_systeme(neuve, monkeypatch):
     page = web.get("/demarrage").text
     assert 'action="/demarrage/preparer"' in page and "Relancer le démarrage" not in page
     assert "wsl --install" not in page and "PowerShell" not in page
-    assert 'action="/demarrage/preparer" class="boutons"><button type="submit" class="go">Préparer ton PC' in page \
-        or 'action="/demarrage/preparer" class="boutons"><button type="submit" class="go">Préparer ton Mac' in page
+    from jobsearch import hote
+    assert ('action="/demarrage/preparer" class="boutons"><button type="submit" class="go">Préparer %s'
+            % hote.libelle("ton")) in page                  # ton PC, ton Mac, ton ordinateur (Linux, en CI)
     prep["etat"] = "en_cours"
     page = web.get("/demarrage").text
     assert 'data-suivi-preparation="en_cours"' in page and "clique sur Oui" in page.replace("Clique", "clique")

@@ -3,6 +3,25 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
+## 0.7.3 — 2026-12-12 (version d'essai)
+
+### Corrigé
+
+- **Windows : la machine virtuelle n'était jamais « prête »** : le lancement échouait au bout d'une minute
+  (« le travailleur ne répond pas sur le port 8776 »). Deux causes : WSL arrêtait le travailleur dès la fin de la commande qui le lançait, et le dossier
+  des journaux, créé par l'administrateur de la machine virtuelle, refusait au travailleur d'y écrire son journal,
+  si bien qu'il ne démarrait même pas. Le travailleur, l'écran, Chrome et leurs relais partent maintenant dans leur
+  propre session, et les journaux appartiennent au compte qui les écrit.
+- **Windows : le travailleur semblait toujours périmé** : l'ordinateur et la machine virtuelle ne calculaient pas la
+  même empreinte du code (ordre des fichiers différent selon la casse) ; chaque tâche confiée à l'IA relançait le
+  travailleur et coupait ce qu'il faisait.
+- **Lancement du travailleur en échec** : au lieu d'un « ne répond pas » générique, le message dit ce que l'hôte a
+  reçu au dernier essai et ce qu'en voit la machine virtuelle (travailleur arrêté, vivant sans écoute, joignable
+  dans la VM mais pas depuis l'ordinateur, réponse en erreur). Le détail et la fin du journal du travailleur,
+  nettoyée, vont dans `logs/vm.log`. Le message indique le vrai journal, `partage-vm/logs/travailleur.log`.
+- **Journal de connexion à l'IA** : seuls les noms de paramètres OAuth connus sont écrits ; les autres sont
+  comptés, jamais recopiés.
+
 ## 0.7.2 — 2026-12-11 (version d'essai)
 
 ### Ajouté

@@ -184,13 +184,16 @@ def copie_du_code(dest):
 
 
 def _fichiers_du_code(racine):
-    """Les fichiers que `copie_du_code` emporte, dans un ordre stable."""
+    """Les fichiers que `copie_du_code` emporte, dans le même ordre sur tous les systèmes : triés sur leur
+    chemin relatif en texte. Triés comme des chemins, Windows ignore la casse et Linux non : l'hôte Windows
+    et la VM ne calculaient pas la même empreinte (CV.docx, Lettre.docx…), le travailleur semblait toujours
+    périmé et chaque tâche le relançait (test WSL2 du 12.12.2026)."""
     racine = Path(racine)
     yield racine / "pyproject.toml"
     for d in ("src", "config"):
-        for f in sorted((racine / d).rglob("*")):
-            if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc":
-                yield f
+        fichiers = [f for f in (racine / d).rglob("*")
+                    if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"]
+        yield from sorted(fichiers, key=lambda f: f.relative_to(racine).as_posix())
 
 
 def empreinte_code(racine=None):
@@ -601,13 +604,85 @@ def _demarrer_suivi(a, i, attente_s):
                      "vnc": PORT_VNC, "devtools": PORT_DEVTOOLS}, timeout=120)
     hyperviseur().garder_allumee()
     fin = time.monotonic() + attente_s
+    dernier = None
     while time.monotonic() < fin:
         try:
             return travailleur_etat()
-        except Exception:
+        except Exception as ex:
+            dernier = ex
             time.sleep(1)
-    raise VMImpossible("le travailleur ne répond pas sur le port %d (journal : %s)"
-                       % (port(), DATA / "logs" / "travailleur.log"))
+    raise VMImpossible(travailleur_injoignable(dernier))
+
+
+def journal_travailleur():
+    """Où le travailleur écrit son journal, vu de l'hôte : dans le dossier partagé (la VM écrit dans
+    /donnees/logs), pas dans les journaux de l'application."""
+    return jeton_vm.partage() / "logs" / "travailleur.log"
+
+
+def _raison_hote(ex):
+    """Ce que l'hôte a reçu au dernier essai, en clair : jamais le texte brut de l'exception."""
+    import httpx
+    cause = ex.__cause__ if ex is not None and ex.__cause__ is not None else ex
+    if ex is None:
+        return "aucun essai"
+    if isinstance(cause, httpx.ConnectError):
+        return "connexion refusée"
+    if isinstance(cause, httpx.TimeoutException):
+        return "pas de réponse dans le délai"
+    if isinstance(cause, httpx.HTTPError):
+        return "connexion coupée (%s)" % type(cause).__name__
+    texte = str(ex)
+    if "jeton refusé" in texte:
+        return "jeton refusé (HTTP 401)"
+    if texte.startswith("travailleur : HTTP "):
+        return texte.split(" : ", 1)[1]
+    return "erreur %s" % type(ex).__name__
+
+
+def _sonde(texte):
+    """La sortie de SONDER_TRAVAILLEUR : ({processus, ecoute, http}, lignes du journal)."""
+    tete, _, journal = (texte or "").replace("\r", "").partition("--- journal")
+    valeurs = dict(l.split("=", 1) for l in tete.splitlines() if "=" in l)
+    return valeurs, [l for l in journal.splitlines() if l.strip()]
+
+
+def _nettoyer_ligne(ligne, n=300):
+    """Une ligne du journal du travailleur, pour logs/vm.log : sans suite opaque longue (jeton, clé, code)."""
+    import re
+    return re.sub(r"[A-Za-z0-9_\-+/=.]{24,}", "[masqué]", ligne)[:n]
+
+
+def travailleur_injoignable(dernier):
+    """Le message de l'échec du lancement : ce que l'hôte a reçu au dernier essai et ce qu'en voit la VM
+    (processus arrêté, vivant sans écoute, joignable dans la VM mais pas depuis l'hôte, réponse en erreur).
+    Le détail (sonde, fin du journal du travailleur, nettoyée) va dans logs/vm.log ; le message reste
+    une phrase, sans sortie brute ni secret."""
+    raison = _raison_hote(dernier)
+    try:
+        r = hyperviseur().shell(invite.SONDER_TRAVAILLEUR % {"port": port(), "donnees": DONNEES}, timeout=60)
+        sonde, journal = _sonde(r.stdout)
+    except Exception as ex:                      # la sonde ne doit jamais masquer l'échec lui-même
+        sonde, journal = {"sonde": "impossible (%s)" % type(ex).__name__}, []
+    journal_vm("travailleur injoignable sur le port %d : hôte « %s » ; VM : %s" % (
+        port(), raison, ", ".join("%s=%s" % kv for kv in sorted(sonde.items())) or "rien"))
+    for ligne in journal:
+        journal_vm("travailleur.log | %s" % _nettoyer_ligne(ligne))
+    vivant = sonde.get("processus", "aucun") != "aucun"
+    http_vm = sonde.get("http", "aucune")
+    if sonde.get("processus") == "aucun":
+        cas = "le travailleur s'est arrêté juste après son lancement"
+    elif "jeton refusé" in raison or raison.startswith("HTTP "):
+        cas = "le travailleur répond, mais par une erreur (%s)" % raison
+    elif vivant and sonde.get("ecoute") == "non":
+        cas = "le travailleur tourne dans la machine virtuelle mais n'écoute pas sur son port"
+    elif vivant and http_vm.isdigit():
+        cas = ("le travailleur répond dans la machine virtuelle, mais pas depuis l'ordinateur (%s) : "
+               "le relais des ports de la machine virtuelle ne fonctionne pas" % raison)
+    else:
+        cas = "le travailleur ne répond pas (%s)" % raison
+    return "%s, port %d (détail dans le journal de la machine virtuelle ; journal du travailleur : %s)" % (
+        cas, port(), journal_travailleur())
 
 
 def etat_a_jour():
