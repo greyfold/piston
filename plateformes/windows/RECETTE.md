@@ -31,7 +31,11 @@ aide. Noter l'heure de chaque étape : le temps jusqu'au premier dossier est le 
 ## Installation et premier lancement
 
 - [ ] L'installateur s'ouvre sans droits d'administrateur (installation pour le compte).
-- [ ] Sans WSL : l'écran de démarrage dit d'exécuter `wsl --install --no-distribution` puis de redémarrer.
+- [ ] Sans WSL : l'écran de démarrage explique la préparation sans aucune commande ; « Préparer mon PC »
+      fait apparaître la demande de Windows au premier plan (pas seulement dans la barre des tâches) ; « Non »
+      ramène à l'écran avec un message clair ; « Oui » active WSL puis propose « Redémarrer maintenant ».
+- [ ] Après le redémarrage : Piston se rouvre tout seul, fenêtre visible, et crée sa machine sans rien demander.
+- [ ] Virtualisation coupée dans le BIOS : l'écran le dit en mots simples, sans commande à taper.
 - [ ] Avec WSL : `/demarrage` montre les étapes (création, système, application, lancement), la barre et le
       temps restant ; « Continuer sans attendre » ouvre l'application, le bandeau suit l'avancement.
 - [ ] Une étape plus longue que prévu le dit (« prend plus de temps que prévu ») sans que la barre se fige ;

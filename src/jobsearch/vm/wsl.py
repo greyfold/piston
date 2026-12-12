@@ -32,7 +32,6 @@ import hashlib
 import io
 import os
 import platform
-import re
 import subprocess
 import tarfile
 from pathlib import Path
@@ -168,21 +167,52 @@ def _wsl(*args, input=None, **kw):
     try:
         r = v.EXECUTER(["wsl.exe", *args], input=input, **kw)
     except FileNotFoundError:
-        raise v.VMImpossible(PAS_DE_WSL)
-    return subprocess.CompletedProcess(r.args, r.returncode, stdout=_decoder(r.stdout), stderr=_decoder(r.stderr))
+        raise v.VMImpossible(PAS_DE_WSL, besoin="activer")
+    res = subprocess.CompletedProcess(r.args, r.returncode, stdout=_decoder(r.stdout), stderr=_decoder(r.stderr))
+    if res.returncode != 0 and _sans_virtualisation((res.stdout or "") + (res.stderr or "")):
+        v.journal_vm("wsl.exe %s : %s" % (args[0] if args else "", ((res.stderr or "") + (res.stdout or "")).replace("\r", "").strip()))
+        raise v.VMImpossible(SANS_VIRTUALISATION, besoin="virtualisation")
+    return res
 
 
-PAS_DE_WSL = ("WSL n'est pas installé sur ce PC : ouvre PowerShell en administrateur, tape "
-              "« wsl --install --no-distribution », redémarre le PC, puis rouvre l'application")
+# Aucun de ces messages ne demande de taper une commande : l'écran de démarrage fait la préparation
+# lui-même (bouton, accord de Windows, redémarrage), voir `preparer`.
+PAS_DE_WSL = ("Windows doit d'abord activer sa fonction de machine virtuelle (WSL). Cela se fait une seule "
+              "fois, depuis l'application, avec ton accord et un redémarrage du PC")
+SANS_VIRTUALISATION = ("Windows ne peut pas encore faire tourner de machine virtuelle sur ce PC : sa fonction "
+                       "« Plateforme de machine virtuelle » ou la virtualisation du processeur est désactivée")
+
+# Ce que wsl.exe écrit quand la virtualisation manque (HCS_E_HYPERV_NOT_INSTALLED, 0x80370102) : la
+# Plateforme de machine virtuelle n'est pas activée, ou la virtualisation est coupée dans le BIOS du PC.
+_SIGNES_SANS_VIRTUALISATION = ("hcs_e_hyperv_not_installed", "0x80370102", "hcs_e_service_not_available",
+                               "virtual machine platform", "plateforme de machine virtuelle",
+                               "required feature is not installed", "fonctionnalité requise n'est pas installée")
+
+
+def _refus(quoi, r):
+    """Windows ou la VM a refusé : la sortie entière va dans le journal (logs/vm.log), l'écran ne montre qu'une
+    phrase simple. Jamais la sortie brute de wsl.exe à l'écran : codes d'erreur, liens, vouvoiement de Microsoft."""
+    v = _vm()
+    sortie = ((r.stderr or "") + "\n" + (r.stdout or "")).replace("\r", "").strip()
+    v.journal_vm("%s : %s" % (quoi, sortie))
+    return v.VMImpossible("%s (le détail est dans le journal de la machine virtuelle)" % quoi)
+
+
+def _sans_virtualisation(texte):
+    t = (texte or "").lower()
+    return any(m in t for m in _SIGNES_SANS_VIRTUALISATION)
 
 
 def _noms(*options):
     r = _wsl("--list", "--quiet", *options, timeout=60)
     if r.returncode != 0:
         if not options:
-            texte = ((r.stdout or "") + (r.stderr or "")).replace("\u2019", "'")
-            if "--install" in texte or "not installed" in texte.lower() or "n'est pas installé" in texte.lower():
-                raise _vm().VMImpossible(PAS_DE_WSL)
+            texte = ((r.stdout or "") + (r.stderr or "")).replace("\u2019", "'").lower()
+            # WSL activé mais sans distribution : son message propose aussi « wsl.exe --install <Distro> ».
+            if "no installed distributions" in texte or "aucune distribution" in texte:
+                return []
+            if "--install" in texte or "not installed" in texte or "n'est pas installé" in texte:
+                raise _vm().VMImpossible(PAS_DE_WSL, besoin="activer")
         return []
     return [l.strip().strip("\x00") for l in (r.stdout or "").replace("\x00", "").splitlines() if l.strip()]
 
@@ -243,17 +273,6 @@ def _image(dossier):
     return cible
 
 
-def message_wsl(texte, n=300):
-    """Le message d'erreur de wsl.exe, pour l'écran : sa phrase et son code (« Wsl/Service/…/HCS_E_… »), sans le
-    renvoi de Microsoft vers son suivi qui les suit, sur une ligne. Coupé par le début, il ne commencerait plus
-    par la phrase qui dit ce qui ne va pas : on garde le début, au plus `n` caractères, coupés entre deux mots."""
-    t = " ".join(str(texte or "").split())
-    code = re.search(r"\bWsl/[\w/]+", t)
-    if code:
-        t = t[:code.end()]
-    return t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
-
-
 def creer(timeout=1800):
     v = _vm()
     _noms()                                          # WSL absent : message clair avant tout téléchargement
@@ -262,7 +281,7 @@ def creer(timeout=1800):
     dossier.mkdir(parents=True, exist_ok=True)
     r = _wsl("--import", distribution(), str(dossier), str(image), "--version", "2", timeout=timeout)
     if r.returncode != 0:
-        raise v.VMImpossible("import refusé par WSL : %s" % message_wsl(r.stderr or r.stdout))
+        raise _refus("Windows a refusé de créer la machine virtuelle", r)
     _durcir()
     return "Machine virtuelle « %s » créée (%s)." % (distribution(), dossier)
 
@@ -272,7 +291,7 @@ def _durcir():
     v = _vm()
     r = shell(CONFIGURER % {"compte": COMPTE, "donnees": invite.DONNEES}, root=True, timeout=120)
     if r.returncode != 0:
-        raise v.VMImpossible("configuration de la VM refusée : %s" % ((r.stderr or "").strip()[-300:]))
+        raise _refus("la configuration de la machine virtuelle a échoué", r)
     if "change" in (r.stdout or ""):
         _wsl("--terminate", distribution(), timeout=60)
 
@@ -319,7 +338,7 @@ def copier(dossier, destination):
              'rm -rf "$HOME/%s" && mkdir -p "$HOME/%s" && tar -xf - -C "$HOME/%s"' % ((destination,) * 3),
              input=tampon.getvalue(), timeout=300)
     if r.returncode != 0:
-        raise v.VMImpossible("copie du code refusée : %s" % (r.stderr or "").strip()[-300:])
+        raise _refus("la copie de l'application dans la machine virtuelle a échoué", r)
 
 
 def ports_a_jour(i):
@@ -423,3 +442,118 @@ def supprimer():
     _wsl("--unregister", distribution(), timeout=300)
     import shutil
     shutil.rmtree(v.DATA / "wsl" / distribution(), ignore_errors=True)
+
+
+# --- Préparer Windows, une fois : activer WSL, puis redémarrer -----------------------------------
+#
+# La personne n'a rien à taper : l'écran de démarrage lance `wsl.exe --install --no-distribution` avec les
+# droits d'administrateur (Windows demande son accord), puis redémarre le PC et Piston se rouvre à la
+# session suivante. L'état est noté dans `vm/preparation.json`, avec l'heure de démarrage du PC : un
+# redémarrage le rend caduc.
+
+PREPARER = ("--install", "--no-distribution")
+MEME_SESSION_S = 120          # écart toléré sur l'heure de démarrage du PC (horloge ajustée)
+
+
+def _hote():
+    from ..hote import windows
+    return windows
+
+
+def _fichier_preparation():
+    return _vm().DATA / "vm" / "preparation.json"
+
+
+def _demarrage_pc():
+    import psutil
+    return psutil.boot_time()
+
+
+def _vivant(pid):
+    import psutil
+    try:
+        return bool(pid) and psutil.pid_exists(pid)
+    except psutil.Error:
+        return False
+
+
+def _ecrire_preparation(**etat):
+    import json
+    import time
+    f = _fichier_preparation()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    etat.setdefault("quand", time.time())
+    etat.setdefault("demarrage_pc", _demarrage_pc())
+    f.write_text(json.dumps(etat, ensure_ascii=False), encoding="utf-8")
+
+
+def _lire_preparation():
+    import json
+    try:
+        return json.loads(_fichier_preparation().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def preparation(besoin):
+    """{"besoin", "etat", "detail", "deja"} : `etat` vaut a_faire, en_cours (Windows attend l'accord ou active
+    WSL), refusee (la personne a dit non), echec, a_redemarrer ; `deja` : WSL a été activé et le PC
+    redémarré, mais Windows ne fait toujours pas tourner la VM."""
+    e = _lire_preparation()
+    meme_session = bool(e) and abs((e.get("demarrage_pc") or 0) - _demarrage_pc()) < MEME_SESSION_S
+    etat = e.get("etat") if meme_session else None
+    if etat == "en_cours" and not _vivant(e.get("pid")):
+        etat = None                                  # l'application a été fermée pendant l'activation
+    if besoin == "virtualisation" and etat != "en_cours" and _redemarrage_attendu():
+        # WSL est là mais ne tourne pas encore : Windows attend un redémarrage pour finir de l'activer. Demandé à
+        # Windows, pas à notre note, que l'effacement des données (ou une activation hors de Piston) fait perdre.
+        etat = "a_redemarrer"
+    return {"besoin": besoin, "etat": etat or "a_faire", "detail": e.get("detail") if etat else None,
+            "deja": bool(e) and not meme_session and e.get("etat") == "a_redemarrer"}
+
+
+def preparer():
+    """Lance l'activation de WSL en arrière-plan ; faux si elle est déjà en cours."""
+    import threading
+    if preparation(None)["etat"] == "en_cours":
+        return False
+    _ecrire_preparation(etat="en_cours", pid=os.getpid())
+    _vm().journal_vm("préparation de Windows : activation de WSL demandée")
+    threading.Thread(target=_activer, name="activer-wsl", daemon=True).start()
+    return True
+
+
+def _activer():
+    v = _vm()
+    try:
+        code = _hote().en_administrateur("wsl.exe", " ".join(PREPARER))
+    except Exception as ex:
+        _ecrire_preparation(etat="echec", detail=str(ex) or type(ex).__name__)
+        v.journal_vm("préparation de Windows : échec (%s)" % ex)
+        return
+    if code is None:
+        _ecrire_preparation(etat="refusee")
+        v.journal_vm("préparation de Windows : accord refusé")
+    elif code == 0:
+        _ecrire_preparation(etat="a_redemarrer")
+        v.journal_vm("préparation de Windows : WSL activé, redémarrage du PC à faire")
+    else:
+        _ecrire_preparation(etat="echec", detail="Windows a répondu par le code %d" % code)
+        v.journal_vm("préparation de Windows : échec, code %d" % code)
+
+
+def _redemarrage_attendu():
+    try:
+        return bool(_hote().redemarrage_en_attente())
+    except Exception:
+        return False
+
+
+def redemarrer_ordinateur():
+    """Redémarre le PC si l'activation l'attend ; Piston se rouvre à la session suivante (l'enveloppe donne
+    son chemin dans PISTON_APPLICATION)."""
+    if preparation(None)["etat"] != "a_redemarrer" and not _redemarrage_attendu():
+        return False
+    _vm().journal_vm("préparation de Windows : redémarrage du PC")
+    _hote().redemarrer(rouvrir=os.environ.get("PISTON_APPLICATION"))
+    return True

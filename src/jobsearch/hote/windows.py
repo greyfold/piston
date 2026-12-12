@@ -368,3 +368,79 @@ def proteger_dossier(chemin, executer=None):
 def version_systeme():
     import platform
     return platform.version()
+
+
+# --- Préparer Windows pour la machine virtuelle (vm/wsl.py) ---------------------------------------
+
+ERREUR_ANNULEE = 1223             # ERROR_CANCELLED : la personne a répondu « Non » à Windows
+
+
+def en_administrateur(programme, parametres=""):
+    """Lance `programme` avec les droits d'administrateur et attend sa fin : Windows demande d'abord l'accord
+    de la personne (contrôle de compte d'utilisateur). Rend le code de sortie, ou None si elle a refusé.
+    La demande est rattachée à la fenêtre au premier plan (celle de Piston, où l'on vient de cliquer) :
+    sinon Windows la laisse clignoter dans la barre des tâches. Le programme tourne sans fenêtre."""
+    import ctypes
+    from ctypes import wintypes
+
+    class SHELLEXECUTEINFOW(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("fMask", ctypes.c_ulong), ("hwnd", wintypes.HWND),
+                    ("lpVerb", wintypes.LPCWSTR), ("lpFile", wintypes.LPCWSTR),
+                    ("lpParameters", wintypes.LPCWSTR), ("lpDirectory", wintypes.LPCWSTR),
+                    ("nShow", ctypes.c_int), ("hInstApp", wintypes.HINSTANCE), ("lpIDList", ctypes.c_void_p),
+                    ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY), ("dwHotKey", wintypes.DWORD),
+                    ("hIconOrMonitor", wintypes.HANDLE), ("hProcess", wintypes.HANDLE)]
+
+    SEE_MASK_NOCLOSEPROCESS, SEE_MASK_FLAG_NO_UI, SW_HIDE, INFINI = 0x40, 0x400, 0, 0xFFFFFFFF
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(SHELLEXECUTEINFOW)]
+    shell32.ShellExecuteExW.restype = wintypes.BOOL
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    user32.GetForegroundWindow.restype = wintypes.HWND
+
+    info = SHELLEXECUTEINFOW()
+    info.cbSize = ctypes.sizeof(info)
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI
+    info.hwnd = user32.GetForegroundWindow()
+    info.lpVerb, info.lpFile, info.lpParameters, info.nShow = "runas", programme, parametres, SW_HIDE
+    if not shell32.ShellExecuteExW(ctypes.byref(info)):
+        erreur = ctypes.get_last_error()
+        if erreur == ERREUR_ANNULEE:
+            return None
+        raise ctypes.WinError(erreur)
+    try:
+        kernel32.WaitForSingleObject(info.hProcess, INFINI)
+        code = wintypes.DWORD()
+        kernel32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
+        return ctypes.c_int32(code.value).value            # wsl.exe rend aussi des codes négatifs
+    finally:
+        kernel32.CloseHandle(info.hProcess)
+
+
+def redemarrage_en_attente():
+    """Vrai si Windows attend un redémarrage pour finir d'installer ou d'activer une fonction (servicing :
+    clé RebootPending, lisible sans droits d'administrateur)."""
+    import winreg
+    try:
+        winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                       r"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending").Close()
+        return True
+    except OSError:
+        return False
+
+
+def redemarrer(rouvrir=None, executer=None):
+    """Redémarre le PC. `rouvrir` : le programme à lancer une fois, à la session suivante (RunOnce du compte,
+    sans droits d'administrateur). Sans délai, donc sans forcer : une application qui a du travail non
+    enregistré le dit, comme pour un redémarrage depuis le menu Démarrer."""
+    if rouvrir:
+        import winreg
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER,
+                              r"Software\Microsoft\Windows\CurrentVersion\RunOnce") as cle:
+            winreg.SetValueEx(cle, "Piston", 0, winreg.REG_SZ, '"%s"' % rouvrir)
+    (executer or subprocess.run)(["shutdown.exe", "/r", "/t", "0"], check=True, timeout=60,
+                                 creationflags=CREATE_NO_WINDOW)

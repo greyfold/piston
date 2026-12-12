@@ -3,7 +3,14 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
-## Prochaine version
+## 0.7.2 — 2026-12-11 (version d'essai)
+
+### Ajouté
+
+- **Windows : préparer le PC depuis l'application** : quand WSL manque, l'écran de démarrage propose « Préparer
+  ton PC » au lieu d'une relance vouée à l'échec. Windows demande l'accord de la personne, active WSL, puis
+  « Redémarrer maintenant » redémarre le PC et Piston se rouvre seul. Plus aucune commande à taper. Un
+  redémarrage déjà attendu par Windows est reconnu, et la virtualisation coupée dans le BIOS est expliquée.
 
 ### Modifié
 
@@ -14,6 +21,12 @@ l'application est en essai et peut changer d'une version à l'autre.
 
 ### Corrigé
 
+- **Windows : erreurs de WSL** : l'écran ne montre plus la sortie brute de `wsl.exe` (code d'erreur, lien
+  GitHub de Microsoft), qui débordait de son cadre et commençait au milieu d'un mot : une phrase simple, et le
+  détail dans `logs/vm.log`. Le texte d'une erreur reste dans sa carte.
+- **Conditions d'utilisation** : elles ne sont plus redemandées juste après avoir été acceptées sous Windows
+  (profil momentanément illisible pendant son remplacement), et elles passent avant toute page, pas seulement
+  avant « Aujourd'hui » : l'accueil ne se fait plus avant elles.
 - **Démarrage de la machine virtuelle** (retours des premiers testeurs sous Windows) : la barre ne se fige plus
   à 95 % quand une étape dure plus que prévu ; l'écran le dit (« prend plus de temps que prévu »), puis propose
   « Arrêter et relancer » si l'étape semble bloquée. Un échec nomme l'étape en cause et propose « Relancer le

@@ -87,7 +87,7 @@ def test_code_refuse_puis_nouvel_essai_puis_succes(choisis, tmp_path):
     assert connexion_ia.envoyer_code("abc#ancien", t1) is False          # code lié à l'ancienne tentative
     assert connexion_ia.envoyer_code("nouveau#etat2", t2)
     assert attendre(lambda: connexion_ia.etat()["etat"] == "connecte")
-    assert choisis == ["claude"]
+    assert attendre(lambda: choisis == ["claude"])         # posé juste après « connecte » et son journal
     assert recus.read_text().splitlines() == ["abc#ancien", "nouveau#etat2"]   # un code par processus
 
     j = journal()
@@ -165,7 +165,7 @@ def test_annulation_puis_relance_immediate_avec_reponse_tardive(choisis):
     assert nouveau.stdin.getvalue() == b""
     assert connexion_ia.envoyer_code("bon-code", t2)
     assert attendre(lambda: connexion_ia.etat()["etat"] == "connecte")
-    assert nouveau.stdin.getvalue() == b"bon-code\n" and choisis == ["claude"]
+    assert nouveau.stdin.getvalue() == b"bon-code\n" and attendre(lambda: choisis == ["claude"])
     assert "tentative %s · ? · processus terminé après annulation ou remplacement (statut 1)" % t1 in journal()
 
 
@@ -216,7 +216,7 @@ def test_adresse_appareil_coupee_puis_code(choisis):
     assert connexion_ia.etat()["etat"] == "preparation"
     suite.set()
     assert attendre(lambda: connexion_ia.etat()["etat"] == "connecte")
-    assert choisis == ["codex"]
+    assert attendre(lambda: choisis == ["codex"])
     assert "attente_appareil (adresse auth.openai.com, 36 caractères" in journal()
 
 

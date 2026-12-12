@@ -610,3 +610,84 @@ def test_liste_simple_rendue_en_champs(profil_de_test, web):
     assert page.count('name="recherche.entreprises"') == len(config.criteres()["sourcing"]["entreprises"]) + 1
     assert "<textarea" not in page.split('<dialog class="modale large signalement"')[0] and "Ajouter une entreprise" in page   # hors de la modale « Signaler »
 
+
+
+# --- Lecture et écriture du fichier : un profil occupé n'est pas un profil absent ------------------
+
+
+def _occupe(monkeypatch, chemin, methode, fois):
+    """`methode` (stat, read_text, replace) refuse l'accès `fois` fois sur `chemin`, comme un fichier qu'un
+    antivirus ou un autre processus tient un instant juste après son remplacement."""
+    from pathlib import Path
+    vraie, reste = getattr(Path, methode), [fois]
+
+    def refuse(self, *a, **k):
+        if Path(self) == chemin and reste[0] > 0:
+            reste[0] -= 1
+            raise PermissionError(13, "fichier occupé", str(self))
+        return vraie(self, *a, **k)
+    monkeypatch.setattr(Path, methode, refuse)
+    monkeypatch.setattr(profil, "PAUSE_REESSAI", 0)
+    return reste
+
+
+def test_profil_occupe_un_instant_n_est_pas_un_profil_vide(monkeypatch, tmp_path):
+    chemin = tmp_path / "profil.yaml"
+    monkeypatch.setenv("JOBSEARCH_PROFIL", str(chemin))
+    profil.ecrire({"identite": {"prenom": "A"}, "accueil": "en_cours"})
+    reste = _occupe(monkeypatch, chemin, "read_text", 3)
+    assert profil.charger()["identite"] == {"prenom": "A"} and reste == [0]     # relu, pas tenu pour absent
+    _occupe(monkeypatch, chemin, "stat", 1)
+    assert profil.existe() and profil.en_accueil()                              # là, même occupé
+    chemin.unlink()
+    profil.oublier()
+    assert not profil.existe() and profil.charger() == {}                       # vraiment absent : vide
+
+
+def test_profil_occupe_trop_longtemps_ne_passe_pas_pour_vide(monkeypatch, tmp_path):
+    """Plutôt une erreur qu'un profil vide en cache : avec lui, l'accueil et les conditions recommenceraient,
+    et la prochaine écriture effacerait tout le profil."""
+    chemin = tmp_path / "profil.yaml"
+    monkeypatch.setenv("JOBSEARCH_PROFIL", str(chemin))
+    profil.ecrire({"identite": {"prenom": "A"}})
+    _occupe(monkeypatch, chemin, "read_text", profil.REESSAIS)
+    with pytest.raises(PermissionError):
+        profil.charger()
+    assert profil.charger()["identite"] == {"prenom": "A"}                      # rien de faux n'est resté en cache
+
+
+def test_ecrire_attend_que_le_fichier_remplace_soit_libre(monkeypatch, tmp_path):
+    chemin = tmp_path / "profil.yaml"
+    monkeypatch.setenv("JOBSEARCH_PROFIL", str(chemin))
+    profil.ecrire({"identite": {"prenom": "A"}})
+    reste = _occupe(monkeypatch, chemin.with_suffix(".tmp"), "replace", 2)
+    profil.ecrire({"identite": {"prenom": "B"}})
+    assert reste == [0] and _lire(chemin)["identite"] == {"prenom": "B"} and not chemin.with_suffix(".tmp").exists()
+
+
+def test_une_lecture_commencee_avant_une_ecriture_ne_garde_pas_l_ancien_profil(monkeypatch, tmp_path):
+    """Une requête lit le profil pendant qu'une autre l'enregistre : l'ancien contenu ne reste pas en cache."""
+    import threading
+    chemin = tmp_path / "profil.yaml"
+    monkeypatch.setenv("JOBSEARCH_PROFIL", str(chemin))
+    profil.ecrire({"etape": "avant"})
+    lu, suite = threading.Event(), threading.Event()
+    vraie = profil._lire
+
+    def lente():
+        d = vraie()
+        lu.set()
+        suite.wait(1)                     # l'écriture a tout le temps de passer… si rien ne l'arrête
+        return d
+    monkeypatch.setattr(profil, "_lire", lente)
+    lecteur = threading.Thread(target=profil.charger)
+    lecteur.start()
+    assert lu.wait(2)
+    ecrivain = threading.Thread(target=profil.ecrire, args=({"etape": "apres"},))
+    ecrivain.start()
+    ecrivain.join(0.2)
+    suite.set()
+    lecteur.join(2)
+    ecrivain.join(2)
+    monkeypatch.setattr(profil, "_lire", vraie)
+    assert profil.charger() == {"etape": "apres"}

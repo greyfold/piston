@@ -53,7 +53,13 @@ def hyperviseur():
 
 
 class VMImpossible(Exception):
-    pass
+    """La VM ne peut pas démarrer. `besoin` : ce que le système doit préparer d'abord, une fois, avec
+    l'accord de la personne (« activer » : WSL à activer ; « virtualisation » : coupée dans le PC) ;
+    l'écran de démarrage l'accompagne au lieu de montrer une erreur."""
+
+    def __init__(self, message="", besoin=None):
+        super().__init__(message)
+        self.besoin = besoin
 
 
 # Place libre exigée sur le disque du Mac, en Go : le disque de la VM y grandit à mesure qu'elle
@@ -334,7 +340,7 @@ class Avancement:
         self._ecrire()
         self.annoncer(ETAPES[id_][1])
 
-    def finir(self, erreur=None):
+    def finir(self, erreur=None, besoin=None):
         e = self.etat
         if erreur is None:
             self._clore_etape()
@@ -346,6 +352,7 @@ class Avancement:
             journal_vm("démarrage : échec à l'étape %s après %d s : %s" % (
                 e["etape"], round(time.time() - (e["debut_etape"] or e["debut"])), erreur))
         e["etape"], e["fin"], e["erreur"] = (e["etape"] if erreur else None), time.time(), erreur
+        e["besoin"] = besoin if erreur else None
         self._ecrire()
         if erreur is None:
             journal_vm("démarrage : prêt en %d s" % round(e["fin"] - e["debut"]))
@@ -396,7 +403,8 @@ def avancement(maintenant=None):
     cours, en clair), `reste_min` (estimation), `erreur` (le dernier démarrage a échoué) et
     `etape_echouee` (l'étape où il a échoué, en clair). Pendant une étape : `ecoule_min` (depuis son
     début), `depasse` (elle dure plus que prévu, le démarrage continue) et `bloquee` (bien plus : la
-    relance est proposée)."""
+    relance est proposée). `preparation` : ce que le système doit préparer avant la VM, une fois
+    (`preparation()`), ou None."""
     e = _lire_json(_fichier_avancement(), None)
     if not e:
         return None
@@ -426,7 +434,33 @@ def avancement(maintenant=None):
             "pourcentage": 100 if fini else min(99, int(100 * fait / total)),
             "etapes": etapes, "detail": ETAPES[courante][1] if courante in ETAPES else None,
             "reste_min": max(1, round(reste / 60)) if en_cours else 0,
-            "ecoule_min": int(ecoule // 60), "depasse": depasse, "bloquee": bloquee}
+            "ecoule_min": int(ecoule // 60), "depasse": depasse, "bloquee": bloquee,
+            "preparation": preparation(e.get("besoin")) if erreur and e.get("besoin") else None}
+
+
+# --- Préparer le système, une fois (Windows : activer WSL) -------------------------------------
+
+
+def preparation(besoin):
+    """Où en est la préparation du système que demande `besoin` (VMImpossible.besoin), pour l'écran de
+    démarrage : {"besoin", "etat": a_faire|en_cours|refusee|echec|a_redemarrer, "detail", "deja"}.
+    None si l'hyperviseur n'a rien à préparer (Lima)."""
+    f = getattr(hyperviseur(), "preparation", None)
+    return f(besoin) if f else None
+
+
+def preparer():
+    """Lance la préparation du système (en arrière-plan : la personne doit d'abord donner son accord à
+    Windows). Faux si elle est déjà en cours ou si l'hyperviseur n'a rien à préparer."""
+    f = getattr(hyperviseur(), "preparer", None)
+    return bool(f and f())
+
+
+def redemarrer_ordinateur():
+    """Redémarre l'ordinateur pour finir la préparation ; l'application se rouvre à la session suivante.
+    Faux si rien n'attend de redémarrage."""
+    f = getattr(hyperviseur(), "redemarrer_ordinateur", None)
+    return bool(f and f())
 
 
 def relancer(forcer=False, attente_s=10):
@@ -484,7 +518,7 @@ def _demarrer(attente_s, annoncer):
         i = instance()
     except BaseException as ex:
         Avancement(["creation", "systeme", "installation", "lancement"], True, annoncer).finir(
-            erreur=str(ex) or type(ex).__name__)
+            erreur=str(ex) or type(ex).__name__, besoin=getattr(ex, "besoin", None))
         raise
     if i and i.get("status") == "Running":
         # VM déjà allumée (l'application a été quittée sans l'éteindre) : rien à refaire si son
@@ -505,7 +539,7 @@ def _demarrer(attente_s, annoncer):
     try:
         e = _demarrer_suivi(a, i, attente_s)
     except BaseException as ex:
-        a.finir(erreur=str(ex) or type(ex).__name__)
+        a.finir(erreur=str(ex) or type(ex).__name__, besoin=getattr(ex, "besoin", None))
         raise
     a.finir()
     return e

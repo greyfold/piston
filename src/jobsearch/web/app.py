@@ -211,6 +211,13 @@ def retour_sur(retour, defaut="/"):
     return r
 
 
+# Les conditions d'utilisation passent avant toute page, pas seulement avant Aujourd'hui : au premier lancement,
+# le superviseur mène la fenêtre à /demarrage dès la première étape de la VM, peut-être pendant que la personne
+# lit les conditions ; sans cette garde, elle faisait tout l'accueil et les retrouvait à la fin. Restent libres
+# les conditions elles-mêmes, la confidentialité (liée depuis « Signaler ») et l'API (superviseur, enveloppes).
+LIBRES_AVANT_CONDITIONS = ("/conditions", "/confidentialite")
+
+
 @app.middleware("http")
 async def garde(request: Request, call_next):
     if request.url.path.startswith("/static"):
@@ -228,6 +235,9 @@ async def garde(request: Request, call_next):
         return RedirectResponse("/connexion", status_code=303)
     if request.method == "POST" and not meme_origine(request):
         return HTMLResponse("Origine refusée.", status_code=403)
+    if request.method == "GET" and not request.url.path.startswith("/api/") \
+            and request.url.path not in LIBRES_AVANT_CONDITIONS and profil_mod.conditions_a_accepter():
+        return RedirectResponse("/conditions", status_code=303)
     try:
         return await call_next(request)
     except Exception as e:                  # gardée pour un signalement (en mémoire, anonymisée au départ)
@@ -444,8 +454,6 @@ def a_trancher_par_urgence(reg, evals):
 
 @app.get("/", response_class=HTMLResponse)
 def accueil(request: Request, ensuite: str = "", ouverture: str = ""):
-    if profil_mod.conditions_a_accepter():         # avant tout : les conditions d'utilisation, une fois par version
-        return RedirectResponse("/conditions", status_code=303)
     if profil_mod.en_accueil():                    # premier lancement : les avantages, puis l'assistant
         return RedirectResponse("/bienvenue", status_code=303)
     reg = _reg()
@@ -1623,7 +1631,7 @@ REGLAGES = ("/reglages",) + tuple(r["href"] for r in PAGES_REGLAGES)
 @app.get("/conditions", response_class=HTMLResponse)
 def conditions(request: Request, langue: str = "fr"):
     """Les conditions d'utilisation, en français (le texte qui fait foi), en anglais ou en allemand ; tant
-    qu'elles ne sont pas acceptées, la page n'a que la marque et le bouton « J'accepte » (Aujourd'hui y renvoie)."""
+    qu'elles ne sont pas acceptées, la page n'a que la marque et le bouton « J'accepte » (toute page y renvoie)."""
     a_accepter = profil_mod.conditions_a_accepter()
     return page(request, "conditions.html", a_accepter=a_accepter, accueil=a_accepter,
                 langue=langue if langue in ("fr", "en", "de") else "fr",
@@ -2312,6 +2320,32 @@ async def demarrage_relancer(request: Request):
     if not lance:
         return RedirectResponse("/demarrage?msg=" + quote("Le démarrage est déjà en cours."), status_code=303)
     return RedirectResponse("/demarrage", status_code=303)
+
+
+@app.post("/demarrage/preparer")
+async def demarrage_preparer():
+    """« Préparer l'ordinateur » : le système doit d'abord activer sa machine virtuelle (Windows : WSL). Windows
+    demande l'accord de la personne ; l'écran de démarrage suit l'activation, puis propose le redémarrage."""
+    from .. import vm
+    try:
+        await run_in_threadpool(vm.preparer)
+    except Exception as e:
+        return RedirectResponse("/demarrage?msg=" + quote("Préparation impossible : %s" % e), status_code=303)
+    return RedirectResponse("/demarrage", status_code=303)
+
+
+@app.post("/demarrage/redemarrer-ordinateur")
+async def demarrage_redemarrer_ordinateur():
+    """« Redémarrer maintenant » : finit la préparation du système ; Piston se rouvre à la session suivante."""
+    from .. import vm
+    try:
+        fait = await run_in_threadpool(vm.redemarrer_ordinateur)
+    except Exception as e:
+        return RedirectResponse("/demarrage?msg=" + quote("Redémarrage impossible : %s" % e), status_code=303)
+    if not fait:
+        return RedirectResponse("/demarrage", status_code=303)
+    return RedirectResponse("/demarrage?msg=" + quote("%s redémarre. Piston se rouvrira tout seul." % hote.libelle("le").capitalize()),
+                            status_code=303)
 
 
 # --- Accueil (spec Nexus « 03 Onboarding ») : IA, recherche, premières offres ----------
