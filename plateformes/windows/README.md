@@ -105,9 +105,12 @@ ressources (application installée).
 
 Ce qu'il faut regarder, dans `$env:PISTON_DONNEES\logs\` : `superviseur.log` (processus lancés, délais),
 `vm.log` (étapes du démarrage de la VM et leur durée, garde de la distribution), `vm-demarrage.log` (sortie d'un
-démarrage relancé), `travailleur.log` et `connexion.log` (connexion aux moteurs d'IA, étapes de chaque tentative,
-sans code ni jeton). Le dernier démarrage est décrit dans `vm\demarrage.json` ; « Signaler » en joint le résumé
-anonymisé.
+démarrage relancé) et `connexion.log` (connexion aux moteurs d'IA, étapes de chaque tentative, sans code ni
+jeton). Le dernier démarrage est décrit dans `vm\demarrage.json` ; « Signaler » en joint le résumé anonymisé.
+Le journal du **travailleur** est écrit par la VM dans le dossier partagé :
+`$env:PISTON_DONNEES\partage-vm\logs\travailleur.log` (avec `ecran.log` et `chrome.log`), pas dans `logs\`.
+Quand le lancement échoue, `vm.log` note ce que la VM en voit (processus, écoute du port, réponse HTTP sans
+jeton) et la fin de ce journal, nettoyée.
 
 **La machine virtuelle n'a qu'un nom par PC** : `Piston-<vm.nom>` (`config/settings.yaml`, « emploi »), et
 ses ports (8776, 8777) sont fixes. Une version de développement et une version installée sur le même PC

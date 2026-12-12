@@ -24,6 +24,12 @@ dès l'allumage, pas seulement à la fin du démarrage : sinon la distribution p
 étapes (montage du dossier partagé et espace réseau isolé perdus), et il fallait garder un terminal WSL
 ouvert pour que le premier démarrage aboutisse.
 
+Ce que la VM lance pour durer (travailleur, écran, Chrome, relais socat) part dans sa propre session
+(`setsid -f`, entrée sur /dev/null), jamais en `nohup … &` : WSL arrête les processus d'arrière-plan d'une
+session `wsl.exe` quand elle se termine, même distribution allumée (microsoft/WSL#5143). Constaté sur un PC
+le 12.12.2026 : le travailleur lancé ainsi disparaissait aussitôt, et le lancement échouait sur « le
+travailleur ne répond pas sur le port 8776 ».
+
 Limites connues, propres à WSL : le nombre de processeurs et la mémoire se règlent pour toutes les
 distributions à la fois (`.wslconfig`), pas pour celle-ci ; `vm.cpus` et `vm.memoire` n'ont pas d'effet.
 """
@@ -111,15 +117,15 @@ U() { ip netns exec %(netns)s setpriv --reuid=%(compte)s --regid=%(compte)s --in
       env HOME=/home/%(compte)s DISPLAY=:1 PATH=/usr/local/bin:/usr/bin:/bin "$@"; }
 mkdir -p %(donnees)s/logs
 U bash -c 'mkdir -p "$HOME/.vnc" && chmod 700 "$HOME/.vnc" && vncpasswd -f < %(donnees)s/ecran.motdepasse > "$HOME/.vnc/passwd" && chmod 600 "$HOME/.vnc/passwd"'
-pgrep -x Xvnc >/dev/null || { U nohup Xvnc :1 -geometry 1440x900 -depth 24 -localhost yes -rfbport %(vnc)d \\
-  -SecurityTypes VncAuth -rfbauth /home/%(compte)s/.vnc/passwd >> %(donnees)s/logs/ecran.log 2>&1 & sleep 2; }
-pgrep -x openbox >/dev/null || { U nohup openbox >> %(donnees)s/logs/ecran.log 2>&1 & }
-pgrep -x chrome >/dev/null || { U nohup google-chrome --remote-debugging-port=%(devtools)d \\
+pgrep -x Xvnc >/dev/null || { U setsid -f Xvnc :1 -geometry 1440x900 -depth 24 -localhost yes -rfbport %(vnc)d \\
+  -SecurityTypes VncAuth -rfbauth /home/%(compte)s/.vnc/passwd >> %(donnees)s/logs/ecran.log 2>&1 < /dev/null; sleep 2; }
+pgrep -x openbox >/dev/null || { U setsid -f openbox >> %(donnees)s/logs/ecran.log 2>&1 < /dev/null; }
+pgrep -x chrome >/dev/null || { U setsid -f google-chrome --remote-debugging-port=%(devtools)d \\
   --remote-debugging-address=127.0.0.1 --user-data-dir=/home/%(compte)s/chrome-profil --no-first-run \\
-  --no-default-browser-check --hide-crash-restore-bubble --start-maximized --lang=fr-CH about:blank >> %(donnees)s/logs/chrome.log 2>&1 & }
+  --no-default-browser-check --hide-crash-restore-bubble --start-maximized --lang=fr-CH about:blank >> %(donnees)s/logs/chrome.log 2>&1 < /dev/null; }
 pkill -f "[s]ocat TCP-LISTEN" || true
-U nohup socat TCP-LISTEN:%(devtools)d,bind=%(isolee)s,fork,reuseaddr TCP:127.0.0.1:%(devtools)d >/dev/null 2>&1 &
-U nohup socat TCP-LISTEN:%(vnc)d,bind=%(isolee)s,fork,reuseaddr TCP:127.0.0.1:%(vnc)d >/dev/null 2>&1 &
+U setsid -f socat TCP-LISTEN:%(devtools)d,bind=%(isolee)s,fork,reuseaddr TCP:127.0.0.1:%(devtools)d >/dev/null 2>&1 < /dev/null
+U setsid -f socat TCP-LISTEN:%(vnc)d,bind=%(isolee)s,fork,reuseaddr TCP:127.0.0.1:%(vnc)d >/dev/null 2>&1 < /dev/null
 """
 
 
