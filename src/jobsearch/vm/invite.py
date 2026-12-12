@@ -101,6 +101,40 @@ pkill -f "[v]env/bin/jobsearch travailleur" || true    # code réinstallé : on 
 for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "[v]env/bin/jobsearch travailleur" >/dev/null || break; sleep 1; done
 pkill -9 -f "[v]env/bin/jobsearch travailleur" || true
 nohup "$HOME/venv/bin/jobsearch" travailleur --hote 127.0.0.1 --port %(port)d >> %(donnees)s/logs/travailleur.log 2>&1 &
+echo "travailleur_pid=$!"
+"""
+
+# Observations depuis la distribution, après la fin de LANCER. La requête ne transmet aucun jeton.
+SONDER_TRAVAILLEUR = """pids=$(pgrep -f "[v]env/bin/jobsearch travailleur")
+if test -n "$pids"; then
+    echo processus=present
+else
+    echo processus=absent
+fi
+if test %(pid)d -gt 0; then
+    if echo "$pids" | grep -Fxq %(pid)d; then
+        echo pid_lance=present
+    else
+        echo pid_lance=absent
+    fi
+fi
+if test -f %(donnees)s/logs/travailleur.log; then
+    echo journal=present
+else
+    echo journal=absent
+fi
+if test -n "$(ss -H -ltn 'sport = :%(port)d')"; then
+    echo ecoute=present
+else
+    echo ecoute=absent
+fi
+if test -s %(donnees)s/travailleur.jeton && test -r %(donnees)s/travailleur.jeton; then
+    echo jeton=lisible
+else
+    echo jeton=indisponible
+fi
+echo "http=$(curl --noproxy '*' --max-time 2 --silent --output /dev/null --write-out '%%{http_code}' \\
+    http://127.0.0.1:%(port)d/etat)"
 """
 
 INSTALLER = """set -e

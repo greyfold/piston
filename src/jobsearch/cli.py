@@ -131,11 +131,14 @@ def cmd_web(a):
 
 def cmd_travailleur(a):
     """Le travailleur (dans la machine virtuelle) : tâches Claude et sources confiées."""
+    import os
+    print("Démarrage du travailleur (PID %d, port %d)." % (os.getpid(), a.port), flush=True)
     import uvicorn
     from .travailleur import jeton
     if not jeton.lire(creer=False):
         print("Jeton du travailleur absent (%s) : l'application le crée au démarrage de la machine virtuelle." % jeton.chemin())
         return 1
+    print("Jeton lisible, ouverture du serveur.", flush=True)
     uvicorn.run("jobsearch.travailleur.serveur:app", host=a.hote, port=a.port, log_level="info")
 
 

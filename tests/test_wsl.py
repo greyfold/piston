@@ -112,6 +112,43 @@ def test_second_demarrage_sans_reinstaller_le_systeme(faux, monkeypatch):
     assert not any(s.startswith(invite.PROVISION_SYSTEME[:30]) for _, s in faux.scripts)
 
 
+def test_echec_du_travailleur_note_la_sonde_sans_sortie_brute(faux, monkeypatch, tmp_path):
+    import http.client
+    from unittest.mock import Mock
+
+    from jobsearch.moteur import MoteurImpossible
+
+    monkeypatch.setattr(vm, "code_installe", lambda: vm.empreinte_code())
+    monkeypatch.setattr(vm, "installer_moteurs", lambda: None)
+    horloge = Mock(wraps=vm.time)
+    horloge.sleep = Mock()
+    horloge.monotonic.side_effect = [0, 0, 0.25, 2]
+    monkeypatch.setattr(vm, "time", horloge)
+    monkeypatch.setattr(vm, "travailleur_etat", Mock(side_effect=MoteurImpossible("travailleur : HTTP 500")))
+    connexion = Mock()
+    connexion.request.side_effect = ConnectionRefusedError("détail privé")
+    monkeypatch.setattr(http.client, "HTTPConnection", Mock(return_value=connexion))
+    shell = wsl.shell
+
+    def sonder(script, **kw):
+        if "nohup \"$HOME/venv/bin/jobsearch\" travailleur" in script:
+            return subprocess.CompletedProcess([], 0, stdout="travailleur_pid=82\n")
+        if "pid_lance=absent" in script:
+            assert "grep -Fxq 82" in script
+            return subprocess.CompletedProcess([], 0, stdout=(
+                "processus=absent\npid_lance=absent\njeton=lisible\nhttp=000\njeton=détail privé\n"))
+        return shell(script, **kw)
+
+    monkeypatch.setattr(wsl, "shell", sonder)
+    with pytest.raises(vm.VMImpossible, match="partage-vm.*travailleur.log"):
+        vm.demarrer(attente_s=1)
+    log = (tmp_path / "logs" / "vm.log").read_text(encoding="utf-8")
+    assert "PID lancé=82" in log and "HTTP 500" in log
+    assert "/etat direct sans jeton=ConnectionRefusedError" in log
+    assert "pid_lance=absent" in log and "jeton=lisible" in log
+    assert "détail privé" not in log
+
+
 def test_sans_isolation_chrome_sur_la_boucle_locale(faux, monkeypatch):
     monkeypatch.setattr(vm, "r", lambda: {"isolation_reseau": False})
     assert wsl._hote_chrome() == "127.0.0.1"

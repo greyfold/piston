@@ -29,6 +29,7 @@ _shell…) : les tests les y remplacent.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -597,17 +598,75 @@ def _demarrer_suivi(a, i, attente_s):
     a.etape("lancement")
     ecran_motdepasse()
     _shell(POSER_POLITIQUE, root=True, timeout=60)
-    _shell(LANCER % {"donnees": DONNEES, "code": CODE, "port": port(), "ecran": port_ecran(),
-                     "vnc": PORT_VNC, "devtools": PORT_DEVTOOLS}, timeout=120)
-    hyperviseur().garder_allumee()
-    fin = time.monotonic() + attente_s
+    lancement = _shell(invite.lancer(port(), port_ecran()), timeout=120)
+    h = hyperviseur()
+    garde = h.garder_allumee()
+    sous_wsl = h.__name__.endswith(".wsl")
+    pid = re.search(r"^travailleur_pid=([1-9][0-9]{0,9})$", lancement.stdout or "", re.M)
+    pid = int(pid[1]) if pid else 0
+    if sous_wsl:
+        journal_vm("travailleur WSL : script terminé, PID lancé=%s, PID garde Windows=%s, port=%d" % (
+            pid or "inconnu", garde or "inconnu", port()))
+    debut = time.monotonic()
+    fin = debut + attente_s
+    dernier = None
+    essais = 0
     while time.monotonic() < fin:
+        essais += 1
         try:
-            return travailleur_etat()
-        except Exception:
+            etat_ = travailleur_etat()
+        except Exception as exc:
+            if sous_wsl:
+                raison = _raison_travailleur(exc)
+                if raison != dernier:
+                    journal_vm("travailleur Windows : essai %d, +%.1f s, %s" % (
+                        essais, time.monotonic() - debut, raison))
+                    dernier = raison
             time.sleep(1)
+        else:
+            if sous_wsl:
+                journal_vm("travailleur Windows : prêt, essai %d, +%.1f s" % (essais, time.monotonic() - debut))
+            return etat_
+    if sous_wsl:
+        journal_vm("travailleur Windows : aucun succès après %d essai(s), dernier résultat=%s" % (
+            essais, dernier or "aucun"))
+        _diagnostiquer_travailleur_wsl(h, pid)
     raise VMImpossible("le travailleur ne répond pas sur le port %d (journal : %s)"
-                       % (port(), DATA / "logs" / "travailleur.log"))
+                       % (port(), jeton_vm.partage() / "logs" / "travailleur.log"))
+
+
+def _raison_travailleur(exc):
+    """Types et codes fixes. Les exceptions peuvent contenir les URL et le corps des réponses."""
+    texte = str(exc)
+    if texte == "travailleur : jeton refusé":
+        return "HTTP 401"
+    if re.fullmatch(r"travailleur : HTTP [45][0-9]{2}", texte):
+        return texte.removeprefix("travailleur : ")
+    return type(exc.__cause__ or exc).__name__
+
+
+def _diagnostiquer_travailleur_wsl(h, pid):
+    """Compare /etat sans jeton sur les deux boucles locales, avec une sortie strictement bornée."""
+    import http.client
+
+    connexion = http.client.HTTPConnection("127.0.0.1", port(), timeout=2)
+    try:
+        connexion.request("GET", "/etat")
+        windows = "HTTP %d" % connexion.getresponse().status
+    except (OSError, http.client.HTTPException) as exc:
+        windows = type(exc).__name__
+    finally:
+        connexion.close()
+    journal_vm("travailleur Windows : /etat direct sans jeton=%s" % windows)
+
+    try:
+        sonde = h.shell(invite.SONDER_TRAVAILLEUR % {"port": port(), "donnees": DONNEES, "pid": pid}, timeout=8)
+        champs = re.findall(
+            r"^(?:(?:processus|pid_lance|journal|ecoute)=(?:present|absent)|jeton=(?:lisible|indisponible)|http=[0-9]{3})$",
+            sonde.stdout or "", re.M)
+        journal_vm("travailleur WSL : sonde code=%d, %s" % (sonde.returncode, ", ".join(champs) or "aucun résultat"))
+    except (OSError, subprocess.TimeoutExpired, VMImpossible) as exc:
+        journal_vm("travailleur WSL : sonde indisponible (%s)" % type(exc).__name__)
 
 
 def etat_a_jour():

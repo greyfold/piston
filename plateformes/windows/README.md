@@ -104,10 +104,15 @@ Les variables sont lues par `src/chemins.rs` ; sans elles, l'enveloppe cherche l
 ressources (application installée).
 
 Ce qu'il faut regarder, dans `$env:PISTON_DONNEES\logs\` : `superviseur.log` (processus lancés, délais),
-`vm.log` (étapes du démarrage de la VM et leur durée, garde de la distribution), `vm-demarrage.log` (sortie d'un
-démarrage relancé), `travailleur.log` et `connexion.log` (connexion aux moteurs d'IA, étapes de chaque tentative,
-sans code ni jeton). Le dernier démarrage est décrit dans `vm\demarrage.json` ; « Signaler » en joint le résumé
-anonymisé.
+`vm.log` (étapes du démarrage et garde de la distribution), `vm-demarrage.log` (sortie d'un démarrage relancé)
+et `connexion.log` (étapes de la connexion aux moteurs d'IA). Le journal du travailleur se trouve dans
+`partage-vm\logs\travailleur.log`, avec le PID et les messages du serveur au démarrage.
+
+Sous WSL, `vm.log` relève le PID lancé et le résultat des essais côté Windows. À l'expiration du délai, il
+compare les réponses HTTP directes des deux boucles locales et indique si WSL voit le processus, le port en
+écoute et le fichier du jeton. Les lignes « travailleur Windows » et « travailleur WSL » du dernier démarrage
+contiennent ces mesures. Pour une installation standard, le dossier des données est
+`%LOCALAPPDATA%\Recherche emploi`. « Signaler » joint le résumé anonymisé du dernier démarrage.
 
 **La machine virtuelle n'a qu'un nom par PC** : `Piston-<vm.nom>` (`config/settings.yaml`, « emploi »), et
 ses ports (8776, 8777) sont fixes. Une version de développement et une version installée sur le même PC

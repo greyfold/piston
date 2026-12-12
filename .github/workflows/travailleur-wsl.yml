@@ -27,13 +27,24 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           ref: ${{ matrix.ref }}
           path: piston-teste
-          persist-credentials: false
+      - name: Préparer les deux copies pour le nettoyage de checkout
+        if: always()
+        shell: pwsh
+        run: |
+          # Les deux versions peuvent contenir un gitlink Sparkle sans entrée .gitmodules.
+          # Le retirer de l'index temporaire permet à checkout de nettoyer son authentification.
+          foreach ($copie in '.', 'piston-teste') {
+            if (Test-Path (Join-Path $copie '.git')) {
+              git -C $copie rm --cached --ignore-unmatch -- app/.build/checkouts/Sparkle
+              if ($LASTEXITCODE -ne 0) { throw "Impossible de retirer le gitlink de l'index de $copie" }
+              git -C $copie config --local --unset-all http.https://github.com/.extraheader
+              if ($LASTEXITCODE -notin 0, 5) { throw "Impossible de retirer l'authentification de $copie" }
+            }
+          }
       - uses: astral-sh/setup-uv@v6
       - name: WSL sur le runner
         shell: pwsh
@@ -52,3 +63,11 @@ jobs:
           $env:JOBSEARCH_HOME = $PWD.Path
           $env:JOBSEARCH_DATA = Join-Path $env:RUNNER_TEMP "Piston WSL essai"
           uv run --no-sync python ../plateformes/windows/tester-travailleur-wsl.py
+      - name: Mesures du démarrage dans le journal Piston
+        if: always()
+        shell: pwsh
+        run: |
+          $journal = Join-Path $env:RUNNER_TEMP "Piston WSL essai/logs/vm.log"
+          if (Test-Path $journal) {
+            Get-Content $journal | Select-String '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} travailleur (Windows|WSL) :'
+          }
