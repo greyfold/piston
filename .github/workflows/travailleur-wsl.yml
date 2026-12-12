@@ -6,6 +6,8 @@ on:
     paths:
       - ".github/workflows/travailleur-wsl.yml"
       - "plateformes/windows/tester-travailleur-wsl.py"
+      - "src/jobsearch/vm/**"
+      - "src/jobsearch/travailleur/**"
 
 permissions:
   contents: read
@@ -29,11 +31,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.ref }}
-          path: piston-teste
-          persist-credentials: false
+          fetch-depth: 0
+      # La version à tester, dans un worktree : actions/checkout échoue sur le sous-module orphelin
+      # (app/.build/checkouts/Sparkle) que contiennent les tags jusqu'à v0.7.2.
+      - name: Version à tester
+        run: git worktree add --detach piston-teste "${{ matrix.ref }}"
       - uses: astral-sh/setup-uv@v6
       - name: WSL sur le runner
         shell: pwsh
