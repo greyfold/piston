@@ -596,14 +596,33 @@ def _demarrer_suivi(a, i, attente_s):
         a.etape("verification")
         installer_moteurs()                       # s'ils manquent seulement
     a.etape("lancement")
-    ecran_motdepasse()
-    _shell(POSER_POLITIQUE, root=True, timeout=60)
-    lancement = _shell(invite.lancer(port(), port_ecran()), timeout=120)
     h = hyperviseur()
-    garde = h.garder_allumee()
     sous_wsl = h.__name__.endswith(".wsl")
-    pid = re.search(r"^travailleur_pid=([1-9][0-9]{0,9})$", lancement.stdout or "", re.M)
-    pid = int(pid[1]) if pid else 0
+    phase = "preparation_ecran"
+    pid = 0
+    try:
+        ecran_motdepasse()
+        phase = "politique_chrome"
+        _shell(POSER_POLITIQUE, root=True, timeout=60)
+        phase = "script_lancement"
+        script = invite.lancer(port(), port_ecran())
+        if sous_wsl:
+            lancement = h.shell(script, timeout=120)
+            phase = _phase_lancement_wsl(lancement.stdout) or phase
+            journal_vm("travailleur WSL : phase=%s, code du script=%d" % (phase, lancement.returncode))
+            if lancement.returncode != 0:
+                raise VMImpossible("le script de lancement WSL a échoué (voir logs/vm.log)")
+            pid = re.search(r"^travailleur_pid=([1-9][0-9]{0,9})$", lancement.stdout or "", re.M)
+            pid = int(pid[1]) if pid else 0
+        else:
+            _shell(script, timeout=120)
+        phase = "garde_distribution"
+        garde = h.garder_allumee()
+    except Exception as exc:
+        if sous_wsl:
+            journal_vm("travailleur WSL : échec avant contrôle du port, phase=%s, type=%s" % (
+                phase, type(exc).__name__))
+        raise
     if sous_wsl:
         journal_vm("travailleur WSL : script terminé, PID lancé=%s, PID garde Windows=%s, port=%d" % (
             pid or "inconnu", garde or "inconnu", port()))
@@ -633,6 +652,14 @@ def _demarrer_suivi(a, i, attente_s):
         _diagnostiquer_travailleur_wsl(h, pid)
     raise VMImpossible("le travailleur ne répond pas sur le port %d (journal : %s)"
                        % (port(), jeton_vm.partage() / "logs" / "travailleur.log"))
+
+
+def _phase_lancement_wsl(sortie):
+    """Dernière étape émise par le script, selon ses libellés fixes."""
+    phases = re.findall(
+        r"^travailleur_etape=(partage|mot_de_passe_vnc|ecran|arret_ancien_processus|lancement_processus)$",
+        sortie or "", re.M)
+    return phases[-1] if phases else None
 
 
 def _raison_travailleur(exc):

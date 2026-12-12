@@ -149,6 +149,26 @@ def test_echec_du_travailleur_note_la_sonde_sans_sortie_brute(faux, monkeypatch,
     assert "détail privé" not in log
 
 
+def test_echec_du_script_wsl_note_la_phase_et_le_code(faux, monkeypatch, tmp_path):
+    monkeypatch.setattr(vm, "code_installe", lambda: vm.empreinte_code())
+    monkeypatch.setattr(vm, "installer_moteurs", lambda: None)
+    shell = wsl.shell
+
+    def lancer(script, **kw):
+        if "travailleur_etape=partage" in script:
+            return subprocess.CompletedProcess([], 1, stdout=(
+                "travailleur_etape=partage\ntravailleur_etape=mot_de_passe_vnc\ntravailleur_etape=détail privé\n"),
+                stderr="détail privé")
+        return shell(script, **kw)
+
+    monkeypatch.setattr(wsl, "shell", lancer)
+    with pytest.raises(vm.VMImpossible, match="script de lancement WSL"):
+        vm.demarrer(attente_s=1)
+    log = (tmp_path / "logs" / "vm.log").read_text(encoding="utf-8")
+    assert "phase=mot_de_passe_vnc, code du script=1" in log
+    assert "détail privé" not in log
+
+
 def test_sans_isolation_chrome_sur_la_boucle_locale(faux, monkeypatch):
     monkeypatch.setattr(vm, "r", lambda: {"isolation_reseau": False})
     assert wsl._hote_chrome() == "127.0.0.1"

@@ -78,13 +78,16 @@ POLITIQUE
 # Lancement du travailleur dans la VM : l'environnement de la VM, les données montées, le code en
 # lecture seule. Le jeton est lu dans /donnees (fichier du seul compte). Sans sudo.
 LANCER = """set -e
+echo travailleur_etape=partage
 export PATH="$HOME/.local/bin:/opt/node/bin:$PATH" JOBSEARCH_DATA=%(donnees)s JOBSEARCH_HOME="$HOME/%(code)s" JOBSEARCH_VM=1
 mkdir -p %(donnees)s/logs
 # L'écran : Xvnc (VNC sur 127.0.0.1 de la VM, mot de passe du dossier partagé), Openbox,
 # Chrome (profil de la VM, DevTools sur 127.0.0.1), noVNC pour l'application.
 export DISPLAY=:1
+echo travailleur_etape=mot_de_passe_vnc
 mkdir -p "$HOME/.vnc" && chmod 700 "$HOME/.vnc"
 vncpasswd -f < %(donnees)s/ecran.motdepasse > "$HOME/.vnc/passwd" && chmod 600 "$HOME/.vnc/passwd"
+echo travailleur_etape=ecran
 pgrep -x Xvnc >/dev/null || { nohup Xvnc :1 -geometry 1440x900 -depth 24 -localhost yes -rfbport %(vnc)d \\
   -SecurityTypes VncAuth -rfbauth "$HOME/.vnc/passwd" >> %(donnees)s/logs/ecran.log 2>&1 & sleep 2; }
 pgrep -x openbox >/dev/null || { nohup openbox >> %(donnees)s/logs/ecran.log 2>&1 & }
@@ -95,11 +98,13 @@ pgrep -x chrome >/dev/null || { nohup google-chrome --remote-debugging-port=%(de
 pkill -x websockify || true
 # L'écran est sur la boucle locale de la VM, ou dans l'espace isolé de Chrome sous WSL (vm/wsl.py).
 nohup websockify --web /usr/share/novnc 127.0.0.1:%(ecran)d "${JOBSEARCH_CHROME_HOTE:-127.0.0.1}":%(vnc)d >> %(donnees)s/logs/ecran.log 2>&1 &
+echo travailleur_etape=arret_ancien_processus
 pkill -f "[v]env/bin/jobsearch travailleur" || true    # code réinstallé : on repart ([v] : pas ce script lui-même)
 # Un travailleur pris dans une longue tâche met du temps à s'arrêter : sans attendre, le nouveau ne
 # trouve pas son port libre et s'arrête aussitôt (constaté le 25.11.2026). 10 s, puis arrêt forcé.
 for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "[v]env/bin/jobsearch travailleur" >/dev/null || break; sleep 1; done
 pkill -9 -f "[v]env/bin/jobsearch travailleur" || true
+echo travailleur_etape=lancement_processus
 nohup "$HOME/venv/bin/jobsearch" travailleur --hote 127.0.0.1 --port %(port)d >> %(donnees)s/logs/travailleur.log 2>&1 &
 echo "travailleur_pid=$!"
 """
