@@ -25,3 +25,8 @@ plateformes/*/app/gen/
 
 # Vidéos de présentation (brag) : produites à part, jamais dans le dépôt
 brag-output*/
+
+# Piston web : la configuration de chaque installation (secret, base) reste hors du dépôt
+plateformes/web/config.php
+plateformes/web/public/nexus/
+plateformes/web/*.db

@@ -1,0 +1,134 @@
+# Piston web (en construction)
+
+Piston dans le navigateur, sans rien installer : chaque personne crée un compte (un pseudonyme),
+met sa propre clé d'IA (Claude, ChatGPT, Gemini, Grok) et retrouve ses données sur tous ses
+appareils. Aucun abonnement à la plateforme : l'IA est payée par chaque personne, directement chez
+son fournisseur.
+
+Hébergement visé : PHP 8.2 ou plus et MariaDB 10.6 ou plus, sur un mutualisé (Apache), sans Composer
+ni dépendance.
+
+## Architecture
+
+```
+Navigateur de la personne                          Hébergement PHP + MariaDB
+ ├─ mot de passe ─► dérivation (sel, itérations)    ├─ comptes : pseudonyme, empreinte de la clé d'accès
+ │    ├─ clé d'accès  ───────────────────────────►  │            (Argon2id), clé du coffre chiffrée
+ │    └─ clé du coffre (ne sort jamais)             ├─ coffres : un bloc chiffré par compte, versionné
+ ├─ coffre déchiffré en mémoire : profil, CV,       └─ relais : lit Job-Room, jobup, jobs.ch, pages
+ │   annonces, dossiers, clés d'IA                        carrière connues pour le navigateur (CORS)
+ └─ IA appelée directement, avec SA clé
+```
+
+Le serveur ne peut lire ni le mot de passe, ni le coffre, ni les clés d'IA : il n'a que des blocs
+chiffrés dans le navigateur. Une fuite de la base ne livre rien d'exploitable, hors mot de passe faible
+(d'où une longueur minimale imposée par l'application).
+
+### Le protocole (`public/js/crypto.js`, `public/js/coffre.js`)
+
+1. **Création** : le navigateur tire un sel, dérive du mot de passe (`derivation` : PBKDF2-SHA256
+   600 000 itérations par défaut, WebCrypto natif) une clé maîtresse, puis par HKDF une **clé d'accès**
+   (envoyée) et une **clé de chiffrement** (gardée). Il tire la clé du coffre (AES-GCM 256), la chiffre
+   avec la clé de chiffrement (`cle_mdp`), tire une **clé de récupération** affichée une seule fois, et
+   en dérive de même `acces_recup` et `cle_recup`.
+2. **Connexion** : `POST /api/derivation` rend les paramètres (un leurre crédible et stable pour un
+   pseudonyme inconnu), le navigateur recalcule la clé d'accès, `POST /api/session` rend `cle_mdp`.
+3. **Mot de passe oublié** : la clé de récupération ouvre une session de 15 minutes qui ne sert qu'à
+   choisir un nouveau mot de passe. Sans elle, les données sont perdues : personne ne peut les
+   déchiffrer, c'est voulu.
+
+## L'API (`/api/…`, JSON)
+
+Toute requête porte `X-Piston: 1` (protection CSRF) ; une en-tête `Origin` étrangère est refusée.
+
+| Route | Rôle |
+|---|---|
+| `POST /api/derivation` | Paramètres de dérivation d'un pseudonyme. |
+| `POST /api/comptes` | Créer un compte ; ouvre la session. |
+| `GET /api/session` | Une session est-elle ouverte ? (toujours 200) |
+| `POST /api/session` · `DELETE /api/session` | Se connecter, se déconnecter. |
+| `POST /api/session/recuperation` | Session de récupération (clé de récupération). |
+| `GET /api/compte` | Pseudonyme et nature de la session. |
+| `PUT /api/compte/acces` | Nouveau mot de passe (avec l'ancien, ou en récupération) ; ferme les autres sessions. |
+| `PUT /api/compte/recuperation` | Nouvelle clé de récupération. |
+| `DELETE /api/compte` | Effacer le compte et tout son contenu, après confirmation. |
+| `GET /api/coffre` · `PUT /api/coffre` | Lire, écrire le coffre (`version` attendue ; 409 si dépassée). |
+| `POST /api/relais` | `{methode, url, json?}` → `{statut, entetes, corps}` d'un hôte permis. |
+
+Limites de débit (par IP hachée, pseudonyme ou compte) sur la connexion, la création, la
+récupération, le coffre et le relais.
+
+## Données et RGPD (et nLPD suisse)
+
+Le serveur enregistre, et rien d'autre :
+
+| Donnée | Pourquoi |
+|---|---|
+| Pseudonyme | Se connecter (pas d'e-mail, pas de nom). |
+| Empreinte Argon2id de la clé d'accès et de récupération | Vérifier une connexion. |
+| Paramètres de dérivation, clés du coffre chiffrées | Que le navigateur rouvre le coffre. |
+| Coffre chiffré et sa version | Retrouver ses données sur un autre appareil. |
+| Date (sans heure) de dernière connexion | Effacer les comptes inactifs après `inactivite_mois` (12). |
+| Compteurs de débit (HMAC de l'IP, effacés après un jour) | Freiner les abus. |
+| Sessions (empreinte du jeton, expiration) | Rester connecté 12 h au plus. |
+
+- Un seul cookie, de session, strictement nécessaire : pas de bandeau de consentement.
+- Aucun script tiers, aucune statistique, aucune police externe (CSP stricte dans `.htaccess`).
+- Effacement immédiat (« Supprimer mon compte ») ; export de tout le coffre en clair, en JSON (« Exporter mes données »).
+- La clé du coffre ne vit qu'en mémoire : recharger la page, se déconnecter ou 30 minutes d'inactivité la font oublier.
+- Le journal d'erreurs ne reçoit que le type et le lieu d'une erreur, jamais une requête.
+- **À faire par l'hébergeur ou toi** : héberger en Suisse ou dans l'UE ; couper ou raccourcir les
+  journaux d'accès d'Apache (ils contiennent les IP) ; `expose_php = Off` ; rédiger la politique de
+  confidentialité et le registre des traitements (modèle à venir avec l'interface).
+
+## Installer
+
+1. Créer une base MariaDB `piston` (utf8mb4) et un utilisateur qui n'a des droits que sur elle.
+2. `php plateformes/web/outils/preparer.php` (copie la feuille Nexus et ses polices dans `public/nexus/`), puis
+   déposer `plateformes/web/` sur l'hébergement ; faire pointer la racine du site sur `public/`.
+3. Copier `config.exemple.php` en `config.php` et le remplir (`secret` : `openssl rand -hex 32`).
+4. `php outils/installer.php` (crée les tables, n'efface rien).
+5. Tâche cron quotidienne : `php outils/purger.php`.
+
+## Développer et tester
+
+### Avec Docker (PHP 8.3 + Apache + MariaDB 11.4, comme un hébergement)
+
+Depuis `plateformes/web/` :
+
+```bash
+docker compose up -d --build                 # http://localhost:8790 ; les tables se créent seules
+powershell -File outils/essayer.ps1          # essai de bout en bout de l'API (compte jetable, effacé à la fin)
+docker compose exec web php tests/lancer.php # tests du serveur dans le conteneur
+node --test tests/js/*.test.mjs              # tests du chiffrement et du coffre (Node 22, sans dépendance)
+docker compose logs -f web                   # journaux d'Apache et de PHP
+docker compose down                          # arrêter (garder la base) ; « down -v » efface aussi la base
+```
+
+Ouvrir http://localhost:8790 : création de compte, connexion, clé de récupération, coffre. Le code de
+`serveur/`, `public/`, `outils/`, `sql/` et `tests/` est monté dans le conteneur (une modification se voit
+sans reconstruire), ainsi que `src/jobsearch/web/static` sous `/nexus/` : la feuille du design system Nexus
+de l'application de bureau, seule source de vérité, jamais copiée dans le dépôt. Valeurs d'essai seulement (`docker-compose.yml`) : jamais en ligne.
+`essayer.ps1 -Adresse https://…` éprouve de même une installation en ligne.
+
+### Sans Docker
+
+```bash
+php plateformes/web/tests/lancer.php        # tests du serveur, SQLite en mémoire, sans réseau
+```
+
+Pour essayer en local : un `config.php` avec `'dsn' => 'sqlite:/chemin/piston.db'`,
+`'cookie_securise' => false`, `'origine' => 'http://127.0.0.1:8790'`, puis
+`php outils/installer.php` et `php -S 127.0.0.1:8790 -t public public/index.php`.
+
+## Étapes
+
+1. **Serveur** : comptes, sessions, coffre, relais, limites, tests. ✔
+2. **Coffre côté navigateur** : dérivation, chiffrement, clé de récupération, synchronisation (fusion à trois voies entre appareils), export ; écrans du compte. ✔
+3. Interface (design system Nexus de `src/jobsearch/web/static/style.css`) : accueil, profil, clés d'IA.
+4. Sources : Job-Room, jobup/jobs.ch, logiciels de pages carrière ; ingestion, doublons, pré-tri.
+5. IA : évaluation, adéquation, parcours, dossiers (Word, import du CV PDF).
+6. Conformité et mise en ligne : politique de confidentialité, en-têtes, recette.
+
+Hors de la version web (ils demandent un vrai Chrome ou l'ordinateur) : pré-remplissage des
+formulaires, Indeed par le connecteur Claude, écran Navigateur, Apple Mail et Outlook.

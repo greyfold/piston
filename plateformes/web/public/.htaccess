@@ -1,0 +1,29 @@
+# Piston web — Apache (hébergement mutualisé). La racine du site pointe sur ce dossier.
+
+Options -Indexes -MultiViews
+DirectoryIndex index.html
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # HTTPS obligatoire (sauf en local : localhost, 127.0.0.1)
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:[0-9]+)?$
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+    # L'API passe par index.php ; le reste est servi tel quel (l'application du navigateur).
+    RewriteRule ^api/ index.php [L,QSA]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "no-referrer"
+    Header always set X-Frame-Options "DENY"
+    Header always set Cross-Origin-Opener-Policy "same-origin"
+    Header always set Permissions-Policy "camera=(), geolocation=(), payment=(), microphone=(self)"
+    # Aucun script ni style d'ailleurs ; l'IA est appelée directement par le navigateur, avec la
+    # clé de la personne, chez les seuls fournisseurs listés.
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com https://api.x.ai; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+</IfModule>
+
+# Aucun journal d'accès n'est voulu par l'application : à régler chez l'hébergeur si possible
+# (voir README, « Données et RGPD »).

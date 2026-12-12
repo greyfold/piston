@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Piston</title>
+<!-- Design system Nexus : la feuille et les polices de l'application de bureau, servies telles quelles
+     sous /nexus/ (montées par Docker, copiées par outils/preparer.php pour la mise en ligne). -->
+<link rel="preload" href="/nexus/polices/nunito-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/nexus/polices/quicksand-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/nexus/style.css">
+<script type="module" src="/js/app.js"></script>
+</head>
+<body class="accueil">
+<header class="barre-accueil"><span class="marque"><span class="logo-marque" aria-hidden="true"></span>piston</span></header>
+<main>
+
+<!-- Attente (dérivation et chiffrement : une à deux secondes) -->
+<div class="carte-accueil" data-ecran="attente">
+  <div class="etat-tache" role="status"><span class="spinner" aria-hidden="true"></span><div><p class="fort" data-attente-texte>Ouverture…</p></div></div>
+</div>
+
+<!-- Connexion -->
+<div class="carte-accueil" data-ecran="connexion" hidden>
+  <h1>Ouvre ton coffre</h1>
+  <p class="intro">Tes données sont chiffrées sur ton appareil : ton mot de passe ne quitte jamais ton navigateur.</p>
+  <form class="formulaire-accueil" data-formulaire="connexion" novalidate>
+    <div class="champ">
+      <label for="connexion-identifiant">Pseudonyme</label>
+      <input type="text" id="connexion-identifiant" name="identifiant" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    </div>
+    <div class="champ">
+      <label for="connexion-mdp">Mot de passe</label>
+      <input id="connexion-mdp" name="mdp" type="password" autocomplete="current-password" required>
+    </div>
+    <div class="flash ko" data-erreur role="alert" hidden></div>
+    <div class="actions-accueil">
+      <button type="button" class="lien-neutre" data-aller="recuperation">Mot de passe oublié</button>
+      <button class="go grand">Ouvrir</button>
+    </div>
+  </form>
+  <p class="aide-accueil">Pas encore de compte ? <button type="button" class="lien-neutre" data-aller="creation">Créer un compte</button></p>
+</div>
+
+<!-- Création du compte -->
+<div class="carte-accueil" data-ecran="creation" hidden>
+  <h1>Crée ton compte</h1>
+  <p class="intro">Un pseudonyme et un mot de passe suffisent : pas d'adresse e-mail, pas de nom.</p>
+  <form class="formulaire-accueil" data-formulaire="creation" novalidate>
+    <div class="champ">
+      <label for="creation-identifiant">Pseudonyme</label>
+      <input type="text" id="creation-identifiant" name="identifiant" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="64" required aria-describedby="creation-identifiant-aide">
+      <span class="aide" id="creation-identifiant-aide">3 à 64 caractères : lettres minuscules, chiffres, « . », « _ » ou « - ».</span>
+    </div>
+    <div class="champ">
+      <label for="creation-mdp">Mot de passe</label>
+      <input id="creation-mdp" name="mdp" type="password" autocomplete="new-password" minlength="12" required aria-describedby="creation-mdp-aide">
+      <span class="aide" id="creation-mdp-aide">12 caractères au moins. Une phrase de quelques mots est plus sûre et plus facile à retenir.</span>
+    </div>
+    <div class="champ">
+      <label for="creation-mdp2">Confirme le mot de passe</label>
+      <input id="creation-mdp2" name="mdp2" type="password" autocomplete="new-password" required>
+    </div>
+    <div class="flash ko" data-erreur role="alert" hidden></div>
+    <div class="actions-accueil">
+      <button type="button" class="lien-neutre" data-aller="connexion">J'ai déjà un compte</button>
+      <button class="go grand">Créer mon compte</button>
+    </div>
+  </form>
+  <p class="aide-accueil">Un compte sans connexion pendant 12 mois est effacé, avec tout son contenu.</p>
+</div>
+
+<!-- Clé de récupération (montrée une seule fois) -->
+<div class="carte-accueil" data-ecran="cle" hidden>
+  <h1>Range ta clé de récupération</h1>
+  <p class="intro">Si tu oublies ton mot de passe, c'est le seul moyen de rouvrir ton coffre : personne d'autre ne le peut.</p>
+  <form class="formulaire-accueil" data-formulaire="cle" novalidate>
+    <div class="champ">
+      <label for="cle-recuperation">Ta clé de récupération</label>
+      <input type="text" id="cle-recuperation" data-cle-recuperation readonly spellcheck="false" autocomplete="off">
+      <span class="aide">Elle ne sera plus montrée. Note-la sur papier ou dans un gestionnaire de mots de passe.</span>
+    </div>
+    <div class="boutons">
+      <button type="button" class="petit" data-copier-cle>Copier</button>
+      <button type="button" class="petit" data-telecharger-cle>Télécharger</button>
+      <span class="muet petit" data-copie-faite role="status"></span>
+    </div>
+    <div class="champ">
+      <div class="cases"><label><input type="checkbox" data-cle-rangee> J'ai rangé ma clé en lieu sûr</label></div>
+    </div>
+    <div class="actions-accueil">
+      <span></span>
+      <button class="go grand" data-cle-continuer disabled>Continuer</button>
+    </div>
+  </form>
+</div>
+
+<!-- Mot de passe oublié -->
+<div class="carte-accueil" data-ecran="recuperation" hidden>
+  <h1>Mot de passe oublié</h1>
+  <p class="intro">Ta clé de récupération rouvre ton coffre ; choisis ensuite un nouveau mot de passe.</p>
+  <form class="formulaire-accueil" data-formulaire="recuperation" novalidate>
+    <div class="champ">
+      <label for="recuperation-identifiant">Pseudonyme</label>
+      <input type="text" id="recuperation-identifiant" name="identifiant" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    </div>
+    <div class="champ">
+      <label for="recuperation-cle">Clé de récupération</label>
+      <input type="text" id="recuperation-cle" name="cle" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="recuperation-cle-aide">
+      <span class="aide" id="recuperation-cle-aide">52 caractères ; les tirets et les espaces ne comptent pas.</span>
+    </div>
+    <div class="champ">
+      <label for="recuperation-mdp">Nouveau mot de passe</label>
+      <input id="recuperation-mdp" name="mdp" type="password" autocomplete="new-password" minlength="12" required>
+      <span class="aide">12 caractères au moins.</span>
+    </div>
+    <div class="champ">
+      <label for="recuperation-mdp2">Confirme le nouveau mot de passe</label>
+      <input id="recuperation-mdp2" name="mdp2" type="password" autocomplete="new-password" required>
+    </div>
+    <div class="flash ko" data-erreur role="alert" hidden></div>
+    <div class="actions-accueil">
+      <button type="button" class="lien-neutre" data-aller="connexion">Retour</button>
+      <button class="go grand">Rouvrir mon coffre</button>
+    </div>
+  </form>
+  <p class="aide-accueil">Sans clé de récupération, un mot de passe oublié ne se retrouve pas : il faudra créer un nouveau compte.</p>
+</div>
+
+<!-- Coffre ouvert -->
+<div class="carte-accueil" data-ecran="coffre" hidden>
+  <h1>Ton coffre est ouvert</h1>
+  <p class="intro">Connecté en tant que <span class="fort" data-identifiant></span>. La suite de l'application arrive bientôt ici.</p>
+  <ul class="reglages-liste">
+    <li><div class="reglage-ligne"><div class="texte"><span class="titre">Chiffrement</span><span class="description">Ton coffre est chiffré dans ce navigateur avant d'être enregistré.</span></div><span class="puce B">actif</span></div></li>
+    <li><div class="reglage-ligne"><div class="texte"><span class="titre">Exporter mes données</span><span class="description">Tout ton coffre, en clair, dans un fichier JSON.</span></div><button type="button" class="petit" data-exporter>Exporter</button></div></li>
+    <li><div class="reglage-ligne"><div class="texte"><span class="titre">Mot de passe</span><span class="description">Les autres appareils seront déconnectés.</span></div><button type="button" class="petit" data-ouvrir="modale-mdp">Changer</button></div></li>
+    <li><div class="reglage-ligne"><div class="texte"><span class="titre">Clé de récupération</span><span class="description">En créer une nouvelle rend l'ancienne inutilisable.</span></div><button type="button" class="petit" data-ouvrir="modale-recup">Remplacer</button></div></li>
+    <li><div class="reglage-ligne"><div class="texte"><span class="titre">Supprimer mon compte</span><span class="description">Efface tout, tout de suite, sur le serveur.</span></div><button type="button" class="petit non" data-ouvrir="modale-supprimer">Supprimer</button></div></li>
+  </ul>
+  <div class="actions-accueil">
+    <span class="muet petit" data-version></span>
+    <button type="button" data-deconnecter>Se déconnecter</button>
+  </div>
+</div>
+
+</main>
+
+<dialog class="modale" id="modale-mdp" aria-labelledby="modale-mdp-titre">
+  <form data-formulaire="mdp" novalidate>
+    <div class="modale-tete"><h2 id="modale-mdp-titre">Changer de mot de passe</h2></div>
+    <div class="champ"><label for="mdp-ancien">Mot de passe actuel</label><input id="mdp-ancien" name="ancien" type="password" autocomplete="current-password" required></div>
+    <div class="champ"><label for="mdp-nouveau">Nouveau mot de passe</label><input id="mdp-nouveau" name="mdp" type="password" autocomplete="new-password" minlength="12" required><span class="aide">12 caractères au moins.</span></div>
+    <div class="champ"><label for="mdp-nouveau2">Confirme le nouveau mot de passe</label><input id="mdp-nouveau2" name="mdp2" type="password" autocomplete="new-password" required></div>
+    <div class="flash ko" data-erreur role="alert" hidden></div>
+    <div class="actions-modale">
+      <button type="button" class="lien-neutre" data-fermer-modale>Annuler</button>
+      <button class="go">Changer</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modale" id="modale-recup" aria-labelledby="modale-recup-titre">
+  <form data-formulaire="recup" novalidate>
+    <div class="modale-tete"><h2 id="modale-recup-titre">Nouvelle clé de récupération</h2></div>
+    <p class="muet">L'ancienne clé ne vaudra plus. Tu verras la nouvelle une seule fois.</p>
+    <div class="champ"><label for="recup-mdp">Mot de passe actuel</label><input id="recup-mdp" name="mdp" type="password" autocomplete="current-password" required></div>
+    <div class="flash ko" data-erreur role="alert" hidden></div>
+    <div class="actions-modale">
+      <button type="button" class="lien-neutre" data-fermer-modale>Annuler</button>
+      <button class="go">Créer la nouvelle clé</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modale" id="modale-supprimer" aria-labelledby="modale-supprimer-titre" aria-describedby="modale-supprimer-texte">
+  <form data-formulaire="supprimer" novalidate>
+    <div class="modale-tete"><h2 id="modale-supprimer-titre">Supprimer ton compte ?</h2></div>
+    <p class="muet" id="modale-supprimer-texte">Ton coffre et tout ce qu'il contient sont effacés du serveur, sans retour possible. Exporte tes données d'abord si tu veux les garder.</p>
+    <div class="champ"><label for="supprimer-mdp">Mot de passe, pour confirmer</label><input id="supprimer-mdp" name="mdp" type="password" autocomplete="current-password" required></div>
+    <div class="flash ko" data-erreur role="alert" hidden></div>
+    <div class="actions-modale">
+      <button type="button" class="lien-neutre" data-fermer-modale>Annuler</button>
+      <button class="non">Supprimer définitivement</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Message après une action (Nexus FlashMessage, même structure que la macro flash_message) -->
+<div class="flash-message" role="status" data-flash hidden>
+  <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-flash-texte></span>
+  <button type="button" class="fermer-flash" data-fermer-flash aria-label="Fermer"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+</div>
+</body>
+</html>

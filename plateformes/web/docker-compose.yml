@@ -1,0 +1,50 @@
+# Piston web en local : docker compose up -d --build (depuis plateformes/web/), puis http://localhost:8790
+# Valeurs d'essai seulement : ne pas réutiliser ces mots de passe ni ce secret en ligne.
+
+name: piston-web
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    ports:
+      - "127.0.0.1:8790:80"
+    environment:
+      PISTON_DB_HOTE: mariadb
+      PISTON_DB_NOM: piston
+      PISTON_DB_UTILISATEUR: piston
+      PISTON_DB_MOT_DE_PASSE: piston-essai
+      PISTON_SECRET: essai-local-0123456789abcdef0123456789abcdef
+      PISTON_ORIGINE: http://localhost:8790,http://127.0.0.1:8790
+      PISTON_COOKIE_SECURISE: "0"
+    volumes:
+      # Le code est monté : une modification se voit sans reconstruire l'image.
+      - ./serveur:/var/www/piston/serveur:ro
+      - ./public:/var/www/piston/public:ro
+      - ./outils:/var/www/piston/outils:ro
+      - ./sql:/var/www/piston/sql:ro
+      - ./tests:/var/www/piston/tests:ro
+      # Design system Nexus : la feuille et les polices de l'application de bureau, sans copie.
+      - ../../src/jobsearch/web/static:/var/www/nexus:ro
+    depends_on:
+      mariadb:
+        condition: service_healthy
+
+  mariadb:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: piston
+      MARIADB_USER: piston
+      MARIADB_PASSWORD: piston-essai
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - donnees:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  donnees:
