@@ -82,6 +82,17 @@ def sonder_client():
         return resultat
 
 
+def journaux(cas, lignes=60):
+    """La fin des journaux du démarrage et de la VM, pour comprendre un échec sur le runner."""
+    for f in (vm.DATA / "logs" / "vm.log", jeton.partage() / "logs" / "travailleur.log",
+              jeton.partage() / "logs" / "ecran.log"):
+        print("--- %s · %s" % (cas, f.name), flush=True)
+        try:
+            print("\n".join(f.read_text(encoding="utf-8", errors="replace").splitlines()[-lignes:]), flush=True)
+        except OSError as exc:
+            print("(illisible : %s)" % type(exc).__name__, flush=True)
+
+
 def tester_demarrage(cas):
     rapport = {"cas": cas}
     try:
@@ -89,6 +100,7 @@ def tester_demarrage(cas):
         rapport["demarrage"] = "prêt"
     except Exception as exc:
         rapport["demarrage"] = type(exc).__name__
+        rapport["erreur"] = str(exc)[:600]               # runner jetable : aucune donnée de personne
         suivi = vm.diagnostic() or {}
         rapport["etape"] = suivi.get("etape")
         rapport["duree_etape_s"] = suivi.get("etape_s")
@@ -100,6 +112,8 @@ def tester_demarrage(cas):
         rapport["wsl"] = sonder_wsl(vm.port())
         rapport["client_piston"] = sonder_client()
     print(json.dumps(rapport, ensure_ascii=False), flush=True)
+    if rapport["demarrage"] != "prêt":
+        journaux(cas)
     return (
         rapport["demarrage"] == "prêt"
         and rapport["windows"].get("etat_piston") is True

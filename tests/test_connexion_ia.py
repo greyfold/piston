@@ -268,6 +268,17 @@ def test_decrire_code_et_adresse_sans_valeurs():
     assert connexion_ia.decrire_code("a#b", None) == "3 caractères, avec « # », état de l'adresse inconnu"
 
 
+def test_decrire_adresse_ne_nomme_que_les_parametres_connus():
+    """Un « nom » de paramètre inconnu peut être un morceau de valeur (un « & » non échappé, une adresse
+    recollée de travers) : il est compté, jamais écrit."""
+    url = "https://claude.ai/oauth/authorize?client_id=X&state=S&Zq9OPAQUEdeVALEUR42&autre=1&scope=a+b"
+    d = connexion_ia.decrire_adresse(url)
+    assert d == "adresse claude.ai, %d caractères, paramètres : client_id, scope, state + 2 autres" % len(url)
+    assert "Zq9OPAQUE" not in d and "autre" not in d.split(" + ")[0]
+    assert connexion_ia.decrire_adresse("https://claude.ai/x?inconnu").endswith("paramètres : aucun + 1 autre")
+    assert connexion_ia.decrire_adresse("https://claude.ai/x").endswith("paramètres : aucun")
+
+
 def test_routes_liees_a_la_tentative(choisis, monkeypatch):
     from fastapi.testclient import TestClient
     from jobsearch.web import app as appmod

@@ -197,15 +197,29 @@ def _version_piston():
         return "?"
 
 
+# Les noms de paramètres OAuth qu'on peut écrire dans le journal. Tout autre « nom » est seulement compté :
+# un morceau de valeur (un « & » non échappé, une adresse recollée de travers) passerait sinon pour un nom.
+PARAMETRES_CONNUS = frozenset({
+    "client_id", "code", "code_challenge", "code_challenge_method", "redirect_uri", "response_type",
+    "scope", "state", "prompt", "login_hint", "audience", "access_type", "nonce", "user_code",
+})
+
+
 def decrire_adresse(url):
-    """L'adresse sans ses valeurs : hôte, longueur, noms des paramètres. Assez pour voir qu'elle est
-    tronquée (paramètre `state` absent, longueur courte), rien qui permette de s'en servir."""
+    """L'adresse sans ses valeurs : hôte, longueur, noms des paramètres connus, nombre des autres. Assez
+    pour voir qu'elle est tronquée (paramètre `state` absent, longueur courte), rien qui permette de s'en
+    servir : un nom inconnu n'est jamais écrit."""
     try:
         u = urlsplit(url)
-        noms = sorted(parse_qs(u.query, keep_blank_values=True))
+        noms = set(parse_qs(u.query, keep_blank_values=True))
     except ValueError:
         return "adresse illisible"
-    return "adresse %s, %d caractères, paramètres : %s" % (u.hostname or "?", len(url), ", ".join(noms) or "aucun")
+    connus = sorted(noms & PARAMETRES_CONNUS)
+    autres = len(noms - PARAMETRES_CONNUS)
+    texte = ", ".join(connus) or "aucun"
+    if autres:
+        texte += " + %d autre%s" % (autres, "s" if autres > 1 else "")
+    return "adresse %s, %d caractères, paramètres : %s" % (u.hostname or "?", len(url), texte)
 
 
 def decrire_code(code, url):
