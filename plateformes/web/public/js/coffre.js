@@ -146,7 +146,7 @@ export class Session {
 
   /** Change les données (`fn` reçoit l'objet) et enregistre. */
   async modifier(fn) {
-    fn(this.donnees);
+    await fn(this.donnees);
     this.donnees.maj_le = new Date().toISOString();
     return this.enregistrer();
   }

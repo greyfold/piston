@@ -12,12 +12,14 @@ import { vueConsommation, vueParcours } from "./vues_parcours.js";
 import { executer, MoteurImpossible, noter } from "./moteur.js";
 import * as parcours from "./parcours.js";
 import { LectureImpossible, texteDuFichier } from "./lecture.js";
+import * as annonces from "./annonces.js";
+import { vueAjoutAnnonce, vueAnnonce, vueOffres, vueSources } from "./vues_annonces.js";
 
 const api = creerApi();
 const INACTIVITE_MS = 30 * 60 * 1000;   // coffre refermé après 30 minutes sans rien faire
 let session = null;
 let minuterie = null;
-const ui = { ajout: null };   // état de l'écran « Ton parcours » : le genre du formulaire d'ajout ouvert
+const ui = { ajout: null, filtres: {} };   // ajout : le formulaire ouvert de « Ton parcours » ; filtres : ceux d'Offres   // état de l'écran « Ton parcours » : le genre du formulaire d'ajout ouvert
 
 const $ = (sel, racine = document) => racine.querySelector(sel);
 const $$ = (sel, racine = document) => [...racine.querySelectorAll(sel)];
@@ -42,7 +44,7 @@ const phrase = (m) => m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m)
 
 function texteErreur(e) {
   if (e instanceof MoteurImpossible) return e.message;
-  if (e instanceof parcours.ParcoursInvalide || e instanceof LectureImpossible) return phrase(e.message);
+  if (e instanceof parcours.ParcoursInvalide || e instanceof LectureImpossible || e instanceof annonces.RouteCassee) return phrase(e.message);
   if (e instanceof ProfilInvalide) return e.message.charAt(0).toUpperCase() + e.message.slice(1) + ".";
   if (e instanceof ErreurApi && e.code === "trop_de_requetes" && Number.isInteger(e.details.reessayer_dans)) {
     const min = Math.max(1, Math.ceil(e.details.reessayer_dans / 60));
@@ -172,6 +174,8 @@ function modeApplication(oui) {
 
 const VUES = {
   aujourdhui: { titre: "Aujourd'hui", nav: "aujourdhui", rendre: vueAujourdhui },
+  offres: { titre: "Offres", nav: "offres", rendre: (d) => vueOffres(d, ui.filtres) },
+  sources: { titre: "Sources d'annonces · Réglages", nav: "reglages", rendre: vueSources },
   reglages: { titre: "Réglages", nav: "reglages", rendre: vueReglages },
   recherche: { titre: "Ma recherche · Réglages", nav: "reglages", rendre: vueRecherche },
   "cles-ia": { titre: "Clés d'IA · Réglages", nav: "reglages", rendre: vueClesIa },
@@ -190,6 +194,14 @@ function afficher({ garderDefilement = false } = {}) {
   if (nom === "recherche" && sous) {
     noeuds = vueEtape(sous, session.donnees);
     if (noeuds) titre = `${noeuds[1].textContent} · Ma recherche · Réglages`;
+  } else if (nom === "annonce" && sous) {
+    vue = VUES.offres;
+    noeuds = vueAnnonce(session.donnees, sous);
+    const f = (session.donnees.annonces || []).find((x) => x.empreinte === sous);
+    titre = f ? `${f.entreprise} · ${f.titre}` : "Annonce introuvable";
+  } else if (nom === "offres" && sous === "ajout") {
+    noeuds = vueAjoutAnnonce();
+    titre = "Ajouter une annonce · Offres";
   }
   if (!noeuds && !vue.statique) noeuds = vue.rendre(session.donnees);
   const app = $("[data-vue-app]");
@@ -256,6 +268,127 @@ $("[data-vue-app]").addEventListener("submit", async (ev) => {
     f.removeAttribute("aria-busy");
   }
 });
+
+// --- Annonces ------------------------------------------------------------------------------------
+// La recherche lit les sites d'emploi par le relais du serveur (CORS), au rythme d'une personne : une requête
+// toutes les 0,8 s au plus. Elle travaille sur une copie, puis enregistre les annonces d'un coup.
+
+let derniereRequete = 0;
+async function relayer(methode, url, json = null) {
+  const attente = 800 - (Date.now() - derniereRequete);
+  if (attente > 0) await new Promise((r) => { setTimeout(r, attente); });
+  derniereRequete = Date.now();
+  const r = await api("POST", "/api/relais", json ? { methode, url, json } : { methode, url });
+  const chemin = url.split("?")[0];
+  if (r.statut >= 400) throw new annonces.RouteCassee(`${methode} ${chemin} → HTTP ${r.statut}`);
+  try {
+    return JSON.parse(r.corps);
+  } catch {
+    throw new annonces.RouteCassee(`${methode} ${chemin} → réponse non JSON`);
+  }
+}
+
+let rechercheEnCours = false;
+const FORMULAIRES_ANNONCES = {
+  async rechercherAnnonces(f) {
+    if (rechercheEnCours) return;
+    rechercheEnCours = true;
+    const attente = $("[data-attente]", f);
+    try {
+      const copie = structuredClone(session.donnees);
+      const r = await annonces.rechercher(copie, relayer, (t) => { if (attente) attente.textContent = t; });
+      await modifierCoffre((d) => {
+        d.annonces = copie.annonces;
+        d.recherche = copie.recherche;
+      });
+      ui.filtres = {};
+      afficher();
+      flash(r.nouvelles ? `${r.nouvelles} nouvelle${r.nouvelles > 1 ? "s" : ""} annonce${r.nouvelles > 1 ? "s" : ""}, dont ${r.nouvelles - r.ecartees} à trancher.`
+        : "Aucune nouvelle annonce depuis la dernière recherche.", !r.erreurs.length || r.trouvees > 0);
+    } finally {
+      rechercheEnCours = false;
+    }
+  },
+
+  async decision(f, ev) {
+    const type = ev.submitter && ev.submitter.value;
+    const fd = new FormData(f);
+    await modifierCoffre((d) => {
+      annonces.decider(d.annonces || [], f.dataset.decision, type, { raisons: fd.getAll("raisons"), note: fd.get("note") });
+    });
+    afficher({ garderDefilement: true });
+    flash(`${annonces.DECISIONS[type].texte} : enregistré.`);
+  },
+
+  async ajoutAnnonce(f) {
+    const v = valeurs(f);
+    let fiche;
+    await modifierCoffre(async (d) => {
+      d.annonces ||= [];
+      fiche = await annonces.ajouterALaMain(d.annonces, v);
+      annonces.preTrier(d.annonces, d.profil, new Set([fiche.empreinte]));
+    });
+    location.hash = `#/annonce/${fiche.empreinte}`;
+    flash(fiche.statut === "C" ? `Ajoutée, mais écartée par le pré-tri : ${fiche.motif}.` : "Annonce ajoutée.");
+  },
+
+  async sources(f) {
+    const choisies = new FormData(f).getAll("sources");
+    if (!choisies.length) throw new annonces.RouteCassee("garde au moins une source");
+    await modifierCoffre((d) => { (d.recherche ||= {}).sources_actives = choisies; });
+    flash("Enregistré.");
+  },
+};
+
+$("[data-vue-app]").addEventListener("submit", (ev) => {
+  const f = ev.target;
+  const cle = Object.keys(FORMULAIRES_ANNONCES).find((k) => k in f.dataset);
+  if (!cle) return;
+  ev.preventDefault();
+  envoyer(f, () => FORMULAIRES_ANNONCES[cle](f, ev));
+});
+
+// Filtres d'Offres : appliqués tout de suite (le texte, après une courte pause).
+let delaiFiltre = null;
+function filtrerOffres(f, garderFocus) {
+  ui.filtres = valeurs(f);
+  afficher({ garderDefilement: true });
+  if (garderFocus) {
+    const champ = $(`[data-filtres-offres] [name="${garderFocus}"]`);
+    if (champ) {
+      champ.focus();
+      if (champ.setSelectionRange) champ.setSelectionRange(champ.value.length, champ.value.length);
+    }
+  }
+}
+$("[data-vue-app]").addEventListener("input", (ev) => {
+  const f = ev.target.closest("form[data-filtres-offres]");
+  if (!f || ev.target.name !== "q") return;
+  clearTimeout(delaiFiltre);
+  delaiFiltre = setTimeout(() => filtrerOffres(f, "q"), 250);
+});
+$("[data-vue-app]").addEventListener("change", (ev) => {
+  const f = ev.target.closest("form[data-filtres-offres]");
+  if (f && ev.target.tagName === "SELECT") filtrerOffres(f, ev.target.name);
+});
+$("[data-vue-app]").addEventListener("submit", (ev) => {
+  if (ev.target.matches("form[data-filtres-offres]")) ev.preventDefault();
+});
+
+async function actionAnnonce(b) {
+  if (b.dataset.filtreStatut) {
+    ui.filtres = { statut: b.dataset.filtreStatut };
+    if (location.hash === "#/offres") afficher();
+    return;
+  }
+  if (b.dataset.oublierAnnonce) {
+    const emp = b.dataset.oublierAnnonce;
+    if (!await confirmer("Oublier cette annonce ?", "Elle disparaît de ton coffre ; une prochaine recherche pourra la retrouver comme nouvelle.", "Oublier")) return;
+    await modifierCoffre((d) => { d.annonces = (d.annonces || []).filter((f) => f.empreinte !== emp); });
+    location.hash = "#/offres";
+    flash("Annonce oubliée.");
+  }
+}
 
 // --- Ton parcours ---------------------------------------------------------------------------------
 // Une tâche de l'IA travaille sur une copie du coffre : rien n'est écrit si elle échoue. Puis les rubriques
@@ -642,6 +775,14 @@ for (const f of $$("form[data-formulaire]")) {
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("button, a");
   if (!b) return;
+  if (session && ("filtreStatut" in b.dataset || "oublierAnnonce" in b.dataset)) {
+    try {
+      await actionAnnonce(b);
+    } catch (e) {
+      if (session) flash(texteErreur(e), false);
+    }
+    return;
+  }
   const ACTIONS_PARCOURS = ["ouvrirAjout", "fermerAjout", "passerEntretien", "reprendreElement", "retirerElement", "exporterParcours"];
   if (session && ACTIONS_PARCOURS.some((k) => k in b.dataset)) {
     try {

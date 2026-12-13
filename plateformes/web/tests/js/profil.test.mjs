@@ -14,8 +14,8 @@ const formulaire = (paires) => {
 };
 const champ = (cle) => DEF.etapes.flatMap((e) => e.champs).find((c) => c.cle === cle);
 
-test("la définition exportée reprend les étapes du bureau, sans le pré-tri ni les champs de formulaire", () => {
-  assert.deepEqual(DEF.etapes.map((e) => e.id), ["identite", "recherche", "criteres", "formation", "certifications", "langues", "objectifs"]);
+test("la définition exportée reprend les étapes du bureau, sans les champs de formulaire", () => {
+  assert.deepEqual(DEF.etapes.map((e) => e.id), ["identite", "recherche", "pretri", "criteres", "formation", "certifications", "langues", "objectifs"]);
   const cles = DEF.etapes.flatMap((e) => e.champs.map((c) => c.cle));
   assert.ok(!cles.includes("identite.date_naissance") && !cles.includes("identite.nationalite"));
   assert.ok(DEF.cantons.some(([k]) => k === "VS"));
@@ -142,11 +142,24 @@ test("objectifs : un nombre entier, et vide ou 0 ne garde rien", () => {
 });
 
 test("une étape inconnue est refusée, et le profil d'origine n'est jamais modifié", () => {
-  assert.throws(() => enregistrerEtape({}, "pretri", formulaire([])), /étape inconnue/);
+  assert.throws(() => enregistrerEtape({}, "absente", formulaire([])), /étape inconnue/);
   const origine = { identite: { prenom: "A" } };
   assert.throws(() => enregistrerEtape(origine, "identite", formulaire([["identite.prenom", ""]])));
   assert.deepEqual(origine, { identite: { prenom: "A" } });
   assert.equal(etape("absente"), null);
+});
+
+test("pré-tri : les règles décochées sont gardées comme dans l'app de bureau", () => {
+  const ids = DEF.pretri.au_choix.flatMap(([, rs]) => rs.map((r) => r[0]));
+  const cochees = ids.filter((i) => i !== "employeur-regie").map((i) => ["exclusions.regles", i]);
+  let p = enregistrerEtape({}, "pretri", formulaire([...cochees, ["exclusions.mots_titre", "boulanger"]]));
+  assert.deepEqual(p.exclusions.desactivees, ["employeur-regie"]);
+  assert.deepEqual(p.exclusions.mots_titre, ["boulanger"]);
+  assert.ok(!ids.includes("canton"));
+  p = enregistrerEtape(p, "pretri", formulaire(ids.map((i) => ["exclusions.regles", i])));
+  assert.equal(p.exclusions && p.exclusions.desactivees, undefined);
+  // Aucun montant de salaire dans les règles exportées.
+  assert.doesNotMatch(JSON.stringify(DEF.pretri), /salaire|CHF/i);
 });
 
 test("étapes à compléter : celles dont un champ obligatoire est vide", () => {

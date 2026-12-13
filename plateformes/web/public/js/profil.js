@@ -122,6 +122,10 @@ export function normaliserTelephone(v) {
 
 /** La valeur à montrer dans le champ `c` (chaîne, liste, postes, lignes ou critères). */
 export function valeurChamp(p, c) {
+  if (c.type === "regles") {
+    const off = new Set(lire(p, "exclusions.desactivees") || []);
+    return idsAuChoix().filter((i) => !off.has(i));
+  }
   const v = lire(p, c.cle);
   switch (c.type) {
     case "liste":
@@ -316,6 +320,11 @@ export function normaliserCriteres(d) {
   return out;
 }
 
+/** Les règles du pré-tri que le profil peut désactiver (profil._ids_au_choix). */
+export function idsAuChoix() {
+  return DEF.pretri.au_choix.flatMap(([, rs]) => rs.map((r) => r[0]));
+}
+
 // --- Une étape entière ---------------------------------------------------------------------------------------
 
 /** Les champs de l'étape `id`, tels que saisis dans `f`, posés dans une copie de `p`. Lève ProfilInvalide
@@ -327,6 +336,13 @@ export function enregistrerEtape(p, id, f) {
   const erreurs = [];
   for (const c of e.champs) {
     let v;
+    if (c.type === "regles") {
+      const cochees = new Set(f.getAll(c.cle));
+      const off = idsAuChoix().filter((i) => !cochees.has(i));
+      if (off.length) poser(copie, "exclusions.desactivees", off);
+      else retirer(copie, "exclusions.desactivees");
+      continue;
+    }
     try {
       if (c.type === "criteres") v = normaliserCriteres(criteresDuFormulaire(f));
       else if (c.type === "liste_choix") v = convertir(c, valeurs(f, c.cle).concat(ajouts(f, c.cle, c.virgules)));

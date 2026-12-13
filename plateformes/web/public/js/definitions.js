@@ -142,6 +142,30 @@ export default {
    ]
   },
   {
+   "id": "pretri",
+   "titre": "Pré-tri",
+   "resume": "Les annonces et les intitulés écartés d'office, avant toute note.",
+   "intro": "Ce que le pré-tri écarte d'office, avant toute note. Une case décochée désactive la règle : les annonces qu'elle écartait restent à trier.",
+   "champs": [
+    {
+     "cle": "exclusions.regles",
+     "libelle": "Annonces écartées d'office",
+     "type": "regles",
+     "aide": "« limite » : écartée, à revoir dans Offres pour vérifier le filtre.",
+     "vide": "—"
+    },
+    {
+     "cle": "exclusions.mots_titre",
+     "libelle": "Autres intitulés à écarter",
+     "type": "liste_choix",
+     "aide": "Un intitulé qui contient un de ces mots est écarté comme métier exclu. Décoche un mot pour le retirer.",
+     "exemple": "ajouter des mots, séparés par des virgules",
+     "vide": "—",
+     "virgules": true
+    }
+   ]
+  },
+  {
    "id": "criteres",
    "titre": "Critères",
    "resume": "Ce qui est non négociable, ce que tu veux faire et tes angles de candidature.",
@@ -1035,5 +1059,280 @@ export default {
   "signaler": "<path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"/><path d=\"M12 7v2\"/><path d=\"M12 13h.01\"/>",
   "suivant": "<path d=\"m9 18 6-6-6-6\"/>",
   "systeme": "<path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\"/>"
+ },
+ "pretri": {
+  "regles": [
+   {
+    "id": "titre-allemand",
+    "passe": 0,
+    "champ": "titre",
+    "motif": "Langue : intitulé en allemand",
+    "regex": "\\((m/w/d|w/m/d)\\)|\\b(leiter|leiterin|mitarbeiter|mitarbeiterin|sachbearbeiter|verantwortliche|projektleiter|fachspezialist|fuhrungskraft)\\b"
+   },
+   {
+    "id": "employeur-regie",
+    "passe": 0,
+    "champ": "entreprise",
+    "motif": "Régie ou société de placement (vérifier si le poste est interne)",
+    "regex": "\\b(ekkiden|adone|amaris|academic work|michael page|page personnel|yellowshark|impirio|hays|randstad|adecco|manpower|robert walters|kelly services|interiman|gi group|experis|coople|morgan philips|spring professional|kforce)\\b",
+    "limite": true
+   },
+   {
+    "id": "niveau-junior",
+    "passe": 1,
+    "champ": "titre",
+    "motif": "Niveau : stage, apprentissage ou junior",
+    "regex": "\\b(stagiaire|stage|intern|internship|apprenti|apprentie|apprentissage|junior|trainee|praktikum|praktikant|master's thesis|master thesis|thesis|travail de master|graduate assistant|civiliste)\\b"
+   },
+   {
+    "id": "langue-allemand",
+    "passe": 1,
+    "champ": "langue",
+    "motif": "Langue : annonce rédigée en allemand",
+    "regex": "^de$"
+   },
+   {
+    "id": "allemand-exige",
+    "passe": 1,
+    "champ": "titre_texte",
+    "motif": "Langue : allemand exigé",
+    "regex": "(allemand|german|deutsch|schweizerdeutsch|suisse allemand)[^.\\n]{0,60}(?<!pas )(?<!non )\\b(courant|indispensable|requis|exige|obligatoire|parfait|maternel|fluent|fluency|required|mandatory|native|proficien|business level)|(courant|indispensable|parfaite maitrise|maitrise|fluent|fluency|native)[^.\\n]{0,30}(en )?(allemand|german)|(allemand|german|deutsch)[^.\\n]{0,40}\\b(a2|b1|b2|c1|c2)\\b(?![^.\\n]{0,40}(atout|un plus|asset|souhaite|bienvenu|apprecie|avantage))|\\b(a2|b1|b2|c1|c2)\\b[^.\\n]{0,40}(allemand|german|deutsch)(?![^.\\n]{0,40}(atout|un plus|asset|souhaite|bienvenu|apprecie|avantage))|(connaissances?|kenntnisse|niveau|level|notions)[^.\\n]{0,40}(allemand|german|deutsch)(?![^.\\n]{0,40}(atout|un plus|asset|souhaite|bienvenu|apprecie|avantage))|(allemand|german|deutsch)[^.\\n]{0,20}(connaissances?|kenntnisse)(?![^.\\n]{0,40}(atout|un plus|asset|souhaite|bienvenu|apprecie|avantage))|(francais|french)\\s*[/&+]\\s*(allemand|german|deutsch)|(allemand|german|deutsch)\\s*[/&+]\\s*(francais|french)|bilingue[^.\\n]{0,20}(allemand|german|deutsch)"
+   },
+   {
+    "id": "contrat-api-duree-determinee",
+    "passe": 1,
+    "champ": "permanent",
+    "motif": "Contrat : durée déterminée (selon la plateforme)",
+    "regex": "^false$",
+    "limite": true,
+    "sauf": "(contrat|contract|cdd|duree|duration|fixed[- ]term|appointment|mission|engagement)[^.\\n]{0,40} \\b([2-9]|deux|trois|quatre|cinq|two|three|four|five)\\s*(ans|annees|years?)\\b|\\b([2-9]|deux|trois|quatre|cinq|two|three|four|five)\\s*(ans|annees|years?)[^.\\n]{0,30} (contrat|contract|cdd|fixed[- ]term|renouvelable|renewable|determinee)|\\b(2[4-9]|[3-9]\\d)\\s*(mois|months?)\\b",
+    "sauf_champ": "titre_texte"
+   },
+   {
+    "id": "contrat-cdd",
+    "passe": 1,
+    "champ": "titre_texte",
+    "motif": "Contrat : CDD ou mission",
+    "regex": "\\b(cdd|duree determinee|contrat determine|temporaire|temporary|fixed[- ]term|befristet|remplacement|mission de \\d+ mois|contrat de \\d+ mois|\\d+ mois renouvelable|maternity cover|conge maternite|\\d+[ -]months?|defined duration|fixed duration|limited duration|duree limitee)\\b",
+    "limite": true,
+    "sauf": "(contrat|contract|cdd|duree|duration|fixed[- ]term|appointment|mission|engagement)[^.\\n]{0,40} \\b([2-9]|deux|trois|quatre|cinq|two|three|four|five)\\s*(ans|annees|years?)\\b|\\b([2-9]|deux|trois|quatre|cinq|two|three|four|five)\\s*(ans|annees|years?)[^.\\n]{0,30} (contrat|contract|cdd|fixed[- ]term|renouvelable|renewable|determinee)|\\b(2[4-9]|[3-9]\\d)\\s*(mois|months?)\\b"
+   },
+   {
+    "id": "contrat-freelance",
+    "passe": 1,
+    "champ": "titre_texte",
+    "motif": "Contrat : freelance, portage ou temps partiel",
+    "regex": "\\b(freelance|free-lance|portage salarial|independant(?![·.\\-]?e?s\\b)|temps partiel|part[- ]time)\\b"
+   },
+   {
+    "id": "taux",
+    "passe": 1,
+    "champ": "taux_max",
+    "motif": "Taux : moins de 100 %",
+    "regex": "^([0-9]|[1-8][0-9]|9[0-4])$"
+   },
+   {
+    "id": "canton",
+    "passe": 1,
+    "champ": "canton",
+    "motif": "Lieu : hors des cantons choisis",
+    "regex": "(?!)"
+   }
+  ],
+  "au_choix": [
+   [
+    "Langue",
+    [
+     [
+      "titre-allemand",
+      "intitulé en allemand",
+      false
+     ],
+     [
+      "langue-allemand",
+      "annonce rédigée en allemand",
+      false
+     ],
+     [
+      "allemand-exige",
+      "allemand exigé",
+      false
+     ]
+    ]
+   ],
+   [
+    "Niveau",
+    [
+     [
+      "niveau-junior",
+      "stage, apprentissage ou junior",
+      false
+     ]
+    ]
+   ],
+   [
+    "Contrat",
+    [
+     [
+      "contrat-api-duree-determinee",
+      "durée déterminée (selon la plateforme)",
+      true
+     ],
+     [
+      "contrat-cdd",
+      "CDD ou mission",
+      true
+     ],
+     [
+      "contrat-freelance",
+      "freelance, portage ou temps partiel",
+      false
+     ]
+    ]
+   ],
+   [
+    "Taux",
+    [
+     [
+      "taux",
+      "moins de 100 %",
+      false
+     ]
+    ]
+   ],
+   [
+    "Autres",
+    [
+     [
+      "employeur-regie",
+      "Régie ou société de placement (vérifier si le poste est interne)",
+      true
+     ]
+    ]
+   ]
+  ],
+  "regle_mots": "titre-profil",
+  "mots_fonction": [
+   "adjoint",
+   "adjointe",
+   "analyst",
+   "analyste",
+   "assistant",
+   "assistante",
+   "associate",
+   "charge",
+   "chargee",
+   "chef",
+   "cheffe",
+   "cheffes",
+   "chefs",
+   "collaborateur",
+   "collaboratrice",
+   "consultant",
+   "consultante",
+   "coordinateur",
+   "coordinator",
+   "coordinatrice",
+   "directeur",
+   "direction",
+   "director",
+   "directrice",
+   "engineer",
+   "equipe",
+   "executive",
+   "expert",
+   "experte",
+   "fonction",
+   "gestionnaire",
+   "global",
+   "group",
+   "head",
+   "ingenieur",
+   "ingenieure",
+   "international",
+   "junior",
+   "lead",
+   "leader",
+   "leaders",
+   "management",
+   "manager",
+   "managers",
+   "officer",
+   "poste",
+   "principal",
+   "project",
+   "projects",
+   "projet",
+   "projets",
+   "responsable",
+   "responsables",
+   "senior",
+   "specialist",
+   "specialiste",
+   "sr",
+   "team"
+  ],
+  "mots_vides": [
+   "and",
+   "at",
+   "au",
+   "aux",
+   "avec",
+   "d",
+   "de",
+   "des",
+   "du",
+   "e",
+   "en",
+   "et",
+   "f",
+   "fh",
+   "for",
+   "h",
+   "hf",
+   "in",
+   "la",
+   "le",
+   "les",
+   "m",
+   "mw",
+   "mwd",
+   "of",
+   "on",
+   "or",
+   "ou",
+   "par",
+   "pour",
+   "sur",
+   "the",
+   "to",
+   "un",
+   "une",
+   "w",
+   "with",
+   "wm",
+   "wmd"
+  ],
+  "flexion": "(?:s|e|es|aux|ale|ales)?",
+  "raisons": {
+   "pour": [
+    "employeur visé",
+    "poste et mandat conformes",
+    "angle fort",
+    "contact dans l'entreprise",
+    "à saisir vite"
+   ],
+   "contre": [
+    "trajet",
+    "taux ou contrat",
+    "niveau",
+    "pas d'IA",
+    "pas de mandat de cadrage",
+    "employeur peu attirant",
+    "exigence que je n'ai pas",
+    "annonce déjà vue ou douteuse",
+    "pas le moment"
+   ]
+  }
  }
 };

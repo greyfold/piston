@@ -68,6 +68,15 @@ pilotés (téléphone, listes déroulantes, lignes répétables) sont ceux de `c
   ici ; un chiffre absent du texte de la personne fait écarter l'élément. L'import complète aussi la
   formation, les certifications, les langues et le niveau visé de « Ma recherche ». Rangé chiffré sous
   `parcours` ; export et import d'un fichier JSON.
+- **Offres** (`annonces.js`, portage de `sources/jobroom.py`, `sources/jobup.py`, `fingerprint.py`, `ingest.py`
+  et `prefilter.py` ; écrans dans `vues_annonces.js`) : « Chercher des annonces » interroge Job-Room, jobup.ch
+  et jobs.ch pour chaque intitulé visé, dans les cantons choisis, par le relais du serveur (une requête toutes
+  les 0,8 s au plus), lit le texte complet des annonces qui passent le pré-tri, les range sans doublon (même
+  empreinte employeur + intitulé que l'app de bureau) et applique le pré-tri de `config/criteres.yaml`, réglé
+  par l'étape « Pré-tri » de Ma recherche. Puis oui, peut-être, non, candidature envoyée, avec les raisons et
+  une note ; ajout à la main d'une annonce vue ailleurs. Rangé chiffré sous `annonces` (au plus 2000 ; le
+  texte d'une annonce écartée n'est pas gardé). Les règles et les listes de mots sont exportées avec le
+  profil dans `definitions.js`.
 
 `public/vendor/pdfjs/` : pdf.js de Mozilla (Apache 2.0), tel que publié sur npm (`VERSION.txt`), servi
 par le site lui-même : la CSP n'autorise aucun script d'ailleurs.
@@ -170,7 +179,9 @@ Pour essayer en local : un `config.php` avec `'dsn' => 'sqlite:/chemin/piston.db
 3. **Interface** (design system Nexus) : menu latéral, Aujourd'hui (« Bien démarrer »), Réglages, Ma recherche (profil compatible avec l'app de bureau), Clés d'IA (test direct chez le fournisseur), Ton compte. ✔
 4. **IA et Ton parcours** : moteur dans le navigateur (quatre fournisseurs, coordonnées masquées,
    consommation), import du CV (PDF, Word, texte), entretien, base d'expérience, export et import. ✔
-5. Sources : Job-Room, jobup/jobs.ch, logiciels de pages carrière ; ingestion, doublons, pré-tri (et son étape de « Ma recherche »).
+5. **Sources et offres** : Job-Room, jobup.ch et jobs.ch par le relais ; ingestion, doublons, pré-tri (et son
+   étape de « Ma recherche ») ; Offres, page d'une annonce, décisions, ajout à la main. ✔
+   Pas encore : les pages carrière des employeurs (Greenhouse, Lever…).
 6. Notes et dossiers : évaluation, adéquation, CV et lettre adaptés (Word).
 7. Conformité et mise en ligne : politique de confidentialité, en-têtes, recette.
 

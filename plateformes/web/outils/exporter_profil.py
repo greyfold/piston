@@ -11,20 +11,20 @@ sont retirés (RETIRES).
     uv run python plateformes/web/outils/exporter_profil.py --verifier # échoue s'il n'est plus à jour
 """
 import json
+import re
 import sys
 from pathlib import Path
 
 import jinja2
 
-from jobsearch import pays, profil, telephone
+from jobsearch import config, pays, profil, telephone
 
 CIBLE = Path(__file__).resolve().parents[1] / "public" / "js" / "definitions.js"
 GABARITS = Path(profil.__file__).resolve().parent / "web" / "templates"
 
-# Le pré-tri (règles et intitulés écartés) viendra avec les annonces ; nationalité et date de naissance ne
-# servent qu'au pré-remplissage des formulaires des employeurs par Chrome, qui n'existe pas sur le web : on ne
-# les demande pas (minimisation des données).
-RETIRES = {"pretri", "identite.nationalite", "identite.date_naissance"}
+# Nationalité et date de naissance ne servent qu'au pré-remplissage des formulaires des employeurs par Chrome,
+# qui n'existe pas sur le web : on ne les demande pas (minimisation des données).
+RETIRES = {"identite.nationalite", "identite.date_naissance"}
 
 # (étape ou clé de champ, attribut) → texte web.
 TEXTES_WEB = {
@@ -54,6 +54,7 @@ TEXTES_WEB = {
     ("critere.contrats", "aide"): "Aucune ou toutes cochées : pas de critère. Sans CDD ni mission, le pré-tri "
                                   "les écarte d'office.",
     ("critere.langues", "aide"): "Sans l'allemand, le pré-tri écarte les annonces en allemand.",
+    ("exclusions.regles", "aide"): "« limite » : écartée, à revoir dans Offres pour vérifier le filtre.",
 }
 
 # Ce que les deux définitions portent et que le web n'utilise pas.
@@ -110,6 +111,38 @@ def definition():
         "indicatifs": dict(sorted(telephone.INDICATIFS.items())),
         "indicatif_defaut": "CH",
         "icones": icones(),
+        "pretri": pretri(),
+    }
+
+
+def motif(m):
+    """Le motif tel que prefilter._compiler le lit (les blocs YAML repliés insèrent des espaces autour des « | »)."""
+    return re.sub(r"\s*\|\s*", "|", str(m).strip())
+
+
+def pretri():
+    """Les règles du pré-tri (config/criteres.yaml) et ce que le profil en tire (profil.appliquer) : la version
+    web les applique telles quelles, dans le navigateur (prefilter.evaluer). Aucun montant n'y figure."""
+    c = config.lire_yaml("criteres.yaml")
+    regles = []
+    for r in c.get("regles") or []:
+        o = {k: r[k] for k in ("id", "passe", "champ", "motif") if k in r}
+        o["regex"] = motif(r["regex"])
+        if r.get("limite"):
+            o["limite"] = True
+        if r.get("sauf"):
+            o["sauf"] = motif(r["sauf"])
+        if r.get("sauf_champ"):
+            o["sauf_champ"] = r["sauf_champ"]
+        regles.append(o)
+    return {
+        "regles": regles,
+        "au_choix": [[g, [list(x) for x in rs]] for g, rs in profil.regles_au_choix()],
+        "regle_mots": profil.REGLE_MOTS,
+        "mots_fonction": sorted(profil.MOTS_FONCTION),
+        "mots_vides": sorted(profil.MOTS_VIDES),
+        "flexion": profil._FLEXION,
+        "raisons": c.get("raisons") or {},
     }
 
 

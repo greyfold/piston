@@ -235,6 +235,11 @@ export function champProfil(c, p) {
       { aide: c.aide, requis: c.requis, ajout: AJOUTS[c.cle] || "Ajouter une ligne" });
   } else if (c.type === "criteres") {
     corps = [c.aide ? h("p", { class: "champ-intro" }, c.aide) : null, champsCriteres(v)];
+  } else if (c.type === "regles") {
+    // Une règle par pilule, un champ par groupe (Langue, Niveau, Contrat…) : _champs_profil.html.
+    corps = [h("p", { class: "champ-intro" }, `${c.libelle}. ${c.aide || ""}`),
+      DEF.pretri.au_choix.map(([groupe, rs], i) => champPuces(c.cle, groupe,
+        rs.map(([id, libelle, limite]) => [id, libelle + (limite ? " · limite" : "")]), v, `${c.cle}-${i + 1}`))];
   } else {
     corps = h("div", { class: "champ" + (c.large ? " large" : "") },
       etiquette(c), controleSimple(c, v),
@@ -271,8 +276,28 @@ export function vueAujourdhui(donnees) {
             h("span", { class: "libelle" }, libelle, fait ? h("span", { class: "cache" }, " (fait)") : null),
             h("span", { class: "pourquoi" }, pourquoi)),
           fait ? null : [h("span", { class: "duree" }, duree), h("a", { class: "bouton petit", href: lien }, "Commencer")])))) : null,
-    etatVide("recherche", "Pas encore d'annonce", "La recherche d'annonces arrive bientôt dans la version web ; en attendant, prépare ta recherche."),
+    resumeAnnonces(donnees),
   ];
+}
+
+/** Les annonces à trancher et les oui en cours, ou l'invitation à lancer une recherche. */
+function resumeAnnonces(donnees) {
+  const liste = donnees.annonces || [];
+  const compte = (statuts) => liste.filter((f) => statuts.includes(f.statut)).length;
+  const aTrancher = compte(["nouvelle", "A"]);
+  const oui = compte(["retenue"]);
+  if (!liste.length) {
+    return etatVide("recherche", "Pas encore d'annonce", "Lance une recherche dans Offres : Piston lit les sites d'emploi pour tes postes et tes cantons.",
+      h("a", { class: "bouton go", href: "#/offres" }, "Aller aux offres"));
+  }
+  const ligne = (n, un, plusieurs, filtre) => h("li", {}, h("a", { class: "reglage-ligne", href: "#/offres", dataset: { filtreStatut: filtre } },
+    icone("recherche"), h("span", { class: "texte" }, h("span", { class: "titre" }, `${n} ${n > 1 ? plusieurs : un}`)), icone("suivant")));
+  return h("section", { class: "carte", "aria-labelledby": "annonces-titre" },
+    h("h2", { class: "titre-carte", id: "annonces-titre" }, "Tes annonces"),
+    aTrancher || oui ? h("ul", { class: "reglages-liste" },
+      aTrancher ? ligne(aTrancher, "annonce à trancher", "annonces à trancher", "nouvelle") : null,
+      oui ? ligne(oui, "oui à préparer", "oui à préparer", "retenue") : null)
+      : h("p", { class: "muet" }, "Rien à trancher pour l'instant. Une nouvelle recherche, dans Offres, en trouvera peut-être d'autres."));
 }
 
 export function vueReglages(donnees) {
@@ -282,6 +307,10 @@ export function vueReglages(donnees) {
       ["#/recherche", "Ma recherche", "identite", "Ce que l'application sait de toi pour chercher, trier et écrire tes dossiers.", manquants],
       ["#/parcours", "Ton parcours", "base", "Expériences, formations et compétences, tirées de ton CV et de tes mots ; export et import d'un fichier.", !(donnees.parcours && donnees.parcours.elements.length)],
     ]],
+    ["Annonces", [
+      ["#/sources", "Sources d'annonces", "globe", "Les sites d'emploi que Piston lit pour toi.", false],
+      ["#/recherche/pretri", "Pré-tri", "pretri", "Les annonces et les intitulés écartés d'office, avant toute note.", false],
+    ]],
     ["IA", [
       ["#/cles-ia", "Clés d'IA", "ia", "Ta clé Claude, ChatGPT, Gemini ou Grok, chiffrée dans ton coffre.", false],
       ["#/consommation", "Consommation de l'IA", "consommation", "Les jetons que l'IA a utilisés pour toi, par tâche et par modèle.", false],
@@ -289,7 +318,7 @@ export function vueReglages(donnees) {
     ["Compte", [["#/compte", "Ton compte", "cadenas", "Mot de passe, clé de récupération, export et suppression.", false]]],
   ];
   return [
-    ...entete("Réglages", "Ton profil, l'IA et ton compte."),
+    ...entete("Réglages", "Ton profil, tes sources d'annonces, l'IA et ton compte."),
     groupes.map(([titre, lignes], i) => h("section", { class: "groupe-reglages", "aria-labelledby": `groupe-${i + 1}` },
       h("h2", { class: "section-base", id: `groupe-${i + 1}` }, titre),
       h("ul", { class: "reglages-liste" }, lignes.map((l) => ligneLien(...l))))),
