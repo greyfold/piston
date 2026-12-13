@@ -198,6 +198,17 @@
   </form>
 </dialog>
 
+<dialog class="modale" id="modale-confirmer" aria-labelledby="modale-confirmer-titre" aria-describedby="modale-confirmer-texte">
+  <form method="dialog">
+    <div class="modale-tete"><h2 id="modale-confirmer-titre" data-confirmer-titre></h2></div>
+    <p class="muet" id="modale-confirmer-texte" data-confirmer-texte></p>
+    <div class="actions-modale">
+      <button type="submit" class="lien-neutre" value="non">Annuler</button>
+      <button type="submit" class="non" value="oui" data-confirmer-ok></button>
+    </div>
+  </form>
+</dialog>
+
 <dialog class="modale" id="modale-mdp" aria-labelledby="modale-mdp-titre">
   <form data-formulaire="mdp" novalidate>
     <div class="modale-tete"><h2 id="modale-mdp-titre">Changer de mot de passe</h2></div>

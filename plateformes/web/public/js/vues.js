@@ -46,7 +46,7 @@ export function poserIcones(racine = document) {
 // --- Composants ----------------------------------------------------------------------------------
 
 /** En-tête d'une page de réglage (macro entete_reglage) ; `retour` : [href, libellé] (lien .retour). */
-function entete(titre, intro, retour = null) {
+export function entete(titre, intro, retour = null) {
   return [
     retour ? h("a", { class: "retour", href: retour[0] }, icone("precedent"), " ", retour[1]) : null,
     h("h1", { tabindex: "-1" }, titre),
@@ -55,7 +55,7 @@ function entete(titre, intro, retour = null) {
 }
 
 /** Ligne de réglage qui ouvre une page (macro ligne_lien). */
-function ligneLien(href, nom, nomIcone, description, aCompleter = false, statut = null) {
+export function ligneLien(href, nom, nomIcone, description, aCompleter = false, statut = null) {
   return h("li", {}, h("a", { class: "reglage-ligne", href },
     icone(nomIcone),
     h("span", { class: "texte" },
@@ -67,7 +67,7 @@ function ligneLien(href, nom, nomIcone, description, aCompleter = false, statut 
 }
 
 /** État vide (macro etat_vide). */
-function etatVide(nomIcone, titre, description, ...actions) {
+export function etatVide(nomIcone, titre, description, ...actions) {
   return h("div", { class: "etat-vide" },
     h("div", { class: "pastille-vide", "aria-hidden": "true" }, icone(nomIcone)),
     h("h2", { class: "titre-vide" }, titre),
@@ -77,7 +77,7 @@ function etatVide(nomIcone, titre, description, ...actions) {
 
 // --- Champs (macros champ_puces, champ_lignes et _champs_profil.html) ------------------------------
 
-function champPuces(nom, libelle, options, cochees, id, { multiple = true, aide = "", ajout = false, exemple = "", requis = false } = {}) {
+export function champPuces(nom, libelle, options, cochees, id, { multiple = true, aide = "", ajout = false, exemple = "", requis = false } = {}) {
   return h("div", { class: "champ large" },
     h("fieldset", { class: "champ-puces", "aria-describedby": aide ? `${id}-aide` : null },
       h("legend", {}, libelle, requis ? [" ", h("span", { class: "requis" }, "*")] : null),
@@ -252,6 +252,7 @@ export function vueAujourdhui(donnees) {
   const taches = [
     ["recherche", "Remplir « Ma recherche »", "Les postes, les cantons et ce qui compte pour toi : ce que l'application cherche et note.", "5 min", "#/recherche", !manquants.length],
     ["ia", "Ajouter ta clé d'IA", "Claude, ChatGPT, Gemini ou Grok : l'IA note les annonces et prépare tes dossiers, à tes frais, sans abonnement ici.", "2 min", "#/cles-ia", cleIa],
+    ["parcours", "Importer ton CV", "L'IA le range dans ta base d'expérience, puis te pose quelques questions : c'est la matière de tes dossiers.", "5 min", "#/parcours", Boolean(donnees.parcours && donnees.parcours.elements.length)],
   ];
   const faits = taches.filter((t) => t[5]).length;
   const progression = h("i");
@@ -277,8 +278,14 @@ export function vueAujourdhui(donnees) {
 export function vueReglages(donnees) {
   const manquants = etapesACompleter(donnees.profil).length > 0;
   const groupes = [
-    ["Toi", [["#/recherche", "Ma recherche", "identite", "Ce que l'application sait de toi pour chercher, trier et écrire tes dossiers.", manquants]]],
-    ["IA", [["#/cles-ia", "Clés d'IA", "ia", "Ta clé Claude, ChatGPT, Gemini ou Grok, chiffrée dans ton coffre.", false]]],
+    ["Toi", [
+      ["#/recherche", "Ma recherche", "identite", "Ce que l'application sait de toi pour chercher, trier et écrire tes dossiers.", manquants],
+      ["#/parcours", "Ton parcours", "base", "Expériences, formations et compétences, tirées de ton CV et de tes mots ; export et import d'un fichier.", !(donnees.parcours && donnees.parcours.elements.length)],
+    ]],
+    ["IA", [
+      ["#/cles-ia", "Clés d'IA", "ia", "Ta clé Claude, ChatGPT, Gemini ou Grok, chiffrée dans ton coffre.", false],
+      ["#/consommation", "Consommation de l'IA", "consommation", "Les jetons que l'IA a utilisés pour toi, par tâche et par modèle.", false],
+    ]],
     ["Compte", [["#/compte", "Ton compte", "cadenas", "Mot de passe, clé de récupération, export et suppression.", false]]],
   ];
   return [
@@ -328,8 +335,12 @@ export function vueClesIa(donnees) {
           h("span", { class: "titre" }, f.nom,
             etat ? [" ", h("span", { class: `puce ${etat.puce}` }, etat.texte)] : [" ", h("span", { class: "puce" }, "absente")],
             utilisee ? [" ", h("span", { class: "puce B" }, "utilisée")] : null),
-          h("span", { class: "description" }, k ? `${f.editeur} · ${masquerCle(k.cle)}` : `${f.editeur} · pas de clé`)),
+          h("span", { class: "description" }, k ? `${f.editeur} · ${masquerCle(k.cle)}${k.modele ? ` · ${k.modele}` : " · modèle inconnu : teste la clé"}` : `${f.editeur} · pas de clé`)),
         k ? h("div", { class: "boutons" },
+          k.modeles && k.modeles.length > 1 ? [
+            h("label", { class: "cache", for: `modele-${f.id}` }, `Modèle ${f.nom}`),
+            h("select", { id: `modele-${f.id}`, dataset: { modeleIa: f.id } }, k.modeles.map((m) => h("option", { selected: m === k.modele }, m))),
+          ] : null,
           utilisee ? null : h("button", { type: "button", class: "lien-neutre petit", dataset: { utiliserIa: f.id } }, "Utiliser"),
           h("button", { type: "button", class: "petit", dataset: { testerIa: f.id } }, "Tester"),
           h("button", { type: "button", class: "lien-danger petit", dataset: { retirerIa: f.id } }, "Retirer"))

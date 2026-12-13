@@ -54,7 +54,23 @@ pilotés (téléphone, listes déroulantes, lignes répétables) sont ceux de `c
 - **Clés d'IA** (`ia.js`) : une clé par fournisseur (Claude, ChatGPT, Gemini, Grok), testée par le
   navigateur directement chez le fournisseur (liste des modèles, gratuite ; la CSP n'autorise que ces
   adresses), puis rangée chiffrée sous `cles_ia` ; seule sa fin s'affiche. Le serveur de Piston ne la
-  voit jamais.
+  voit jamais. Le test garde aussi la liste des modèles du fournisseur et en choisit un (le plus capable ;
+  la personne peut en prendre un autre) : rien n'est figé ici qui vieillirait avec leurs sorties.
+- **Le moteur** (`moteur.js`, comme `moteur.Protege`) : le seul passage vers l'IA. Chaque tâche part
+  avec la clé de la personne, depuis son navigateur, chez son fournisseur (`ia.appeler` : Messages
+  d'Anthropic, Chat Completions d'OpenAI et de xAI, generateContent de Gemini), réponse JSON imposée par
+  un schéma. Avant l'envoi, les coordonnées sont remplacées par des balises (`masque.js`, portage de
+  `confidentialite.py`) ; elles reprennent leur valeur au retour. Les jetons de chaque appel sont notés
+  dans le coffre (Réglages › Consommation de l'IA).
+- **Ton parcours** (`parcours.js`, portage de `parcours.py`) : import du CV (PDF lu par pdf.js, Word
+  ouvert dans le navigateur, ou texte collé : `lecture.js` ; le CV ne passe pas par le serveur), puis
+  entretien, une question à la fois. Chaque élément porte la citation exacte dont il vient, vérifiée
+  ici ; un chiffre absent du texte de la personne fait écarter l'élément. L'import complète aussi la
+  formation, les certifications, les langues et le niveau visé de « Ma recherche ». Rangé chiffré sous
+  `parcours` ; export et import d'un fichier JSON.
+
+`public/vendor/pdfjs/` : pdf.js de Mozilla (Apache 2.0), tel que publié sur npm (`VERSION.txt`), servi
+par le site lui-même : la CSP n'autorise aucun script d'ailleurs.
 
 Après une modification de `profil.py` ou des icônes de `_macros.html` :
 
@@ -152,9 +168,11 @@ Pour essayer en local : un `config.php` avec `'dsn' => 'sqlite:/chemin/piston.db
 1. **Serveur** : comptes, sessions, coffre, relais, limites, tests. ✔
 2. **Coffre côté navigateur** : dérivation, chiffrement, clé de récupération, synchronisation (fusion à trois voies entre appareils), export ; écrans du compte. ✔
 3. **Interface** (design system Nexus) : menu latéral, Aujourd'hui (« Bien démarrer »), Réglages, Ma recherche (profil compatible avec l'app de bureau), Clés d'IA (test direct chez le fournisseur), Ton compte. ✔
-4. Sources : Job-Room, jobup/jobs.ch, logiciels de pages carrière ; ingestion, doublons, pré-tri (et son étape de « Ma recherche »).
-5. IA : évaluation, adéquation, parcours, dossiers (Word, import du CV PDF).
-6. Conformité et mise en ligne : politique de confidentialité, en-têtes, recette.
+4. **IA et Ton parcours** : moteur dans le navigateur (quatre fournisseurs, coordonnées masquées,
+   consommation), import du CV (PDF, Word, texte), entretien, base d'expérience, export et import. ✔
+5. Sources : Job-Room, jobup/jobs.ch, logiciels de pages carrière ; ingestion, doublons, pré-tri (et son étape de « Ma recherche »).
+6. Notes et dossiers : évaluation, adéquation, CV et lettre adaptés (Word).
+7. Conformité et mise en ligne : politique de confidentialité, en-têtes, recette.
 
 Hors de la version web (ils demandent un vrai Chrome ou l'ordinateur) : pré-remplissage des
 formulaires, Indeed par le connecteur Claude, écran Navigateur, Apple Mail et Outlook.

@@ -3,6 +3,9 @@
 Options -Indexes -MultiViews
 DirectoryIndex index.html
 
+# pdf.js (vendor/pdfjs) est livré en modules .mjs : sans ce type, le navigateur refuse de les charger.
+AddType text/javascript .mjs
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
     # HTTPS obligatoire (sauf en local : localhost, 127.0.0.1)

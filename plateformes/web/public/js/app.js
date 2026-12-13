@@ -8,11 +8,16 @@ import { normaliserIdentifiant, Session } from "./coffre.js";
 import { enregistrerEtape, ProfilInvalide } from "./profil.js";
 import { fournisseur, nettoyerCle, prefixeDouteux, testerCle } from "./ia.js";
 import { icone, poserIcones, vueAujourdhui, vueClesIa, vueEtape, vueRecherche, vueReglages } from "./vues.js";
+import { vueConsommation, vueParcours } from "./vues_parcours.js";
+import { executer, MoteurImpossible, noter } from "./moteur.js";
+import * as parcours from "./parcours.js";
+import { LectureImpossible, texteDuFichier } from "./lecture.js";
 
 const api = creerApi();
 const INACTIVITE_MS = 30 * 60 * 1000;   // coffre refermé après 30 minutes sans rien faire
 let session = null;
 let minuterie = null;
+const ui = { ajout: null };   // état de l'écran « Ton parcours » : le genre du formulaire d'ajout ouvert
 
 const $ = (sel, racine = document) => racine.querySelector(sel);
 const $$ = (sel, racine = document) => [...racine.querySelectorAll(sel)];
@@ -33,7 +38,11 @@ const MESSAGES = {
   coffre_trop_grand: "Ton coffre dépasse la taille permise.",
 };
 
+const phrase = (m) => m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? "" : ".");
+
 function texteErreur(e) {
+  if (e instanceof MoteurImpossible) return e.message;
+  if (e instanceof parcours.ParcoursInvalide || e instanceof LectureImpossible) return phrase(e.message);
   if (e instanceof ProfilInvalide) return e.message.charAt(0).toUpperCase() + e.message.slice(1) + ".";
   if (e instanceof ErreurApi && e.code === "trop_de_requetes" && Number.isInteger(e.details.reessayer_dans)) {
     const min = Math.max(1, Math.ceil(e.details.reessayer_dans / 60));
@@ -41,6 +50,7 @@ function texteErreur(e) {
   }
   if (e && typeof e.code === "string" && e.code in MESSAGES) return MESSAGES[e.code];
   if (e instanceof ErreurCrypto) return "Le chiffrement a échoué dans ce navigateur.";
+  console.error(e);   // erreur inattendue : gardée dans la console pour la comprendre
   return "Une erreur est survenue. Réessaie dans un moment.";
 }
 
@@ -165,6 +175,8 @@ const VUES = {
   reglages: { titre: "Réglages", nav: "reglages", rendre: vueReglages },
   recherche: { titre: "Ma recherche · Réglages", nav: "reglages", rendre: vueRecherche },
   "cles-ia": { titre: "Clés d'IA · Réglages", nav: "reglages", rendre: vueClesIa },
+  parcours: { titre: "Ton parcours · Réglages", nav: "reglages", rendre: (d) => vueParcours(d, ui) },
+  consommation: { titre: "Consommation de l'IA · Réglages", nav: "reglages", rendre: vueConsommation },
   compte: { titre: "Ton compte · Réglages", nav: "reglages", statique: true },
 };
 
@@ -207,7 +219,10 @@ function afficher({ garderDefilement = false } = {}) {
   }
 }
 
-window.addEventListener("hashchange", () => afficher());
+window.addEventListener("hashchange", () => {
+  ui.ajout = null;
+  afficher();
+});
 
 /** Enregistre un changement du coffre ; une session expirée referme le coffre. */
 async function modifierCoffre(fn) {
@@ -241,6 +256,217 @@ $("[data-vue-app]").addEventListener("submit", async (ev) => {
     f.removeAttribute("aria-busy");
   }
 });
+
+// --- Ton parcours ---------------------------------------------------------------------------------
+// Une tâche de l'IA travaille sur une copie du coffre : rien n'est écrit si elle échoue. Puis les rubriques
+// qu'elle a changées (parcours, profil, consommation) sont enregistrées d'un coup.
+
+const RUBRIQUES_IA = ["parcours", "profil", "consommation"];
+
+async function avecIA(travail) {
+  const copie = structuredClone(session.donnees);
+  const appels = [];
+  const exec = async (t) => {
+    const r = await executer(copie, t);
+    appels.push([t.nom, r]);
+    return r;
+  };
+  const resultat = await travail(copie, exec);
+  for (const [nom, r] of appels) noter(copie, nom, r.fournisseur, r);
+  await modifierCoffre((d) => { for (const k of RUBRIQUES_IA) if (k in copie) d[k] = copie[k]; });
+  return resultat;
+}
+
+/** Une modification simple de la base, enregistrée tout de suite. */
+async function changerParcours(fn) {
+  await modifierCoffre((d) => fn(parcours.dans(d)));
+}
+
+let reponseConfirmation = null;
+function confirmer(titre, texte, bouton) {
+  const d = $("#modale-confirmer");
+  $("[data-confirmer-titre]", d).textContent = titre;
+  $("[data-confirmer-texte]", d).textContent = texte;
+  $("[data-confirmer-ok]", d).textContent = bouton;
+  d.returnValue = "";
+  d.showModal();
+  return new Promise((resoudre) => {
+    reponseConfirmation = resoudre;
+  });
+}
+$("#modale-confirmer").addEventListener("close", (ev) => {
+  if (reponseConfirmation) reponseConfirmation(ev.target.returnValue === "oui");
+  reponseConfirmation = null;
+});
+
+function bilanImport(b) {
+  const morceaux = [`${b.ajoutes} élément${b.ajoutes > 1 ? "s" : ""} rangé${b.ajoutes > 1 ? "s" : ""} dans ta base`];
+  if (b.doublons) morceaux.push(`${b.doublons} déjà là`);
+  const profil = Object.entries(b.profil || {}).map(([g, n]) => `${n} ${{ formation: "formation", certification: "certification", langue: "langue" }[g]}${n > 1 ? "s" : ""}`);
+  if (profil.length) morceaux.push(`${profil.join(", ")} ajoutée${profil.length > 1 || Object.values(b.profil)[0] > 1 ? "s" : ""} à « Ma recherche »`);
+  if (b.niveau) morceaux.push(`niveau visé : ${b.niveau}`);
+  let t = morceaux.join(" ; ") + ".";
+  if (b.ecartes.length) t += ` ${b.ecartes.length} passage${b.ecartes.length > 1 ? "s" : ""} écarté${b.ecartes.length > 1 ? "s" : ""} : introuvable${b.ecartes.length > 1 ? "s" : ""} mot pour mot dans ton CV.`;
+  return t;
+}
+
+/** Envoi d'un formulaire de l'écran, bouton désactivé et erreur dans sa zone. */
+async function envoyer(f, travail) {
+  effacerErreur(f);
+  const boutons = $$("button", f);
+  boutons.forEach((b) => { b.disabled = true; });
+  f.setAttribute("aria-busy", "true");
+  const attente = $("[data-attente]", f);
+  if (attente) attente.hidden = false;
+  try {
+    await travail();
+  } catch (e) {
+    if (!session) return;
+    if (e instanceof ErreurApi && e.code === "session_requise") return;
+    if (attente) attente.hidden = true;
+    montrerErreur(f, e);
+    boutons.forEach((b) => { b.disabled = false; });
+    f.removeAttribute("aria-busy");
+  }
+}
+
+const FORMULAIRES_PARCOURS = {
+  async importCv(f) {
+    const fichier = $("input[type=file]", f).files[0];
+    const colle = $("textarea[name=texte]", f).value.trim();
+    let texte;
+    let nom;
+    if (fichier) {
+      texte = await texteDuFichier(fichier);
+      nom = fichier.name;
+    } else if (colle) {
+      texte = colle;
+      nom = "CV collé";
+    } else {
+      throw new parcours.ParcoursInvalide("choisis ton CV ou colle son texte");
+    }
+    const b = await avecIA((copie, exec) => parcours.importerCv(copie, texte, nom, exec).then((x) => x.bilan));
+    afficher();
+    flash(bilanImport(b));
+  },
+
+  async repondre(f) {
+    const reponse = $("textarea[name=reponse]", f).value;
+    const b = await avecIA((copie, exec) => parcours.repondre(copie, reponse, exec).then((x) => x.bilan));
+    afficher({ garderDefilement: true });
+    const champ = $("[data-repondre] textarea");
+    if (champ) champ.focus();
+    if (b.suivant) flash("Expérience approfondie : on passe à la suivante.");
+    else if (b.ecartes.length) flash(`${b.ecartes.length} ajout${b.ecartes.length > 1 ? "s" : ""} écarté${b.ecartes.length > 1 ? "s" : ""} : introuvable${b.ecartes.length > 1 ? "s" : ""} mot pour mot dans ta réponse.`, false);
+  },
+
+  async modifierElement(f) {
+    const v = valeurs(f);
+    await changerParcours((pc) => parcours.modifier(pc, Number(f.dataset.modifierElement), v));
+    afficher({ garderDefilement: true });
+    flash("Enregistré.");
+  },
+
+  async ajoutElement(f) {
+    const v = valeurs(f);
+    const genre = v.genre;
+    const parent = v.parent ? Number(v.parent) : null;
+    const entretien = v.entretien === "oui";
+    delete v.genre;
+    delete v.parent;
+    delete v.entretien;
+    await changerParcours((pc) => parcours.ajouterALaMain(pc, genre, v, { parent, entretien }));
+    ui.ajout = null;
+    afficher();
+    flash(parcours.CADRES.includes(genre) && entretien ? "Ajouté : réponds à sa première question." : "Ajouté à ta base.");
+  },
+
+  async viderParcours() {
+    await changerParcours((pc) => parcours.vider(pc));
+    afficher();
+    flash("Ton parcours est vidé.");
+  },
+};
+
+$("[data-vue-app]").addEventListener("submit", (ev) => {
+  const f = ev.target;
+  const cle = Object.keys(FORMULAIRES_PARCOURS).find((k) => k in f.dataset);
+  if (!cle) return;
+  ev.preventDefault();
+  envoyer(f, () => FORMULAIRES_PARCOURS[cle](f));
+});
+
+$("[data-vue-app]").addEventListener("change", async (ev) => {
+  const t = ev.target;
+  if ("fichier" in t.dataset) {
+    const nom = t.closest("form") && $("[data-nom-fichier]", t.closest("form"));
+    if (nom) nom.textContent = t.files[0] ? t.files[0].name : "Choisir mon CV";
+  } else if ("genreAjout" in t.dataset) {
+    ui.ajout = t.value;
+    afficher({ garderDefilement: true });
+    const g = $("#ajout-genre");
+    if (g) g.focus();
+  } else if (t.dataset.modeleIa) {
+    const id = t.dataset.modeleIa;
+    try {
+      await modifierCoffre((d) => { d.cles_ia[id].modele = t.value; });
+      flash(`${fournisseur(id).nom} utilisera ${t.value}.`);
+    } catch (e) {
+      if (session) flash(texteErreur(e), false);
+    }
+  } else if ("importerParcours" in t.dataset && t.files[0]) {
+    const fichier = t.files[0];
+    t.value = "";
+    try {
+      const texte = await fichier.text();
+      const pc = parcours.dans(session.donnees);
+      let remplacer = false;
+      if (pc.elements.length) {
+        remplacer = await confirmer("Remplacer ta base ?", `Oui : ses ${pc.elements.length} éléments et leurs entretiens sont remplacés par le contenu du fichier. Annuler : le fichier s'ajoute à ta base.`, "Remplacer ma base");
+      }
+      let n = 0;
+      await changerParcours((x) => { n = parcours.importerExport(x, texte, remplacer); });
+      afficher();
+      flash(`${n} élément${n > 1 ? "s" : ""} repris du fichier.`);
+    } catch (e) {
+      if (session) flash(texteErreur(e), false);
+    }
+  }
+});
+
+$("[data-vue-app]").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey) && ev.target.matches("[data-repondre] textarea")) {
+    ev.preventDefault();
+    ev.target.form.requestSubmit();
+  }
+});
+
+async function actionParcours(b) {
+  const d = b.dataset;
+  if ("ouvrirAjout" in d) {
+    ui.ajout = d.ouvrirAjout;
+    afficher({ garderDefilement: true });
+    const g = $("#ajout-titre");
+    if (g) g.focus();
+  } else if ("fermerAjout" in d) {
+    ui.ajout = null;
+    afficher({ garderDefilement: true });
+  } else if ("passerEntretien" in d) {
+    await changerParcours((pc) => parcours.passer(pc));
+    afficher();
+  } else if (d.reprendreElement) {
+    await changerParcours((pc) => parcours.reprendre(pc, Number(d.reprendreElement)));
+    afficher();
+  } else if (d.retirerElement) {
+    const ok = await confirmer(`Retirer « ${d.titre} » ?`, d.enfants ? "Ce qui est rangé dessous et son entretien partent avec lui." : "Il est retiré de ta base.", "Retirer");
+    if (!ok) return;
+    await changerParcours((pc) => parcours.retirer(pc, Number(d.retirerElement)));
+    afficher({ garderDefilement: true });
+    flash("Retiré de ta base.");
+  } else if ("exporterParcours" in d) {
+    telecharger(`piston-parcours-${new Date().toISOString().slice(0, 10)}.json`, parcours.exporter(parcours.dans(session.donnees)), "application/json");
+  }
+}
 
 const ETATS_FLASH = {
   valide: (f) => `Clé ${f.nom} valide, enregistrée dans ton coffre.`,
@@ -349,12 +575,12 @@ const ACTIONS = {
     if (!cle) throw "Cette clé n'a pas l'air complète : copie-la en entier depuis le site du fournisseur.";
     const autre = prefixeDouteux(four.id, cle);
     if (autre) throw `Cette clé ressemble à une clé ${autre} : ajoute-la sur la ligne ${autre}.`;
-    const { etat } = await testerCle(four.id, cle);
+    const { etat, modeles = [], modele = "" } = await testerCle(four.id, cle);
     if (etat === "refusee") throw `${four.editeur} refuse cette clé : vérifie-la, ou crée-en une nouvelle.`;
     const maintenant = new Date().toISOString();
     await modifierCoffre((d) => {
       d.cles_ia = d.cles_ia || {};
-      d.cles_ia[four.id] = { cle, etat, ajoutee_le: maintenant, testee_le: maintenant };
+      d.cles_ia[four.id] = { cle, etat, modeles, modele, ajoutee_le: maintenant, testee_le: maintenant };
       d.ia = d.ia || {};
       if (!d.ia.fournisseur || !d.cles_ia[d.ia.fournisseur]) d.ia.fournisseur = four.id;
     });
@@ -416,6 +642,16 @@ for (const f of $$("form[data-formulaire]")) {
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("button, a");
   if (!b) return;
+  const ACTIONS_PARCOURS = ["ouvrirAjout", "fermerAjout", "passerEntretien", "reprendreElement", "retirerElement", "exporterParcours"];
+  if (session && ACTIONS_PARCOURS.some((k) => k in b.dataset)) {
+    try {
+      await actionParcours(b);
+      return;
+    } catch (e) {
+      if (session) flash(texteErreur(e), false);
+      return;
+    }
+  }
   if (b.dataset.aller) {
     const ecran = b.dataset.aller;
     const id = $("[data-ecran]:not([hidden]) input[name=identifiant]");
@@ -441,8 +677,15 @@ document.addEventListener("click", async (ev) => {
     b.disabled = true;
     b.setAttribute("aria-busy", "true");
     try {
-      const { etat } = await testerCle(four.id, k.cle);
-      await modifierCoffre((d) => { Object.assign(d.cles_ia[four.id], { etat, testee_le: new Date().toISOString() }); });
+      const { etat, modeles, modele } = await testerCle(four.id, k.cle);
+      await modifierCoffre((d) => {
+        const x = d.cles_ia[four.id];
+        Object.assign(x, { etat, testee_le: new Date().toISOString() });
+        if (modeles && modeles.length) {
+          x.modeles = modeles;
+          if (!modeles.includes(x.modele)) x.modele = modele;
+        }
+      });
       afficher({ garderDefilement: true });
       flash({ valide: `Clé ${four.nom} valide.`, limitee: `Clé ${four.nom} valide, mais ${four.editeur} limite les appels pour l'instant.`,
         refusee: `${four.editeur} refuse cette clé : remplace-la.`, injoignable: `${four.editeur} n'a pas répondu : réessaie plus tard.` }[etat],
