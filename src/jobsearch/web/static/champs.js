@@ -935,15 +935,29 @@
     });
   }
 
-  document.querySelectorAll("[data-telephone]").forEach(telephone);
-  document.querySelectorAll("[data-date]").forEach(date);
-  // Toute liste déroulante de la page, sauf celle de l'indicatif (cachée sous l'indicatif affiché) et les listes
-  // à choix multiples.
-  document.querySelectorAll("select").forEach(function (select) {
-    if (select.multiple || select.size > 1 || select.closest(".telephone, .liste-recherche, [data-select-natif]")) return;
-    listeRecherche(select);
-  });
-  document.querySelectorAll("[data-champ-lignes]").forEach(lignes);
+  // Les champs pilotés (PhoneField, DateField, listes déroulantes, lignes répétables) d'une partie de la page :
+  // toute la page au chargement ; un formulaire ajouté après coup (version web, window.PistonChamps.preparer).
+  // Un bloc déjà préparé ne l'est pas deux fois.
+  function preparer(racine) {
+    var une = function (selecteur, f) {
+      racine.querySelectorAll(selecteur).forEach(function (b) {
+        if (b.dataset.champPrepare) return;
+        b.dataset.champPrepare = "1";
+        f(b);
+      });
+    };
+    une("[data-telephone]", telephone);
+    une("[data-date]", date);
+    // Toute liste déroulante, sauf celle de l'indicatif (cachée sous l'indicatif affiché) et les listes
+    // à choix multiples.
+    racine.querySelectorAll("select").forEach(function (select) {
+      if (select.multiple || select.size > 1 || select.closest(".telephone, .liste-recherche, [data-select-natif]")) return;
+      listeRecherche(select);
+    });
+    une("[data-champ-lignes]", lignes);
+  }
+  window.PistonChamps = { preparer: preparer };
+  preparer(document);
   document.querySelectorAll("[data-apercu-pages]").forEach(apercuPages);
   document.querySelectorAll("iframe[data-hauteur-contenu]").forEach(hauteurContenu);
   commenterSelection();

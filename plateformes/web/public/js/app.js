@@ -1,9 +1,13 @@
-// Les écrans du compte : connexion, création, clé de récupération, mot de passe oublié, coffre ouvert.
+// Les écrans du compte (connexion, création, clé de récupération, mot de passe oublié), puis l'application
+// ouverte : menu latéral et vues (vues.js) choisies par l'adresse (#/reglages, #/recherche/identite…).
 // Aucune donnée personnelle dans le DOM au-delà de l'écran affiché ; la clé du coffre ne vit qu'en mémoire.
 
 import { creerApi, ErreurApi } from "./api.js";
 import { ErreurCrypto, MOT_DE_PASSE_MIN } from "./crypto.js";
 import { normaliserIdentifiant, Session } from "./coffre.js";
+import { enregistrerEtape, ProfilInvalide } from "./profil.js";
+import { fournisseur, nettoyerCle, prefixeDouteux, testerCle } from "./ia.js";
+import { icone, poserIcones, vueAujourdhui, vueClesIa, vueEtape, vueRecherche, vueReglages } from "./vues.js";
 
 const api = creerApi();
 const INACTIVITE_MS = 30 * 60 * 1000;   // coffre refermé après 30 minutes sans rien faire
@@ -30,6 +34,7 @@ const MESSAGES = {
 };
 
 function texteErreur(e) {
+  if (e instanceof ProfilInvalide) return e.message.charAt(0).toUpperCase() + e.message.slice(1) + ".";
   if (e instanceof ErreurApi && e.code === "trop_de_requetes" && Number.isInteger(e.details.reessayer_dans)) {
     const min = Math.max(1, Math.ceil(e.details.reessayer_dans / 60));
     return `Trop d'essais : réessaie dans ${min} minute${min > 1 ? "s" : ""}.`;
@@ -53,13 +58,18 @@ function effacerErreur(formulaire) {
   }
 }
 
+// Message après une action (macro flash_message) : un succès se referme seul, un refus reste jusqu'à sa croix.
 let delaiFlash = null;
-function flash(texte) {
+function flash(texte, ok = true) {
   const f = $("[data-flash]");
+  f.hidden = true;
+  f.classList.toggle("ko", !ok);
+  f.setAttribute("role", ok ? "status" : "alert");
+  f.querySelector(":scope > svg.icone").replaceWith(icone(ok ? "coche" : "info"));
   $("[data-flash-texte]", f).textContent = texte;
   f.hidden = false;
   clearTimeout(delaiFlash);
-  delaiFlash = setTimeout(() => { f.hidden = true; }, 5000);
+  if (ok) delaiFlash = setTimeout(() => { f.hidden = true; }, 5000);
 }
 
 // --- Écrans --------------------------------------------------------------------------------------
@@ -110,13 +120,13 @@ function ouvrirCoffre(s) {
   session = s;
   viderMotsDePasse();
   $("[data-identifiant]").textContent = s.identifiant;
-  majVersion();
-  aller("coffre");
+  modeApplication(true);
+  afficher();
   surveillerInactivite();
 }
 
 function majVersion() {
-  $("[data-version]").textContent = session ? `Coffre enregistré (version ${session.version})` : "";
+  $("[data-version]").textContent = session ? `Coffre enregistré (version ${session.version}).` : "";
 }
 
 function fermerCoffre(message) {
@@ -125,8 +135,130 @@ function fermerCoffre(message) {
   clearTimeout(minuterie);
   viderMotsDePasse();
   for (const d of $$("dialog[open]")) d.close();
+  modeApplication(false);
+  $("[data-vue-app]").replaceChildren();
+  if (location.hash) history.replaceState(null, "", location.pathname);
   aller("connexion");
   if (message) flash(message);
+}
+
+// --- Application ouverte : menu latéral et vues --------------------------------------------------
+
+/** Passe des cartes d'accueil (barre avec la marque) à l'application (menu latéral), ou l'inverse. */
+function modeApplication(oui) {
+  document.body.classList.toggle("accueil", !oui);
+  $("header.barre-accueil").hidden = oui;
+  const menu = $("body > aside.menu-lateral");
+  if (oui && !menu) {
+    const m = $("#modele-menu").content.firstElementChild.cloneNode(true);
+    poserIcones(m);
+    document.body.prepend(m);
+  } else if (!oui && menu) {
+    menu.remove();
+  }
+  if (oui) for (const e of $$("[data-ecran]")) e.hidden = true;
+  else for (const v of $$("[data-vue-app], [data-vue]")) v.hidden = true;
+}
+
+const VUES = {
+  aujourdhui: { titre: "Aujourd'hui", nav: "aujourdhui", rendre: vueAujourdhui },
+  reglages: { titre: "Réglages", nav: "reglages", rendre: vueReglages },
+  recherche: { titre: "Ma recherche · Réglages", nav: "reglages", rendre: vueRecherche },
+  "cles-ia": { titre: "Clés d'IA · Réglages", nav: "reglages", rendre: vueClesIa },
+  compte: { titre: "Ton compte · Réglages", nav: "reglages", statique: true },
+};
+
+/** La vue de l'adresse : #/ (Aujourd'hui), #/reglages, #/recherche, #/recherche/<étape>, #/cles-ia, #/compte. */
+function afficher({ garderDefilement = false } = {}) {
+  if (!session) return;
+  const [nom = "", sous = ""] = location.hash.replace(/^#\/?/, "").split("/");
+  let vue = VUES[nom || "aujourdhui"] || VUES.aujourdhui;
+  let noeuds = null;
+  let titre = vue.titre;
+  if (nom === "recherche" && sous) {
+    noeuds = vueEtape(sous, session.donnees);
+    if (noeuds) titre = `${noeuds[1].textContent} · Ma recherche · Réglages`;
+  }
+  if (!noeuds && !vue.statique) noeuds = vue.rendre(session.donnees);
+  const app = $("[data-vue-app]");
+  const compte = $('[data-vue="compte"]');
+  if (vue.statique) {
+    app.hidden = true;
+    app.replaceChildren();
+    majVersion();
+    compte.hidden = false;
+  } else {
+    compte.hidden = true;
+    app.replaceChildren(...noeuds.flat(Infinity).filter(Boolean));
+    app.hidden = false;
+    if (window.PistonChamps) window.PistonChamps.preparer(app);
+  }
+  document.title = `${titre} · Piston`;
+  for (const a of $$("aside.menu-lateral [data-nav]")) {
+    const actif = a.dataset.nav === vue.nav;
+    a.classList.toggle("actif", actif);
+    if (actif) a.setAttribute("aria-current", nom === "reglages" || nom === "" ? "page" : "true");
+    else a.removeAttribute("aria-current");
+  }
+  if (!garderDefilement) {
+    window.scrollTo(0, 0);
+    const h1 = $("h1", vue.statique ? compte : app);
+    if (h1) h1.focus({ preventScroll: true });
+  }
+}
+
+window.addEventListener("hashchange", () => afficher());
+
+/** Enregistre un changement du coffre ; une session expirée referme le coffre. */
+async function modifierCoffre(fn) {
+  try {
+    await session.modifier(fn);
+  } catch (e) {
+    if (e instanceof ErreurApi && e.code === "session_requise") fermerCoffre("Ta session a expiré : reconnecte-toi.");
+    throw e;
+  }
+}
+
+// Une étape de « Ma recherche » : les champs validés comme dans l'app de bureau, puis enregistrés chiffrés.
+$("[data-vue-app]").addEventListener("submit", async (ev) => {
+  const f = ev.target.closest("form[data-etape]");
+  if (!f) return;
+  ev.preventDefault();
+  effacerErreur(f);
+  const bouton = $("button.go", f);
+  bouton.disabled = true;
+  f.setAttribute("aria-busy", "true");
+  try {
+    const profil = enregistrerEtape(session.donnees.profil || {}, f.dataset.etape, new FormData(f));
+    await modifierCoffre((d) => { d.profil = profil; });
+    afficher({ garderDefilement: true });
+    flash("Enregistré.");
+  } catch (e) {
+    if (!session) return;
+    montrerErreur(f, e);
+    $("[data-erreur]", f).scrollIntoView({ block: "center" });
+    bouton.disabled = false;
+    f.removeAttribute("aria-busy");
+  }
+});
+
+const ETATS_FLASH = {
+  valide: (f) => `Clé ${f.nom} valide, enregistrée dans ton coffre.`,
+  limitee: (f) => `Clé ${f.nom} enregistrée ; ${f.editeur} limite les appels pour l'instant (quota ou crédit).`,
+  injoignable: (f) => `Clé ${f.nom} enregistrée, mais ${f.editeur} n'a pas répondu : teste-la plus tard.`,
+};
+
+function ouvrirModale(id, fid) {
+  const d = document.getElementById(id);
+  const f = fournisseur(fid);
+  $$("input:not([type=hidden])", d).forEach((i) => { i.value = ""; });
+  $("input[name=fournisseur]", d).value = fid;
+  for (const x of $$("[data-nom-ia]", d)) x.textContent = f.nom;
+  for (const x of $$("[data-editeur-ia]", d)) x.textContent = f.editeur;
+  const lien = $("[data-lien-ia]", d);
+  if (lien) lien.href = f.ou;
+  effacerErreur($("form", d));
+  d.showModal();
 }
 
 function relancerMinuterie() {
@@ -177,7 +309,10 @@ const ACTIONS = {
       Session.creer(api, v.identifiant, v.mdp));
     viderMotsDePasse();
     session = s;
-    montrerCle(cleRecuperation, () => ouvrirCoffre(s));
+    montrerCle(cleRecuperation, () => {
+      history.replaceState(null, "", "#/");
+      ouvrirCoffre(s);
+    });
   },
 
   async recuperation(f, v) {
@@ -200,10 +335,48 @@ const ACTIONS = {
     const cle = await session.nouvelleCleRecuperation(v.mdp);
     f.closest("dialog").close();
     viderMotsDePasse();
+    modeApplication(false);
     montrerCle(cle, () => {
-      aller("coffre");
+      modeApplication(true);
+      afficher();
       flash("Nouvelle clé de récupération en place.");
     });
+  },
+
+  async cle_ia(f, v) {
+    const four = fournisseur(v.fournisseur);
+    const cle = nettoyerCle(v.cle);
+    if (!cle) throw "Cette clé n'a pas l'air complète : copie-la en entier depuis le site du fournisseur.";
+    const autre = prefixeDouteux(four.id, cle);
+    if (autre) throw `Cette clé ressemble à une clé ${autre} : ajoute-la sur la ligne ${autre}.`;
+    const { etat } = await testerCle(four.id, cle);
+    if (etat === "refusee") throw `${four.editeur} refuse cette clé : vérifie-la, ou crée-en une nouvelle.`;
+    const maintenant = new Date().toISOString();
+    await modifierCoffre((d) => {
+      d.cles_ia = d.cles_ia || {};
+      d.cles_ia[four.id] = { cle, etat, ajoutee_le: maintenant, testee_le: maintenant };
+      d.ia = d.ia || {};
+      if (!d.ia.fournisseur || !d.cles_ia[d.ia.fournisseur]) d.ia.fournisseur = four.id;
+    });
+    f.closest("dialog").close();
+    f.reset();
+    afficher({ garderDefilement: true });
+    flash(ETATS_FLASH[etat](four));
+  },
+
+  async retirer_ia(f, v) {
+    const four = fournisseur(v.fournisseur);
+    await modifierCoffre((d) => {
+      if (d.cles_ia) delete d.cles_ia[four.id];
+      if (d.ia && d.ia.fournisseur === four.id) {
+        const reste = Object.keys(d.cles_ia || {});
+        if (reste.length) d.ia.fournisseur = reste[0];
+        else delete d.ia.fournisseur;
+      }
+    });
+    f.closest("dialog").close();
+    afficher({ garderDefilement: true });
+    flash(`Clé ${four.nom} retirée de ton coffre.`);
   },
 
   async supprimer(f, v) {
@@ -249,6 +422,37 @@ document.addEventListener("click", async (ev) => {
     const cible = $(`[data-ecran="${ecran}"] input[name=identifiant]`);
     if (id && cible && !cible.value) cible.value = id.value;
     aller(ecran);
+  } else if (b.dataset.ajouterIa) {
+    ouvrirModale("modale-cle-ia", b.dataset.ajouterIa);
+  } else if (b.dataset.retirerIa) {
+    ouvrirModale("modale-retirer-ia", b.dataset.retirerIa);
+  } else if (b.dataset.utiliserIa && session) {
+    const four = fournisseur(b.dataset.utiliserIa);
+    try {
+      await modifierCoffre((d) => { d.ia = { ...(d.ia || {}), fournisseur: four.id }; });
+      afficher({ garderDefilement: true });
+      flash(`L'IA passe par ${four.nom}.`);
+    } catch (e) {
+      if (session) flash(texteErreur(e), false);
+    }
+  } else if (b.dataset.testerIa && session) {
+    const four = fournisseur(b.dataset.testerIa);
+    const k = session.donnees.cles_ia[four.id];
+    b.disabled = true;
+    b.setAttribute("aria-busy", "true");
+    try {
+      const { etat } = await testerCle(four.id, k.cle);
+      await modifierCoffre((d) => { Object.assign(d.cles_ia[four.id], { etat, testee_le: new Date().toISOString() }); });
+      afficher({ garderDefilement: true });
+      flash({ valide: `Clé ${four.nom} valide.`, limitee: `Clé ${four.nom} valide, mais ${four.editeur} limite les appels pour l'instant.`,
+        refusee: `${four.editeur} refuse cette clé : remplace-la.`, injoignable: `${four.editeur} n'a pas répondu : réessaie plus tard.` }[etat],
+        etat === "valide" || etat === "limitee");
+    } catch (e) {
+      if (session) flash(texteErreur(e), false);
+    } finally {
+      b.disabled = false;
+      b.removeAttribute("aria-busy");
+    }
   } else if (b.dataset.ouvrir) {
     const d = document.getElementById(b.dataset.ouvrir);
     $$("input", d).forEach((i) => { i.value = ""; });
@@ -287,6 +491,8 @@ $("[data-cle-rangee]").addEventListener("change", (ev) => {
 });
 
 // --- Démarrage -----------------------------------------------------------------------------------
+
+poserIcones();
 // Une session encore ouverte côté serveur ne suffit pas : la clé du coffre a été oubliée avec la page.
 // On propose de la rouvrir avec le mot de passe, pseudonyme déjà rempli.
 

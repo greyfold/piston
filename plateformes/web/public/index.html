@@ -10,6 +10,8 @@
 <link rel="preload" href="/nexus/polices/nunito-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/nexus/polices/quicksand-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/nexus/style.css">
+<!-- Champs pilotés (PhoneField, listes déroulantes, lignes répétables) : le script de l'app de bureau. -->
+<script src="/nexus/champs.js" defer></script>
 <script type="module" src="/js/app.js"></script>
 </head>
 <body class="accueil">
@@ -128,24 +130,73 @@
   <p class="aide-accueil">Sans clé de récupération, un mot de passe oublié ne se retrouve pas : il faudra créer un nouveau compte.</p>
 </div>
 
-<!-- Coffre ouvert -->
-<div class="carte-accueil" data-ecran="coffre" hidden>
-  <h1>Ton coffre est ouvert</h1>
-  <p class="intro">Connecté en tant que <span class="fort" data-identifiant></span>. La suite de l'application arrive bientôt ici.</p>
+<!-- Application ouverte : les vues dessinées par vues.js, et « Ton compte » (statique). -->
+<div data-vue-app hidden></div>
+
+<section data-vue="compte" hidden>
+  <a class="retour" href="#/reglages"><span data-icone="precedent"></span> Réglages</a>
+  <h1 tabindex="-1">Ton compte</h1>
+  <p class="muet">Connecté en tant que <span class="fort" data-identifiant></span>. <span data-version></span></p>
   <ul class="reglages-liste">
-    <li><div class="reglage-ligne"><div class="texte"><span class="titre">Chiffrement</span><span class="description">Ton coffre est chiffré dans ce navigateur avant d'être enregistré.</span></div><span class="puce B">actif</span></div></li>
-    <li><div class="reglage-ligne"><div class="texte"><span class="titre">Exporter mes données</span><span class="description">Tout ton coffre, en clair, dans un fichier JSON.</span></div><button type="button" class="petit" data-exporter>Exporter</button></div></li>
-    <li><div class="reglage-ligne"><div class="texte"><span class="titre">Mot de passe</span><span class="description">Les autres appareils seront déconnectés.</span></div><button type="button" class="petit" data-ouvrir="modale-mdp">Changer</button></div></li>
-    <li><div class="reglage-ligne"><div class="texte"><span class="titre">Clé de récupération</span><span class="description">En créer une nouvelle rend l'ancienne inutilisable.</span></div><button type="button" class="petit" data-ouvrir="modale-recup">Remplacer</button></div></li>
-    <li><div class="reglage-ligne"><div class="texte"><span class="titre">Supprimer mon compte</span><span class="description">Efface tout, tout de suite, sur le serveur.</span></div><button type="button" class="petit non" data-ouvrir="modale-supprimer">Supprimer</button></div></li>
+    <li><div class="reglage-ligne"><span data-icone="cadenas"></span><div class="texte"><span class="titre">Chiffrement <span class="puce B">actif</span></span><span class="description">Ton coffre est chiffré dans ce navigateur avant d'être enregistré.</span></div></div></li>
+    <li><div class="reglage-ligne"><span data-icone="exporter"></span><div class="texte"><span class="titre">Exporter mes données</span><span class="description">Tout ton coffre, en clair, dans un fichier JSON.</span></div><button type="button" class="petit" data-exporter>Exporter</button></div></li>
+    <li><div class="reglage-ligne"><span data-icone="cadenas"></span><div class="texte"><span class="titre">Mot de passe</span><span class="description">Les autres appareils seront déconnectés.</span></div><button type="button" class="petit" data-ouvrir="modale-mdp">Changer</button></div></li>
+    <li><div class="reglage-ligne"><span data-icone="cadenas"></span><div class="texte"><span class="titre">Clé de récupération</span><span class="description">En créer une nouvelle rend l'ancienne inutilisable.</span></div><button type="button" class="petit" data-ouvrir="modale-recup">Remplacer</button></div></li>
+    <li><div class="reglage-ligne"><span data-icone="corbeille"></span><div class="texte"><span class="titre">Supprimer mon compte</span><span class="description">Efface tout, tout de suite, sur le serveur.</span></div><button type="button" class="petit non" data-ouvrir="modale-supprimer">Supprimer</button></div></li>
   </ul>
-  <div class="actions-accueil">
-    <span class="muet petit" data-version></span>
-    <button type="button" data-deconnecter>Se déconnecter</button>
-  </div>
-</div>
+  <div class="boutons pied"><button type="button" data-deconnecter>Se déconnecter</button></div>
+</section>
 
 </main>
+
+<!-- Menu latéral (Nexus ResponsiveNavLink, comme _menu_lateral.html) : posé en tête de <body> à l'ouverture
+     du coffre, retiré à sa fermeture ; la mise en page à deux colonnes de style.css dépend de sa présence. -->
+<template id="modele-menu">
+<aside class="menu-lateral">
+  <div class="tete-menu">
+    <a class="marque" href="#/"><span class="logo-marque" aria-hidden="true"></span>piston</a>
+    <div class="actions-menu">
+      <a href="#/reglages" class="lien-reglages-etroit" aria-label="Réglages" data-nav="reglages"><span data-icone="reglages"></span></a>
+    </div>
+  </div>
+  <nav class="menu-principal" aria-label="Navigation principale">
+    <ul>
+      <li><a href="#/" data-nav="aujourdhui"><span data-icone="accueil"></span><span>Aujourd'hui</span></a></li>
+    </ul>
+    <ul class="pied-menu">
+      <li><a href="#/reglages" data-nav="reglages"><span data-icone="reglages"></span><span>Réglages</span></a></li>
+      <li><button type="button" class="bouton-menu" data-deconnecter><span data-icone="fin"></span><span class="libelle">Se déconnecter</span></button></li>
+    </ul>
+  </nav>
+</aside>
+</template>
+
+<dialog class="modale" id="modale-cle-ia" aria-labelledby="modale-cle-ia-titre">
+  <form data-formulaire="cle_ia" novalidate>
+    <div class="modale-tete"><h2 id="modale-cle-ia-titre">Ta clé <span data-nom-ia></span></h2></div>
+    <p class="muet">Crée-la sur le site de <span data-editeur-ia></span>, copie-la, puis colle-la ici. <a class="lien-neutre" data-lien-ia href="#" target="_blank" rel="noopener noreferrer">Ouvrir le site</a></p>
+    <input type="hidden" name="fournisseur">
+    <div class="champ"><label for="cle-ia">Clé d'API</label><input id="cle-ia" name="cle" type="password" autocomplete="off" spellcheck="false" required aria-describedby="cle-ia-aide"><span class="aide" id="cle-ia-aide">Testée tout de suite auprès du fournisseur, puis chiffrée dans ton coffre. Les appels à l'IA te sont facturés par lui.</span></div>
+    <div class="flash ko" data-erreur role="alert" hidden></div>
+    <div class="actions-modale">
+      <button type="button" class="lien-neutre" data-fermer-modale>Annuler</button>
+      <button class="go">Tester et enregistrer</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modale" id="modale-retirer-ia" aria-labelledby="modale-retirer-ia-titre">
+  <form data-formulaire="retirer_ia" novalidate>
+    <div class="modale-tete"><h2 id="modale-retirer-ia-titre">Retirer ta clé <span data-nom-ia></span> ?</h2></div>
+    <p class="muet">Elle est effacée de ton coffre. Pour la révoquer pour de bon, supprime-la aussi sur le site du fournisseur.</p>
+    <input type="hidden" name="fournisseur">
+    <div class="flash ko" data-erreur role="alert" hidden></div>
+    <div class="actions-modale">
+      <button type="button" class="lien-neutre" data-fermer-modale>Annuler</button>
+      <button class="non">Retirer</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog class="modale" id="modale-mdp" aria-labelledby="modale-mdp-titre">
   <form data-formulaire="mdp" novalidate>
@@ -189,8 +240,8 @@
 
 <!-- Message après une action (Nexus FlashMessage, même structure que la macro flash_message) -->
 <div class="flash-message" role="status" data-flash hidden>
-  <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-flash-texte></span>
-  <button type="button" class="fermer-flash" data-fermer-flash aria-label="Fermer"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+  <span data-icone="coche"></span><span data-flash-texte></span>
+  <button type="button" class="fermer-flash" data-fermer-flash aria-label="Fermer"><span data-icone="fermer"></span></button>
 </div>
 </body>
 </html>

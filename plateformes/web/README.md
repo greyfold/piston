@@ -37,6 +37,32 @@ chiffrés dans le navigateur. Une fuite de la base ne livre rien d'exploitable, 
    choisir un nouveau mot de passe. Sans elle, les données sont perdues : personne ne peut les
    déchiffrer, c'est voulu.
 
+### L'interface (`public/index.html`, `public/js/`)
+
+Une seule page : les cartes du compte, puis, coffre ouvert, le menu latéral et les vues choisies par
+l'adresse (`#/`, `#/reglages`, `#/recherche/<étape>`, `#/cles-ia`, `#/compte`), dessinées par `vues.js`
+avec les composants Nexus de l'app de bureau (mêmes classes, même structure que ses gabarits). Les champs
+pilotés (téléphone, listes déroulantes, lignes répétables) sont ceux de `champs.js`, servi lui aussi sous
+`/nexus/` et appelé sur chaque formulaire dessiné (`window.PistonChamps.preparer`).
+
+- **Ma recherche** (`profil.js`) : les étapes et champs de `src/jobsearch/profil.py`, exportés dans
+  `public/js/definitions.js` par `outils/exporter_profil.py` (avec les icônes Lucide de `_macros.html`).
+  Mêmes clés, mêmes formes, mêmes contrôles que `profil.enregistrer` : un profil passe de la version web à
+  l'app de bureau tel quel. Le profil est rangé chiffré dans le coffre, sous `profil`. Sans le pré-tri
+  (avec les annonces), ni la nationalité et la date de naissance (elles ne servent qu'au pré-remplissage
+  des formulaires par Chrome). Aucun montant de salaire n'est gardé dans les textes libres.
+- **Clés d'IA** (`ia.js`) : une clé par fournisseur (Claude, ChatGPT, Gemini, Grok), testée par le
+  navigateur directement chez le fournisseur (liste des modèles, gratuite ; la CSP n'autorise que ces
+  adresses), puis rangée chiffrée sous `cles_ia` ; seule sa fin s'affiche. Le serveur de Piston ne la
+  voit jamais.
+
+Après une modification de `profil.py` ou des icônes de `_macros.html` :
+
+```bash
+uv run python plateformes/web/outils/exporter_profil.py             # régénère definitions.js
+uv run python plateformes/web/outils/exporter_profil.py --verifier  # échoue s'il n'est plus à jour
+```
+
 ## L'API (`/api/…`, JSON)
 
 Toute requête porte `X-Piston: 1` (protection CSRF) ; une en-tête `Origin` étrangère est refusée.
@@ -84,7 +110,7 @@ Le serveur enregistre, et rien d'autre :
 ## Installer
 
 1. Créer une base MariaDB `piston` (utf8mb4) et un utilisateur qui n'a des droits que sur elle.
-2. `php plateformes/web/outils/preparer.php` (copie la feuille Nexus et ses polices dans `public/nexus/`), puis
+2. `php plateformes/web/outils/preparer.php` (copie la feuille Nexus, ses polices et `champs.js` dans `public/nexus/`), puis
    déposer `plateformes/web/` sur l'hébergement ; faire pointer la racine du site sur `public/`.
 3. Copier `config.exemple.php` en `config.php` et le remplir (`secret` : `openssl rand -hex 32`).
 4. `php outils/installer.php` (crée les tables, n'efface rien).
@@ -100,12 +126,12 @@ Depuis `plateformes/web/` :
 docker compose up -d --build                 # http://localhost:8790 ; les tables se créent seules
 powershell -File outils/essayer.ps1          # essai de bout en bout de l'API (compte jetable, effacé à la fin)
 docker compose exec web php tests/lancer.php # tests du serveur dans le conteneur
-node --test tests/js/*.test.mjs              # tests du chiffrement et du coffre (Node 22, sans dépendance)
+node --test tests/js/*.test.mjs              # tests du chiffrement, du coffre, du profil et des clés d'IA (Node 22)
 docker compose logs -f web                   # journaux d'Apache et de PHP
 docker compose down                          # arrêter (garder la base) ; « down -v » efface aussi la base
 ```
 
-Ouvrir http://localhost:8790 : création de compte, connexion, clé de récupération, coffre. Le code de
+Ouvrir http://localhost:8790 : création de compte, clé de récupération, puis Aujourd'hui, Ma recherche, Clés d'IA et Ton compte. Le code de
 `serveur/`, `public/`, `outils/`, `sql/` et `tests/` est monté dans le conteneur (une modification se voit
 sans reconstruire), ainsi que `src/jobsearch/web/static` sous `/nexus/` : la feuille du design system Nexus
 de l'application de bureau, seule source de vérité, jamais copiée dans le dépôt. Valeurs d'essai seulement (`docker-compose.yml`) : jamais en ligne.
@@ -125,8 +151,8 @@ Pour essayer en local : un `config.php` avec `'dsn' => 'sqlite:/chemin/piston.db
 
 1. **Serveur** : comptes, sessions, coffre, relais, limites, tests. ✔
 2. **Coffre côté navigateur** : dérivation, chiffrement, clé de récupération, synchronisation (fusion à trois voies entre appareils), export ; écrans du compte. ✔
-3. Interface (design system Nexus de `src/jobsearch/web/static/style.css`) : accueil, profil, clés d'IA.
-4. Sources : Job-Room, jobup/jobs.ch, logiciels de pages carrière ; ingestion, doublons, pré-tri.
+3. **Interface** (design system Nexus) : menu latéral, Aujourd'hui (« Bien démarrer »), Réglages, Ma recherche (profil compatible avec l'app de bureau), Clés d'IA (test direct chez le fournisseur), Ton compte. ✔
+4. Sources : Job-Room, jobup/jobs.ch, logiciels de pages carrière ; ingestion, doublons, pré-tri (et son étape de « Ma recherche »).
 5. IA : évaluation, adéquation, parcours, dossiers (Word, import du CV PDF).
 6. Conformité et mise en ligne : politique de confidentialité, en-têtes, recette.
 

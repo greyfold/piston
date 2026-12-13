@@ -1,5 +1,5 @@
 <?php
-// Avant une mise en ligne : copie la feuille du design system Nexus et ses polices depuis l'application
+// Avant une mise en ligne : copie la feuille du design system Nexus, ses polices et champs.js depuis l'application
 // de bureau (src/jobsearch/web/static, la seule source de vérité) vers public/nexus/.
 //   php plateformes/web/outils/preparer.php
 // En local, Docker monte ce dossier directement (docker-compose.yml) : rien à copier.
@@ -16,7 +16,7 @@ if (!is_file($source . '/style.css')) {
     exit(1);
 }
 @mkdir($cible . '/polices', 0755, true);
-$fichiers = ['style.css'];
+$fichiers = ['style.css', 'champs.js'];
 foreach (glob($source . '/polices/*') ?: [] as $f) {
     $fichiers[] = 'polices/' . basename($f);
 }
