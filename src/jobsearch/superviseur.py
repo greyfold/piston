@@ -75,7 +75,9 @@ class Superviseur:
         self.http = http or httpx.Client(timeout=3)
         self.dormir = dormir
         self._verrou = threading.RLock()
-        self._sortie = threading.Lock()
+        # Réentrant : SIGTERM peut interrompre le fil principal pendant qu'il émet, et le gestionnaire émet « fin ».
+        self._sortie = threading.RLock()
+        self._sortie_close = False       # « fin » émis, ou l'enveloppe n'écoute plus : plus aucune écriture
         self.web = None                  # le tableau de bord lancé ici (None : adopté, ou aucun)
         self.echeances = None
         self.commande = None             # (processus, titre) de la commande du menu en cours
@@ -86,21 +88,42 @@ class Superviseur:
         self.refus = 0
         self.mode = None                 # « distant » (VM) ou « local », d'après /api/etat
         self.quitte = False
-        self.arret = threading.Event()   # posé quand tout est fini
+        self._fermeture = None           # le fil qui ferme (voir quitter)
+        self.arret = threading.Event()   # posé quand tout est fini, « fin » déjà émis
 
     # --- Sortie et journal ------------------------------------------------------------
 
     def _vers_stdout(self, ligne):
-        sys.stdout.write(ligne + "\n")
-        sys.stdout.flush()
+        try:
+            sys.stdout.write(ligne + "\n")
+            sys.stdout.flush()
+        except OSError:
+            # Le tube est rompu : ce qui reste dans le tampon repartirait à la fermeture de l'interpréteur, en
+            # erreur. La sortie standard pointe désormais vers le vide.
+            import os
+            try:
+                vide = os.open(os.devnull, os.O_WRONLY)
+                os.dup2(vide, sys.stdout.fileno())
+                os.close(vide)
+            except (OSError, ValueError):
+                pass
+            raise
 
     def emettre(self, evenement, **champs):
+        """Une ligne vers l'enveloppe. Après « fin », plus rien : l'interpréteur se ferme dès que le fil principal
+        rend, et un fil démon surpris en pleine écriture sur stdout le ferait échouer (« could not acquire lock for
+        <_io.BufferedWriter name='<stdout>'> at interpreter shutdown »)."""
         ligne = json.dumps(dict(champs, evenement=evenement), ensure_ascii=False)
         with self._sortie:
+            if self._sortie_close:
+                return False
+            self._sortie_close = evenement == "fin"
             try:
                 self._ecrire(ligne)
             except (OSError, ValueError):
-                pass                     # l'enveloppe n'écoute plus : la fin de l'entrée suivra
+                self._sortie_close = True    # l'enveloppe n'écoute plus : la fin de l'entrée suivra
+                return False
+        return True
 
     def journal(self, texte):
         try:
@@ -452,12 +475,21 @@ class Superviseur:
 
     def quitter(self, eteindre_vm=True):
         """Arrête ce qui tourne ; avec `eteindre_vm`, éteint la machine virtuelle (écran d'arrêt), puis le
-        tableau de bord lancé ici. Le passage en cours reprendra au prochain lancement."""
+        tableau de bord lancé ici. Le passage en cours reprendra au prochain lancement.
+
+        Rend quand « fin » est émis. Déjà en cours dans un autre fil (« quitter » puis SIGTERM, deux « quitter ») :
+        attend qu'elle aboutisse, pour que l'appelant ne rende pas, ni l'interpréteur ne se ferme, avant « fin ».
+        Rend False si elle est en cours dans ce fil même (SIGTERM l'a interrompue) : la laisser finir."""
         with self._verrou:
-            if self.quitte:
-                return
-            self.quitte = True
+            deja, fil = self.quitte, self._fermeture
+            if not deja:
+                self.quitte, self._fermeture = True, threading.get_ident()
             commande, echeances, web = self.commande, self.echeances, self.web
+        if deja:
+            if fil == threading.get_ident():
+                return False
+            self.arret.wait(DELAI_ARRET_VM + 30)
+            return True
         interrompu = echeances is not None or bool(commande and commande[1].startswith("Passage"))
         for p in (commande[0] if commande else None, echeances):
             if p is not None and p.poll() is None:
@@ -478,8 +510,9 @@ class Superviseur:
                 web.wait(10)
             except subprocess.TimeoutExpired:
                 web.kill()
+        self.emettre("fin")              # d'abord « fin » : arret libère le fil principal, qui rend et ferme tout
         self.arret.set()
-        self.emettre("fin")
+        return True
 
     def ordre(self, message):
         """Un ordre de l'enveloppe."""
@@ -516,6 +549,7 @@ class Superviseur:
         if not self.quitte:
             self.quitter(eteindre_vm=False)       # l'enveloppe est morte : la VM sera adoptée au lancement
         self.arret.wait(DELAI_ARRET_VM + 30)
+        self.emettre("fin")              # déjà émis, sans effet ; sinon (fermeture hors délai) « fin » quand même
         return 0
 
 
@@ -548,8 +582,8 @@ def commande(port=8775, hote_web="127.0.0.1"):
     def termine(signum, frame):
         # L'enveloppe se termine sans avoir demandé la fermeture (macOS ferme la session…) : ce que le
         # superviseur a lancé s'arrête avec lui ; la VM sera adoptée au prochain lancement.
-        s.quitter(eteindre_vm=False)
-        raise SystemExit(0)
+        if s.quitter(eteindre_vm=False):
+            raise SystemExit(0)          # « fin » émis ; sinon le fil principal finit la fermeture et rend
     for nom in ("SIGTERM", "SIGHUP"):
         if hasattr(signal, nom):
             signal.signal(getattr(signal, nom), termine)

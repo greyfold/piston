@@ -789,6 +789,7 @@ fonctionnalites:
       - Code commun strictement indépendant de l'OS (aucun import fcntl/msvcrt/winreg/osascript hors hote/ et vm/)
       - Parité exacte de l'interface et des LIBELLES entre macos, windows et linux
       - "Cycle de vie superviseur : adoption/remplacement de port, arrêt propre VM, encodage UTF-8"
+      - "Fermeture du superviseur : « fin » émis une seule fois et en dernier, rien sur stdout ensuite (fils démons), quitter deux fois, SIGTERM pendant la fermeture, enveloppe morte (tube rompu, fin de l'entrée) : code 0 sans erreur fatale"
     hors_automate:
       - "Construction Mac : `plateformes/macos/construire.sh --ouvrir`"
       - "Recette de parité Windows : `plateformes/windows/RECETTE.md`"

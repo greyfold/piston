@@ -3,6 +3,16 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
+## Prochaine version
+
+### Corrigé
+
+- **Fermeture de l'application en erreur** : le superviseur se terminait sur une erreur fatale de Python (« could
+  not acquire lock for <_io.BufferedWriter name='<stdout>'> », code 134 sur Mac) au lieu de sortir proprement. Il
+  libérait la fin avant d'avoir fini d'écrire « fin » à l'enveloppe ; désormais « fin » part d'abord, une seule fois,
+  et plus rien n'est écrit ensuite. Un SIGTERM pendant la fermeture en attend la fin, et une enveloppe morte (sortie
+  qui n'est plus lue) ne fait plus échouer la sortie (code 120).
+
 ## 0.7.3 — 2026-12-12 (version d'essai)
 
 ### Corrigé
