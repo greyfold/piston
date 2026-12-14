@@ -214,7 +214,7 @@ def _api_toast():
     from winrt.windows.data.xml.dom import XmlDocument
     from winrt.windows.ui.notifications import ToastNotification, ToastNotificationManager
     try:
-        init_apartment(ApartmentType.MTA)
+        init_apartment(ApartmentType.MULTI_THREADED)
     except OSError:
         pass
     return XmlDocument, ToastNotification, ToastNotificationManager
