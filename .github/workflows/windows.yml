@@ -79,8 +79,8 @@ jobs:
           $p = Get-AppxPackage -Name Greyfold.PistonEmploi
           if (-not $p) { throw "le paquet n'est pas installé" }
           Write-Host "Installé : $($p.PackageFullName) dans $($p.InstallLocation)"
-          & (Join-Path $p.InstallLocation "python\python.exe") -c "import jobsearch.cli, jobsearch.web.app, winrt.windows.ui.notifications"
-          if ($LASTEXITCODE -ne 0) { throw "le code embarqué ne se charge pas depuis le paquet" }
+          # Les programmes du paquet ne se lancent que de l'intérieur du paquet (accès refusé sinon) : Piston, par
+          # son alias, lance son Python ; le tableau de bord qui répond le prouve.
           $alias = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\piston-emploi.exe"
           if (-not (Test-Path $alias)) { throw "l'alias piston-emploi.exe manque" }
           # Lancé par son alias, avec l'identité du paquet : le superviseur démarre et sert le tableau de bord.
