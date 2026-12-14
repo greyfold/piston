@@ -471,6 +471,31 @@ fonctionnalites:
       - Vue liste-détail sur desktop vs bascule mobile (sélection explicite), zéro débordement horizontal
       - Pile de tri concentrée sans menu latéral, tampons Oui/Non, mode réduit (prefers-reduced-motion)
 
+  statistiques_candidatures:
+    nom: Statistiques des candidatures (ouvertes à cinq envois)
+    domaine: candidatures
+    description: Page Statistiques et son lien dans le menu, fermées avant cinq candidatures envoyées ; taux de réponse et d'entretien, délai médian, rythme des huit dernières semaines, détail par source et par canal d'envoi.
+    fichiers:
+      - src/jobsearch/statistiques.py
+      - src/jobsearch/web/templates/statistiques.html
+      - src/jobsearch/web/templates/_menu_lateral.html
+    dependances:
+      - actions_tri_et_suivi
+    routes:
+      - /statistiques
+    tests:
+      - tests/test_statistiques.py
+      - tests/test_pipeline_web.py
+    tests_interface:
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - "Base vide ou moins de cinq envois (retenues et nouvelles exclues, refus compté) : état vide avec le nombre manquant, pas de lien dans le menu"
+      - Dates d'envoi ou de réponse illisibles, absentes, inversées ou futures ignorées du délai médian et du rythme
+      - Annonce sans source (« inconnue ») ou à plusieurs sources ; nom de source échappé (XSS)
+      - "Base illisible : le lien du menu se cache sans empêcher la page de s’ouvrir"
+    controles_visuels:
+      - Chiffres clés, barres de rythme et tableaux en clair, sombre et largeur étroite (≤ 640 px)
+
   courrier_et_connecteurs:
     nom: Courrier des employeurs, connecteurs, clés et adresses
     domaine: candidatures

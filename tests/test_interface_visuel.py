@@ -42,6 +42,7 @@ def _routes_a_auditer(donnees: dict) -> list[tuple[str, str]]:
         ("offres", "/offres"),
         ("offres_ajouter", "/offres/ajouter"),
         ("candidatures", "/candidatures"),
+        ("statistiques", "/statistiques"),
         ("annonce_onglet_annonce", f"/annonce/{emp_ret}"),
         ("annonce_onglet_dossier", f"/annonce/{emp_ret}?onglet=dossier&doc=CV.pdf"),
         ("annonce_onglet_entretien", f"/annonce/{emp_ent}?onglet=entretien"),

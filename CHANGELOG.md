@@ -3,6 +3,15 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
+## Non publié
+
+### Ajouté
+
+- **Statistiques des candidatures** : une page Statistiques, dans le menu dès cinq candidatures envoyées (avant,
+  elle dit combien il en manque). Taux de réponse et d'entretien, offres, candidatures en attente, délai médian de
+  réponse, rythme des huit dernières semaines, et le détail par source et par canal d'envoi. Tout est calculé dans
+  l'application, à partir du registre ; rien ne part vers l'IA.
+
 ## 0.7.3 — 2026-12-12 (version d'essai)
 
 ### Corrigé
