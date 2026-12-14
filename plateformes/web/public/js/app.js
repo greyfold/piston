@@ -656,6 +656,7 @@ $("[data-vue-app]").addEventListener("change", async (ev) => {
     const id = t.dataset.modeleIa;
     try {
       await modifierCoffre((d) => { d.cles_ia[id].modele = t.value; });
+      afficher({ garderDefilement: true });
       flash(`${fournisseur(id).nom} utilisera ${t.value}.`);
     } catch (e) {
       if (session) flash(texteErreur(e), false);

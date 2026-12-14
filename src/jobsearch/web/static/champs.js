@@ -464,8 +464,9 @@
   document.addEventListener("mousedown", function (e) {
     var boite = boiteDe(e.target);
     if (!boite) return;
-    var item = e.target.closest("li");
-    if (item) {                                       // le clic ne prend pas le focus à la saisie
+    // Une option du panneau seulement : la liste peut être posée dans un <li> (ligne de réglage), qui n'en est pas une.
+    var item = e.target.closest(".panneau-liste li");
+    if (item && boite.contains(item)) {               // le clic ne prend pas le focus à la saisie
       e.preventDefault();
       if (item.hasAttribute("data-valeur")) choisirDansListe(boite, item.getAttribute("data-valeur"));
     } else if (e.target.matches("input") && !e.target.disabled) {

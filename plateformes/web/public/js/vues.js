@@ -401,7 +401,7 @@ export function vueClesIa(donnees) {
         k ? h("div", { class: "boutons" },
           k.modeles && k.modeles.length > 1 ? [
             h("label", { class: "cache", for: `modele-${f.id}` }, `Modèle ${f.nom}`),
-            h("select", { id: `modele-${f.id}`, dataset: { modeleIa: f.id } }, k.modeles.map((m) => h("option", { selected: m === k.modele }, m))),
+            h("select", { id: `modele-${f.id}`, "aria-label": `Modèle ${f.nom}`, dataset: { modeleIa: f.id } }, k.modeles.map((m) => h("option", { selected: m === k.modele }, m))),
           ] : null,
           utilisee ? null : h("button", { type: "button", class: "lien-neutre petit", dataset: { utiliserIa: f.id } }, "Utiliser"),
           h("button", { type: "button", class: "petit", dataset: { testerIa: f.id } }, "Tester"),
