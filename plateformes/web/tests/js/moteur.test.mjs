@@ -81,6 +81,34 @@ test("clé refusée, quota, refus, réseau et réponse coupée : des erreurs dit
   await assert.rejects(appeler("anthropic", "k", "", T, async () => json({})), /Aucun modèle/);
 });
 
+test("erreurs du fournisseur : crédit épuisé, modèle inconnu, message rendu sans la clé ; second essai réduit", async () => {
+  const essai = (f, id = "anthropic") => appeler(id, "sk-ant-secret", "claude-opus-5-5", T, f).then(() => null, (e) => e);
+  let n = 0;
+  const credit = await essai(async () => {
+    n++;
+    return json({ type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } }, 400);
+  });
+  assert.equal(credit.code, "credit");
+  assert.equal(n, 1, "pas de second essai inutile");
+  assert.match(credit.message, /n'a plus de crédit/);
+  assert.equal((await essai(async () => json({ error: { message: "model: claude-x not found" } }, 404))).code, "modele");
+  const autre = await essai(async () => json({ error: { message: "max_tokens: too large for sk-ant-secret" } }, 400));
+  assert.equal(autre.code, "fournisseur");
+  assert.match(autre.message, /erreur \(400\) : « max_tokens: too large for … »/);
+  assert.doesNotMatch(autre.message, /secret/);
+  assert.equal((await essai(async () => json({ error: { code: "insufficient_quota", message: "You exceeded your current quota" } }, 429), "openai")).code, "credit");
+  const corps = [];
+  await appeler("anthropic", "k", "claude-opus-5-5", T, async (u, init) => {
+    corps.push(JSON.parse(init.body));
+    return corps.length === 1 ? json({ error: { message: "output_config: unsupported" } }, 400)
+      : json({ content: [{ type: "text", text: '{"note":1,"mots":[]}' }], usage: {} });
+  });
+  assert.ok(corps[0].output_config && corps[0].fallbacks);
+  assert.equal(corps[1].output_config, undefined);
+  assert.equal(corps[1].fallbacks, undefined);
+  assert.equal(corps[1].max_tokens, 8192);
+});
+
 test("jsonDans lit un objet nu, dans un bloc ou entouré de texte", () => {
   assert.deepEqual(jsonDans('{"a":1}'), { a: 1 });
   assert.deepEqual(jsonDans("Voici :\n```json\n{\"a\":2}\n```"), { a: 2 });

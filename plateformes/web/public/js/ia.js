@@ -161,7 +161,7 @@ export function choisirModele(id, modeles) {
 export class ErreurIA extends Error {
   constructor(code, message, statut = 0) {
     super(message);
-    this.code = code;     // cle, quota, refus, reseau, format, fournisseur
+    this.code = code;     // cle, credit, quota, modele, refus, reseau, format, fournisseur
     this.statut = statut;
   }
 }
@@ -197,14 +197,16 @@ function requete(id, cle, modele, t, avecSchema) {
   if (id === "anthropic") {
     const system = [{ type: "text", text: t.consigne }];
     if (t.contexte) system.push({ type: "text", text: t.contexte, cache_control: { type: "ephemeral" } });
-    const corps = {
-      model: modele, max_tokens: t.max || 32000, system,
-      messages: [{ role: "user", content: t.message }],
-      output_config: { effort: t.effort || "high" },
-    };
-    if (avecSchema) corps.output_config.format = { type: "json_schema", schema };
-    else system[0].text += CONSIGNE_JSON;
-    if (/^claude-(opus-5|sonnet-5-5|fable)/.test(modele)) corps.fallbacks = "default";
+    const corps = { model: modele, max_tokens: t.max || 32000, system, messages: [{ role: "user", content: t.message }] };
+    // Le second essai, après un refus de la forme (400), n'envoie que l'essentiel : un modèle plus ancien
+    // ignore le schéma, l'effort et le repli côté serveur, et les refuse.
+    if (avecSchema) {
+      corps.output_config = { effort: t.effort || "high", format: { type: "json_schema", schema } };
+      if (/^claude-(opus-5|sonnet-5-5|fable)/.test(modele)) corps.fallbacks = "default";
+    } else {
+      system[0].text += CONSIGNE_JSON;
+      corps.max_tokens = Math.min(corps.max_tokens, 8192);
+    }
     const entetes = { ...entetesAnthropic(cle), "content-type": "application/json" };
     if (corps.fallbacks) entetes["anthropic-beta"] = "server-side-fallback-2026-07-01";
     return ["https://api.anthropic.com/v1/messages", entetes, corps];
@@ -259,6 +261,22 @@ function lireReponse(id, json) {
     coupe: c.finish_reason === "length" };
 }
 
+/** Le message d'erreur du fournisseur (tous rendent { error: { message } }), court et sans la clé. */
+async function messageFournisseur(r, cle) {
+  let m = "";
+  try {
+    const j = await r.json();
+    m = String((j && j.error && (j.error.message || j.error)) || (Array.isArray(j) && j[0] && j[0].error && j[0].error.message) || "");
+  } catch {
+    // corps illisible : pas de détail
+  }
+  if (cle) m = m.split(cle).join("…");
+  return m.replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
+/** Crédit épuisé : Anthropic répond 400, OpenAI et xAI 429 ou 403 avec ces mots. */
+const SANS_CREDIT = /credit balance|insufficient[_ ]quota|billing|exceeded your current quota|spending limit|credits/i;
+
 /**
  * Une tâche confiée au fournisseur `id`, avec la clé de la personne. `t` : { consigne, contexte, message,
  * schema (JSON Schema strict), effort, max }. Rend { objet, entree, sortie, modele }.
@@ -267,6 +285,7 @@ function lireReponse(id, json) {
 export async function appeler(id, cle, modele, t, fetchFn = globalThis.fetch.bind(globalThis), delaiMs = 600000) {
   if (!fournisseur(id)) throw new ErreurIA("cle", "Fournisseur d'IA inconnu.");
   if (!modele) throw new ErreurIA("cle", "Aucun modèle choisi : teste ta clé dans Réglages › Clés d'IA.");
+  let dernier = "";
   for (const avecSchema of [true, false]) {
     const [adresse, entetes, corps] = requete(id, cle, modele, t, avecSchema);
     const arret = new AbortController();
@@ -282,14 +301,27 @@ export async function appeler(id, cle, modele, t, fetchFn = globalThis.fetch.bin
     } finally {
       clearTimeout(minuterie);
     }
-    if (r.status === 400 && avecSchema) continue;
-    if (r.status === 401 || r.status === 403 || (id === "gemini" && r.status === 400 && !avecSchema)) {
-      throw new ErreurIA("cle", `${fournisseur(id).editeur} refuse ta clé : remplace-la dans Réglages › Clés d'IA.`, r.status);
+    const editeur = fournisseur(id).editeur;
+    if (!r.ok) {
+      const detail = await messageFournisseur(r, cle);
+      if (SANS_CREDIT.test(detail)) {
+        throw new ErreurIA("credit", `Ton compte ${editeur} n'a plus de crédit : ajoutes-en sur son site (facturation), puis réessaie.`, r.status);
+      }
+      if (r.status === 400 && avecSchema) {
+        dernier = detail;
+        continue;
+      }
+      if (r.status === 401 || r.status === 403 || (id === "gemini" && r.status === 400 && /api key/i.test(detail))) {
+        throw new ErreurIA("cle", `${editeur} refuse ta clé : remplace-la dans Réglages › Clés d'IA.`, r.status);
+      }
+      if (r.status === 429 || r.status === 402 || r.status === 529 || r.status === 503) {
+        throw new ErreurIA("quota", `${editeur} limite les appels (quota ou surcharge) : réessaie dans quelques minutes.`, r.status);
+      }
+      if (r.status === 404 || /model/i.test(detail) && /not.?found|does not exist|invalid/i.test(detail)) {
+        throw new ErreurIA("modele", `${editeur} ne connaît pas le modèle « ${modele} » pour ta clé : choisis-en un autre dans Réglages › Clés d'IA.`, r.status);
+      }
+      throw new ErreurIA("fournisseur", `${editeur} a répondu par une erreur (${r.status})${detail ? ` : « ${detail} »` : ""}.`, r.status);
     }
-    if (r.status === 429 || r.status === 402 || r.status === 529) {
-      throw new ErreurIA("quota", `${fournisseur(id).editeur} limite les appels (quota, crédit ou surcharge) : réessaie plus tard.`, r.status);
-    }
-    if (!r.ok) throw new ErreurIA("fournisseur", `${fournisseur(id).editeur} a répondu par une erreur (${r.status}).`, r.status);
     const lu = lireReponse(id, await r.json());
     const objet = jsonDans(lu.texte);
     if (!objet || typeof objet !== "object") {
@@ -297,5 +329,5 @@ export async function appeler(id, cle, modele, t, fetchFn = globalThis.fetch.bin
     }
     return { objet, entree: lu.entree, sortie: lu.sortie, modele: lu.modele || modele };
   }
-  throw new ErreurIA("fournisseur", `${fournisseur(id).editeur} refuse la forme de la demande.`, 400);
+  throw new ErreurIA("fournisseur", `${fournisseur(id).editeur} refuse la forme de la demande${dernier ? ` : « ${dernier} »` : ""}.`, 400);
 }
