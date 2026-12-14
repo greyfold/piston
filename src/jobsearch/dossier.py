@@ -308,6 +308,9 @@ def _donnees(f, ev, pieces):
              "Langue du texte : %s\n\n%s\n</annonce>" % (
                  dt.date.today().isoformat(), f["entreprise"], f["titre"], f.get("lieu") or "?", f.get("url_postuler") or "(aucun connu)",
                  f.get("url") or "(aucun)", f.get("langue") or "?", f.get("texte") or "")]
+    from .spontanee import consigne_dossier, est_spontanee
+    if est_spontanee(f):                # pas d'annonce : la consigne fixe se lit pour un employeur choisi
+        blocs.append("<candidature_spontanee>\n%s\n</candidature_spontanee>" % consigne_dossier())
     adresse = (f.get("extra") or {}).get("adresse_employeur")
     if adresse:
         blocs.append("<adresse_employeur>\n%s\n</adresse_employeur>" % adresses.en_ligne(adresse))
