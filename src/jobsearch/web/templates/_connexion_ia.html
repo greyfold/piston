@@ -18,7 +18,11 @@
   <div data-pour="attente_code">
     <ol class="etapes-modale">
       <li><p>Ouvre la page de connexion de <span data-nom-fournisseur>{{ ia_active().nom }}</span> et connecte-toi à ton compte.</p>
-        <a class="bouton go" target="_blank" rel="noopener" data-lien-connexion href="#">Ouvrir la page de connexion</a></li>
+        <div class="boutons">
+          <a class="bouton go" target="_blank" rel="noopener" data-lien-connexion href="#">Ouvrir la page de connexion</a>
+          <button type="button" data-copier-lien>Copier le lien</button>
+          <span class="petit muet" role="status" data-lien-copie></span>
+        </div></li>
       <li><form data-form-code>
           <label for="code-ia">Colle ici le code affiché à la fin</label>
           <div class="ligne-code">
@@ -32,7 +36,11 @@
   <div data-pour="attente_appareil">
     <ol class="etapes-modale">
       <li><p>Ouvre la page de <span data-nom-fournisseur>{{ ia_active().nom }}</span> et connecte-toi à ton compte.</p>
-        <a class="bouton go" target="_blank" rel="noopener" data-lien-connexion href="#">Ouvrir la page de connexion</a></li>
+        <div class="boutons">
+          <a class="bouton go" target="_blank" rel="noopener" data-lien-connexion href="#">Ouvrir la page de connexion</a>
+          <button type="button" data-copier-lien>Copier le lien</button>
+          <span class="petit muet" role="status" data-lien-copie></span>
+        </div></li>
       <li><p>Tape ce code quand la page le demande : <code class="fort" data-code-appareil></code></p></li>
     </ol>
     <div class="etat-tache" role="status"><span class="spinner" aria-hidden="true"></span>
@@ -111,6 +119,7 @@
   function vider() {
     modale.querySelectorAll("[data-lien-connexion]").forEach(function (a) { a.href = "#"; });
     modale.querySelector("[data-code-appareil]").textContent = "";
+    modale.querySelectorAll("[data-lien-copie]").forEach(function (s) { s.textContent = ""; });
     modale.querySelector("[data-message-echec]").textContent = "";
     modale.querySelector("[data-detail-echec]").textContent = "";
     modale.querySelector("#code-ia").value = "";
@@ -144,6 +153,39 @@
   });
   modale.querySelector("[data-pour=attente_code] [data-lien-connexion]").addEventListener("click", function () {
     setTimeout(function () { modale.querySelector("#code-ia").focus(); }, 300);
+  });
+  // « Copier le lien » : si le navigateur ne s'ouvre pas (une autre application prend l'adresse, la fenêtre
+  // s'ouvre derrière…), le lien se colle à la main dans le navigateur. Presse-papiers de la page, sinon copie
+  // d'un champ caché (une vue web sans l'API) ; sinon, la façon de faire sans l'application.
+  function copier(texte) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(texte).catch(function () { return copierChamp(texte); });
+    }
+    return copierChamp(texte);
+  }
+  function copierChamp(texte) {
+    var champ = document.createElement("textarea");
+    champ.className = "cache";
+    champ.value = texte;
+    champ.setAttribute("readonly", "");
+    modale.appendChild(champ);           // dans la modale : le reste de la page est inerte
+    champ.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    champ.remove();
+    return ok ? Promise.resolve() : Promise.reject(new Error("copie refusée"));
+  }
+  modale.querySelectorAll("[data-copier-lien]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var bloc = b.closest(".boutons"), lien = bloc.querySelector("[data-lien-connexion]").href;
+      var retour = bloc.querySelector("[data-lien-copie]");
+      if (!lien || lien.slice(-1) === "#") return;
+      copier(lien).then(function () {
+        retour.textContent = "Lien copié : colle-le dans ton navigateur.";
+      }, function () {
+        retour.textContent = "La copie n'a pas marché : clic droit sur « Ouvrir la page de connexion », puis « Copier le lien ».";
+      });
+    });
   });
   modale.querySelector("[data-form-code]").addEventListener("submit", function (ev) {
     ev.preventDefault();
