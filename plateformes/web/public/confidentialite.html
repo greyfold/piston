@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Confidentialité · Piston</title>
+<link rel="preload" href="/nexus/polices/nunito-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/nexus/polices/quicksand-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/nexus/style.css">
+<script type="module" src="/js/legal.js"></script>
+</head>
+<body class="accueil">
+<header class="barre-accueil"><a class="marque" href="/"><span class="logo-marque" aria-hidden="true"></span>piston</a></header>
+<main>
+<div class="carte-accueil">
+  <h1>Confidentialité</h1>
+  <p class="intro">Ce que ce site enregistre, ce qui part ailleurs, et tes droits (loi fédérale sur la protection des
+    données et RGPD). Version du 14 décembre 2026.</p>
+  <div class="texte-annonce">
+  <h2>Qui est responsable</h2>
+  <p>Responsable du traitement : <span data-exploitant="nom"></span>. Contact : <span data-exploitant="contact"></span>.
+    Hébergement : <span data-exploitant="hebergement"></span>.</p>
+
+  <h2>Le principe : un coffre que nous ne pouvons pas lire</h2>
+  <p>Ton profil, ton parcours, tes annonces, tes dossiers et tes clés d'IA sont chiffrés dans ton navigateur (AES-GCM),
+    avec une clé tirée de ton mot de passe, avant d'être envoyés au serveur. Ni ton mot de passe ni cette clé ne
+    quittent ton appareil : le serveur garde un coffre qu'il ne peut pas ouvrir. Ton compte ne demande ni nom, ni
+    adresse e-mail, ni numéro de téléphone.</p>
+
+  <h2>Ce que le serveur enregistre, et rien d'autre</h2>
+  <ul>
+    <li>Ton pseudonyme, pour te connecter.</li>
+    <li>Une empreinte (Argon2id) de ta clé d'accès et de ta clé de récupération, pour vérifier une connexion.</li>
+    <li>Les paramètres et les clés chiffrées qui permettent à ton navigateur de rouvrir le coffre.</li>
+    <li>Le coffre chiffré et son numéro de version, pour le retrouver sur un autre appareil.</li>
+    <li>La date (sans l'heure) de ta dernière connexion, pour effacer un compte inutilisé pendant 12 mois.</li>
+    <li>Tes sessions (une empreinte du jeton et son expiration, 12 heures au plus).</li>
+    <li>Des compteurs contre les abus, liés à une empreinte de ton adresse IP et effacés après un jour.</li>
+  </ul>
+  <p>Base légale : l'exécution du service que tu demandes en créant un compte (art. 6, al. 1, let. b RGPD), et
+    l'intérêt légitime à protéger le service contre les abus pour les compteurs (let. f). Un seul cookie, de session,
+    strictement nécessaire : pas de bandeau de consentement, aucune statistique, aucun script ni police d'un autre
+    site.</p>
+
+  <h2>Ce qui part ailleurs, quand tu le demandes</h2>
+  <ul>
+    <li><b>Vers ton fournisseur d'IA</b>, directement depuis ton navigateur et avec ta clé, sans passer par le serveur :
+      ton parcours, tes compétences, tes critères de recherche, ta ville et le texte des annonces, quand tu fais lire
+      ton CV, évaluer une annonce ou préparer un dossier. Ton nom, ton adresse, ton téléphone, ton e-mail, tes liens,
+      ta date de naissance et ton numéro AVS sont remplacés par des balises avant l'envoi, et remis à la réception
+      dans ton navigateur. C'est une protection, pas un anonymat : un parcours détaillé reste reconnaissable. Le
+      fournisseur traite ces données selon ses propres conditions, que tu acceptes en créant ta clé.</li>
+    <li><b>Vers les sites d'annonces</b>, par le serveur, quand tu cherches des annonces : les intitulés de postes, les
+      cantons et les noms d'entreprises de ta recherche, rien qui t'identifie. Le serveur relaie la demande parce que
+      ces sites refusent les appels venant d'un navigateur ; il ne garde ni la demande ni la réponse.</li>
+  </ul>
+
+  <h2>Les journaux du serveur</h2>
+  <p>L'application n'écrit dans le journal d'erreurs que le type et l'emplacement d'une erreur, jamais une requête.
+    L'hébergeur peut tenir ses propres journaux d'accès (adresse IP, page demandée, heure) pour la sécurité du
+    serveur ; leur durée de conservation dépend de lui.</p>
+
+  <h2>Durée de conservation</h2>
+  <p>Tant que ton compte existe. Il est effacé immédiatement quand tu le supprimes, et automatiquement après 12 mois
+    sans connexion. Les sauvegardes du serveur, s'il y en a, ne contiennent que des coffres chiffrés et disparaissent
+    à leur tour selon leur rotation.</p>
+
+  <h2>Tes droits</h2>
+  <ul>
+    <li><b>Accès et portabilité</b> : « Ton compte », « Exporter mes données » te donne tout ton coffre, en clair, dans un
+      fichier JSON.</li>
+    <li><b>Rectification</b> : tu modifies toi-même ton profil, ton parcours et tes annonces dans l'application.</li>
+    <li><b>Effacement</b> : « Ton compte », « Supprimer mon compte » efface tout, tout de suite, sur le serveur.</li>
+    <li><b>Opposition, limitation, questions</b> : écris à <span data-exploitant="contact"></span>. Comme le serveur
+      ne connaît que ton pseudonyme, indique-le dans ta demande.</li>
+    <li><b>Réclamation</b> : auprès du Préposé fédéral à la protection des données et à la transparence (PFPDT), ou de
+      l'autorité de protection des données de ton pays dans l'Union européenne.</li>
+  </ul>
+
+  <h2>Sécurité</h2>
+  <p>Connexion chiffrée (HTTPS) obligatoire, mots de passe jamais transmis, coffre chiffré de bout en bout, limites
+    contre les essais répétés, en-têtes de sécurité stricts. Ta clé de coffre ne vit qu'en mémoire : recharger la
+    page, te déconnecter ou 30 minutes d'inactivité la font oublier.</p>
+  </div>
+  <div class="actions-accueil">
+    <a class="lien-neutre" href="/conditions.html">Conditions d'utilisation</a>
+    <a class="bouton go" href="/">Retour à Piston</a>
+  </div>
+</div>
+</main>
+</body>
+</html>

@@ -72,6 +72,7 @@ final class Api
         return match ($r->methode . ' ' . rtrim($r->chemin, '/')) {
             'POST /api/derivation' => $this->derivation($r),
             'POST /api/comptes' => $this->creerCompte($r),
+            'GET /api/exploitant' => $this->exploitant(),
             'GET /api/session' => $this->etatSession($r),
             'POST /api/session' => $this->connecter($r),
             'POST /api/session/recuperation' => $this->recuperer($r),
@@ -149,6 +150,14 @@ final class Api
     }
 
     /** Une session est-elle ouverte ? Répond toujours 200 : la page le demande à chaque ouverture. */
+    /** Qui exploite l'installation, pour les pages Conditions et Confidentialité (aucune donnée de compte). */
+    private function exploitant(): Reponse
+    {
+        $e = (array) $this->config->get('exploitant');
+        $texte = static fn (string $k): string => mb_substr(trim((string) ($e[$k] ?? '')), 0, 200);
+        return new Reponse(200, ['nom' => $texte('nom'), 'contact' => $texte('contact'), 'hebergement' => $texte('hebergement')]);
+    }
+
     private function etatSession(Requete $r): Reponse
     {
         $s = $this->sessions->trouver($r->cookies[$this->nomCookie()] ?? '');

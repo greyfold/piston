@@ -33,6 +33,14 @@ return [
         egal(400, $req('["ami.test"]')->statut);
     },
 
+    'exploitant : public, sans session, seulement les trois champs de la configuration' => function (): void {
+        $b = new Banc(['exploitant' => ['nom' => 'Association Exemple', 'contact' => 'contact@exemple.ch', 'hebergement' => 'Hébergeur, Suisse', 'autre' => 'x']]);
+        $rep = $b->appel('GET', '/api/exploitant');
+        egal(200, $rep->statut);
+        egal(['nom' => 'Association Exemple', 'contact' => 'contact@exemple.ch', 'hebergement' => 'Hébergeur, Suisse'], $rep->corps);
+        egal(['nom' => '', 'contact' => '', 'hebergement' => ''], (new Banc())->appel('GET', '/api/exploitant')->corps);
+    },
+
     'route inconnue : 404 ; hors /api : 404' => function (): void {
         $b = new Banc();
         egal(404, $b->appel('GET', '/api/inconnue')->statut);

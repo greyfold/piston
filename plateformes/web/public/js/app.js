@@ -36,6 +36,7 @@ const MESSAGES = {
   trop_de_requetes: "Trop d'essais : attends quelques minutes avant de recommencer.",
   mot_de_passe_court: `Le mot de passe doit faire ${MOT_DE_PASSE_MIN} caractères au moins.`,
   mots_de_passe_differents: "Les deux mots de passe ne sont pas identiques.",
+  conditions_a_accepter: "Pour créer ton compte, accepte les conditions d'utilisation.",
   cle_recuperation_invalide: "Cette clé de récupération n'a pas le bon format (52 caractères).",
   cle_incorrecte: "Impossible d'ouvrir le coffre avec cette clé.",
   coffre_illisible: "Le coffre n'a pas pu être déchiffré.",
@@ -771,6 +772,8 @@ const ACTIONS = {
 
   async creation(f, v) {
     verifierDeux(v);
+    // Accepter les conditions n'est enregistré nulle part : la case n'est qu'un passage obligé.
+    if (v.conditions !== "oui") throw { code: "conditions_a_accepter" };
     const { session: s, cleRecuperation } = await occupe("Création du compte et chiffrement du coffre…", () =>
       Session.creer(api, v.identifiant, v.mdp));
     viderMotsDePasse();

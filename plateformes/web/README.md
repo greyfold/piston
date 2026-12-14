@@ -138,18 +138,35 @@ Le serveur enregistre, et rien d'autre :
 - Effacement immédiat (« Supprimer mon compte ») ; export de tout le coffre en clair, en JSON (« Exporter mes données »).
 - La clé du coffre ne vit qu'en mémoire : recharger la page, se déconnecter ou 30 minutes d'inactivité la font oublier.
 - Le journal d'erreurs ne reçoit que le type et le lieu d'une erreur, jamais une requête.
-- **À faire par l'hébergeur ou toi** : héberger en Suisse ou dans l'UE ; couper ou raccourcir les
-  journaux d'accès d'Apache (ils contiennent les IP) ; `expose_php = Off` ; rédiger la politique de
-  confidentialité et le registre des traitements (modèle à venir avec l'interface).
+- Pages publiques `conditions.html` et `confidentialite.html`, liées depuis l'accueil et « Ton compte ». L'identité
+  de l'exploitant (nom, contact, hébergement) vient de `config.php` (`exploitant`) par `GET /api/exploitant` ;
+  tant qu'elle manque, les pages affichent « à compléter ». Accepter les conditions est une case obligatoire à la
+  création du compte, enregistrée nulle part.
+- **À faire par l'exploitant** : remplir `exploitant` ; héberger en Suisse ou dans l'UE ; couper ou raccourcir
+  les journaux d'accès d'Apache (ils contiennent les IP) ; `expose_php = Off` ; tenir le registre des
+  traitements (les deux pages en donnent la matière) ; faire relire les deux textes par un juriste.
 
-## Installer
+## Installer (mise en ligne)
+
+Il faut un hébergement PHP 8.2 ou plus récent (extensions `pdo_mysql`, `sodium` ou Argon2id, `curl`, `mbstring`),
+avec Apache (`mod_rewrite`, `mod_headers`), MariaDB 10.6 ou plus récent, HTTPS et une tâche cron. Un mutualisé
+suisse ou européen suffit : le serveur ne fait que garder des coffres chiffrés et relayer les sites d'annonces ;
+l'IA est payée par chaque personne avec sa clé.
 
 1. Créer une base MariaDB `piston` (utf8mb4) et un utilisateur qui n'a des droits que sur elle.
 2. `php plateformes/web/outils/preparer.php` (copie la feuille Nexus, ses polices et `champs.js` dans `public/nexus/`), puis
-   déposer `plateformes/web/` sur l'hébergement ; faire pointer la racine du site sur `public/`.
-3. Copier `config.exemple.php` en `config.php` et le remplir (`secret` : `openssl rand -hex 32`).
+   déposer `plateformes/web/` sur l'hébergement ; faire pointer la racine du site sur `public/` (`config.php`,
+   `serveur/`, `outils/` et `sql/` restent hors de la racine).
+3. Copier `config.exemple.php` en `config.php` et le remplir : `base`, `secret` (`openssl rand -hex 32`),
+   `origine` (l'adresse publique, `https://…`), `exploitant` (nom, contact, hébergement).
 4. `php outils/installer.php` (crée les tables, n'efface rien).
 5. Tâche cron quotidienne : `php outils/purger.php`.
+6. Vérifier : `https://…/api/exploitant` rend l'exploitant ; l'accueil s'ouvre en HTTPS (le HTTP y renvoie) ;
+   les en-têtes de sécurité de `.htaccess` sont présents (`curl -sI https://…/`) ; créer un compte d'essai,
+   ajouter une clé d'IA, faire une recherche, puis supprimer le compte.
+
+Mettre à jour : redéposer `public/`, `serveur/` et `sql/`, relancer `outils/preparer.php` si le design system a
+changé, puis `php outils/installer.php` (il n'ajoute que ce qui manque).
 
 ## Développer et tester
 
@@ -193,7 +210,8 @@ Pour essayer en local : un `config.php` avec `'dsn' => 'sqlite:/chemin/piston.db
    étape de « Ma recherche ») ; Offres, page d'une annonce, décisions, ajout à la main. ✔
    Pas encore : les pages carrière des employeurs (Greenhouse, Lever…).
 6. **Notes et dossiers** : évaluation, adéquation, CV et lettre adaptés (Word). ✔
-7. Conformité et mise en ligne : politique de confidentialité, en-têtes, recette.
+7. **Conformité et mise en ligne** : conditions d'utilisation et confidentialité (nLPD, RGPD), exploitant
+   configurable, case d'acceptation, guide de mise en ligne. ✔
 
 Hors de la version web (ils demandent un vrai Chrome ou l'ordinateur) : pré-remplissage des
 formulaires, Indeed par le connecteur Claude, écran Navigateur, Apple Mail et Outlook.

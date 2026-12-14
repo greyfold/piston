@@ -43,6 +43,7 @@
     </div>
   </form>
   <p class="aide-accueil">Pas encore de compte ? <button type="button" class="lien-neutre" data-aller="creation">Créer un compte</button></p>
+  <p class="aide-accueil"><a class="lien-neutre" href="/conditions.html">Conditions d'utilisation</a> · <a class="lien-neutre" href="/confidentialite.html">Confidentialité</a></p>
 </div>
 
 <!-- Création du compte -->
@@ -64,6 +65,7 @@
       <label for="creation-mdp2">Confirme le mot de passe</label>
       <input id="creation-mdp2" name="mdp2" type="password" autocomplete="new-password" required>
     </div>
+    <label class="petit"><input type="checkbox" name="conditions" value="oui" required> J'accepte les <a href="/conditions.html" target="_blank" rel="noopener">conditions d'utilisation</a> et j'ai lu la page <a href="/confidentialite.html" target="_blank" rel="noopener">Confidentialité</a>.</label>
     <div class="flash ko" data-erreur role="alert" hidden></div>
     <div class="actions-accueil">
       <button type="button" class="lien-neutre" data-aller="connexion">J'ai déjà un compte</button>
@@ -71,6 +73,7 @@
     </div>
   </form>
   <p class="aide-accueil">Un compte sans connexion pendant 12 mois est effacé, avec tout son contenu.</p>
+  <p class="aide-accueil"><a class="lien-neutre" href="/conditions.html">Conditions d'utilisation</a> · <a class="lien-neutre" href="/confidentialite.html">Confidentialité</a></p>
 </div>
 
 <!-- Clé de récupération (montrée une seule fois) -->
@@ -144,6 +147,7 @@
     <li><div class="reglage-ligne"><span data-icone="cadenas"></span><div class="texte"><span class="titre">Clé de récupération</span><span class="description">En créer une nouvelle rend l'ancienne inutilisable.</span></div><button type="button" class="petit" data-ouvrir="modale-recup">Remplacer</button></div></li>
     <li><div class="reglage-ligne"><span data-icone="corbeille"></span><div class="texte"><span class="titre">Supprimer mon compte</span><span class="description">Efface tout, tout de suite, sur le serveur.</span></div><button type="button" class="petit non" data-ouvrir="modale-supprimer">Supprimer</button></div></li>
   </ul>
+  <p class="petit muet"><a class="lien-neutre" href="/conditions.html">Conditions d'utilisation</a> · <a class="lien-neutre" href="/confidentialite.html">Confidentialité</a></p>
   <div class="boutons pied"><button type="button" data-deconnecter>Se déconnecter</button></div>
 </section>
 

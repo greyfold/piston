@@ -12,6 +12,13 @@ return [
     'secret' => '',
     // L'adresse publique du site, sans barre finale (comparée à l'en-tête Origin).
     'origine' => 'https://piston.exemple.ch',
+    // Qui exploite ce site : montré dans les pages Conditions et Confidentialité (obligatoire pour la nLPD et
+    // le RGPD). Contact : une adresse e-mail ou un formulaire ; hébergement : l'hébergeur et le pays.
+    'exploitant' => [
+        'nom' => '',
+        'contact' => '',
+        'hebergement' => '',
+    ],
     // false seulement en développement local sur http://
     'cookie_securise' => true,
     // Derrière un proxy de confiance seulement : l'en-tête qui porte l'IP du visiteur.

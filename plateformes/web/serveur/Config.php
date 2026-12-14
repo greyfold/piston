@@ -11,6 +11,8 @@ final class Config
         'base' => ['dsn' => '', 'utilisateur' => null, 'mot_de_passe' => null],
         'secret' => '',
         'origine' => '',
+        // Qui exploite cette installation (pages Conditions et Confidentialité) : public, rien d'une personne inscrite.
+        'exploitant' => ['nom' => '', 'contact' => '', 'hebergement' => ''],
         'cookie_securise' => true,
         'ip_depuis_entete' => null,
         'inactivite_mois' => 12,

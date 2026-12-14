@@ -10,6 +10,8 @@ return [
     ],
     'secret' => getenv('PISTON_SECRET') ?: '',
     // Plusieurs origines séparées par des virgules.
+    // Exemple pour essayer les pages Conditions et Confidentialité.
+    'exploitant' => ['nom' => 'Exploitant de démonstration', 'contact' => 'contact@exemple.test', 'hebergement' => 'Docker sur ton ordinateur'],
     'origine' => array_map('trim', explode(',', getenv('PISTON_ORIGINE') ?: 'http://localhost:8790')),
     'cookie_securise' => getenv('PISTON_COOKIE_SECURISE') === '1',
     // En local, toutes les requêtes (navigateur, scripts d'essai) arrivent de la même IP : limites larges
