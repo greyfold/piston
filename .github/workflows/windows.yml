@@ -76,7 +76,7 @@ jobs:
           $msix = Get-ChildItem dist\windows -Filter *.msix | Select-Object -First 1
           Import-Certificate -FilePath dist\windows\Piston-essai.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           Add-AppxPackage -Path $msix.FullName
-          $p = Get-AppxPackage -Name Piston.Essai
+          $p = Get-AppxPackage -Name Greyfold.PistonEmploi
           if (-not $p) { throw "le paquet n'est pas installé" }
           Write-Host "Installé : $($p.PackageFullName) dans $($p.InstallLocation)"
           & (Join-Path $p.InstallLocation "python\python.exe") -c "import jobsearch.cli, jobsearch.web.app, winrt.windows.ui.notifications"

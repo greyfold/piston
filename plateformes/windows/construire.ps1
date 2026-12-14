@@ -25,9 +25,7 @@
 #   PISTON_SIGNATURE               commande de signature Authenticode (%1 = fichier), p. ex. Azure Trusted Signing
 #   PISTON_SANS_DICTEE=1           construit sans la dictée (pas de CMake ni de LLVM)
 #   PISTON_STORE_NOM, PISTON_STORE_EDITEUR, PISTON_STORE_EDITEUR_AFFICHE
-#                                  l'identité du paquet du Store (Partner Center › Identité du produit :
-#                                  Package/Identity/Name, Package/Identity/Publisher, PublisherDisplayName) ;
-#                                  sans elles, une identité d'essai, refusée par le Store
+#                                  une autre identité pour le paquet du Store que celle de Piston (ci-dessous)
 param([switch]$Publier, [switch]$Store, [switch]$SignerPourEssai)
 $ErrorActionPreference = "Stop"
 $Racine = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -148,14 +146,15 @@ if ($Store) {
   # 6 bis. Le paquet du Store : le programme, ses ressources à côté de lui (où l'enveloppe les cherche,
   #        app/src/chemins.rs), les icônes et le manifeste, assemblés par MakeAppx (SDK de Windows).
   $VersionPaquet = ([regex]::Match($Version, '^\d+\.\d+\.\d+')).Value + ".0"   # le Store exige X.Y.Z.0
+  #        L'identité du produit « Piston Emploi » (Partner Center › Identité du produit, Store ID 9PH0G8W0TB5W) :
+  #        publique, elle figure dans chaque paquet.
   $Identite = @{
-    "{NOM}" = if ($env:PISTON_STORE_NOM) { $env:PISTON_STORE_NOM } else { "Piston.Essai" }
-    "{EDITEUR}" = if ($env:PISTON_STORE_EDITEUR) { $env:PISTON_STORE_EDITEUR } else { "CN=Piston Essai" }
-    "{EDITEUR_AFFICHE}" = if ($env:PISTON_STORE_EDITEUR_AFFICHE) { $env:PISTON_STORE_EDITEUR_AFFICHE } else { "Piston (essai)" }
+    "{NOM}" = if ($env:PISTON_STORE_NOM) { $env:PISTON_STORE_NOM } else { "Greyfold.PistonEmploi" }
+    "{EDITEUR}" = if ($env:PISTON_STORE_EDITEUR) { $env:PISTON_STORE_EDITEUR } else { "CN=21997282-03BF-4299-9AA6-8978AFED1CD0" }
+    "{EDITEUR_AFFICHE}" = if ($env:PISTON_STORE_EDITEUR_AFFICHE) { $env:PISTON_STORE_EDITEUR_AFFICHE } else { "Greyfold" }
     "{VERSION}" = $VersionPaquet
     "{ARCH}" = $Arch.ToLower()
   }
-  if (-not $env:PISTON_STORE_NOM) { Write-Warning "Identité d'essai : ce paquet s'installe pour essayer, le Store le refuserait." }
   $Disposition = Join-Path $env:TEMP "piston-msix"
   if (Test-Path $Disposition) { Remove-Item -Recurse -Force $Disposition }
   New-Item -ItemType Directory -Force (Join-Path $Disposition "Assets") | Out-Null
