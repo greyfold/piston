@@ -17,6 +17,11 @@ AddType text/javascript .mjs
 </IfModule>
 
 <IfModule mod_headers.c>
+    # Le code de l'application est revalidé à chaque chargement : une mise à jour se voit tout de suite,
+    # sans vieux module gardé par le navigateur (fichier inchangé : réponse 304, rien de retéléchargé).
+    <FilesMatch "\.(html|js|mjs|css)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
     Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
     Header always set X-Content-Type-Options "nosniff"
     Header always set Referrer-Policy "no-referrer"

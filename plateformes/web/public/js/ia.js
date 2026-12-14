@@ -305,7 +305,7 @@ export async function appeler(id, cle, modele, t, fetchFn = globalThis.fetch.bin
     if (!r.ok) {
       const detail = await messageFournisseur(r, cle);
       if (SANS_CREDIT.test(detail)) {
-        throw new ErreurIA("credit", `Ton compte ${editeur} n'a plus de crédit : ajoutes-en sur son site (facturation), puis réessaie.`, r.status);
+        throw new ErreurIA("credit", `Ton compte ${editeur} n'a pas de crédit d'API : ajoutes-en sur son site (facturation), puis réessaie. Un abonnement comme Claude Pro ou ChatGPT Plus ne le comprend pas.`, r.status);
       }
       if (r.status === 400 && avecSchema) {
         dernier = detail;

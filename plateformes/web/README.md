@@ -136,7 +136,9 @@ Le serveur enregistre, et rien d'autre :
 - Un seul cookie, de session, strictement nécessaire : pas de bandeau de consentement.
 - Aucun script tiers, aucune statistique, aucune police externe (CSP stricte dans `.htaccess`).
 - Effacement immédiat (« Supprimer mon compte ») ; export de tout le coffre en clair, en JSON (« Exporter mes données »).
-- La clé du coffre ne vit qu'en mémoire : recharger la page, se déconnecter ou 30 minutes d'inactivité la font oublier.
+- La clé du coffre ne vit qu'en mémoire : fermer l'onglet, se déconnecter ou 30 minutes d'inactivité la font oublier.
+  Pour qu'un rechargement ne redemande pas le mot de passe, elle est rangée dans `sessionStorage` chiffrée par une clé
+  d'onglet non exportable (IndexedDB), et seulement tant que la session du serveur est ouverte (`reprise.js`).
 - Le journal d'erreurs ne reçoit que le type et le lieu d'une erreur, jamais une requête.
 - Pages publiques `conditions.html` et `confidentialite.html`, liées depuis l'accueil et « Ton compte ». L'identité
   de l'exploitant (nom, contact, hébergement) vient de `config.php` (`exploitant`) par `GET /api/exploitant` ;

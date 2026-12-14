@@ -5,6 +5,7 @@
 import { creerApi, ErreurApi } from "./api.js";
 import { ErreurCrypto, MOT_DE_PASSE_MIN } from "./crypto.js";
 import { normaliserIdentifiant, Session } from "./coffre.js";
+import { Reprise } from "./reprise.js";
 import { enregistrerEtape, ProfilInvalide } from "./profil.js";
 import { fournisseur, nettoyerCle, prefixeDouteux, testerCle } from "./ia.js";
 import { icone, poserIcones, vueAujourdhui, vueClesIa, vueEtape, vueRecherche, vueReglages } from "./vues.js";
@@ -133,8 +134,11 @@ function viderMotsDePasse() {
 
 // --- Coffre ouvert -------------------------------------------------------------------------------
 
+const reprise = new Reprise({ dureeMs: INACTIVITE_MS });
+
 function ouvrirCoffre(s) {
   session = s;
+  reprise.garder(s.identifiant, s.cleBrute);
   viderMotsDePasse();
   $("[data-identifiant]").textContent = s.identifiant;
   modeApplication(true);
@@ -147,6 +151,7 @@ function majVersion() {
 }
 
 function fermerCoffre(message) {
+  reprise.effacer();
   if (session) session.oublier();
   session = null;
   clearTimeout(minuterie);
@@ -731,6 +736,7 @@ function ouvrirModale(id, fid) {
 function relancerMinuterie() {
   clearTimeout(minuterie);
   if (session) minuterie = setTimeout(() => fermerCoffre("Coffre refermé après 30 minutes d'inactivité."), INACTIVITE_MS);
+  if (session) reprise.prolonger();
 }
 for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, relancerMinuterie, { passive: true });
 
@@ -989,10 +995,19 @@ $("[data-cle-rangee]").addEventListener("change", (ev) => {
 // --- Démarrage -----------------------------------------------------------------------------------
 
 poserIcones();
-// Une session encore ouverte côté serveur ne suffit pas : la clé du coffre a été oubliée avec la page.
-// On propose de la rouvrir avec le mot de passe, pseudonyme déjà rempli.
+// Après un rechargement, la reprise de l'onglet rouvre le coffre (reprise.js). Sinon, une session encore ouverte
+// côté serveur ne suffit pas : on propose de rouvrir le coffre avec le mot de passe, pseudonyme déjà rempli.
 
 (async () => {
+  try {
+    const s = await Session.reprendre(api, reprise);
+    if (s) {
+      ouvrirCoffre(s);
+      return;
+    }
+  } catch {
+    // serveur injoignable : on retombe sur l'écran de connexion
+  }
   try {
     const s = await api("GET", "/session");
     if (s.ouverte && s.recuperation) {

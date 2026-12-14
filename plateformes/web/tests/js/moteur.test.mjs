@@ -90,7 +90,7 @@ test("erreurs du fournisseur : crédit épuisé, modèle inconnu, message rendu 
   });
   assert.equal(credit.code, "credit");
   assert.equal(n, 1, "pas de second essai inutile");
-  assert.match(credit.message, /n'a plus de crédit/);
+  assert.match(credit.message, /n'a pas de crédit d'API.*Claude Pro/);
   assert.equal((await essai(async () => json({ error: { message: "model: claude-x not found" } }, 404))).code, "modele");
   const autre = await essai(async () => json({ error: { message: "max_tokens: too large for sk-ant-secret" } }, 400));
   assert.equal(autre.code, "fournisseur");

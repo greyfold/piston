@@ -1,7 +1,8 @@
 // Le coffre d'une personne : ouvert dans le navigateur, gardé en mémoire seulement, synchronisé chiffré.
 //
 // Le serveur ne reçoit jamais ni le mot de passe, ni la clé de récupération, ni la clé du coffre, ni son
-// contenu en clair. Fermer l'onglet (ou se déconnecter, ou rester inactif) oublie la clé du coffre.
+// contenu en clair. Fermer l'onglet (ou se déconnecter, ou rester inactif) oublie la clé du coffre ; un
+// rechargement la retrouve, chiffrée par une clé d'onglet non exportable (reprise.js).
 
 import {
   aleatoire, chiffrerCoffre, dechiffrerCoffre, deriverCles, deriverDepuisMotDePasse, envelopper,
@@ -106,6 +107,25 @@ export class Session {
     await s.#ouvrir(identifiant, brute);
     await s.charger();
     return s;
+  }
+
+  /** Rouvre le coffre après un rechargement de la page, si la reprise et la session du serveur sont valides. */
+  static async reprendre(api, reprise) {
+    const r = await reprise.lire();
+    if (!r) return null;
+    try {
+      const etat = await api("GET", "/session");
+      if (!etat.ouverte || etat.recuperation || etat.identifiant !== r.identifiant) throw new Error("session");
+      const s = new Session(api);
+      await s.#ouvrir(r.identifiant, r.cleBrute);
+      await s.charger();
+      return s;
+    } catch (e) {
+      r.cleBrute.fill(0);
+      await reprise.effacer();
+      if (e instanceof ErreurApi && e.code === "reseau") throw e;
+      return null;
+    }
   }
 
   async #ouvrir(identifiant, brute) {
