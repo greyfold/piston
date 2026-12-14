@@ -1302,6 +1302,14 @@ form[data-postuler] { display: inline; margin: 0; }
 .element-menu.danger:hover { background: var(--alerte-pale); }
 @keyframes menu-entree { from { opacity: 0; transform: translateY(-.25rem); } }
 @media (prefers-reduced-motion: reduce) { .panneau-menu { animation: none; } }
+/* Menu « Ajouter » (Nexus DropdownMenu, déclencheur à libellé) : un bouton ordinaire (sa classe vient de la page)
+   suivi d'un chevron qui se retourne à l'ouverture ; le panneau est celui du menu d'actions (macro menu_ajout). */
+.menu-ajout { position: relative; display: inline-flex; align-self: flex-start; }
+.menu-ajout > .bouton-ajout .chevron { width: .9em; height: .9em; transition: transform .18s ease-out; }
+.menu-ajout > .bouton-ajout[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .menu-ajout > .bouton-ajout .chevron { transition: none; } }
+.menu-ajout .panneau-menu { min-width: 14rem; }
+.menu-ajout .panneau-menu.a-gauche { right: auto; left: 0; }
 /* Sur une carte (Go donné, à envoyer) : le statut et son menu côte à côte, en haut à droite. */
 .statut-carte { display: flex; align-items: center; gap: .35rem; flex: none; }
 /* Carte d'un oui à envoyer, carte d'un entretien (Nexus Card) : l'en-tête, les repères, puis un pied collé au bas

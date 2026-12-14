@@ -234,6 +234,31 @@ fonctionnalites:
     controles_visuels:
       - Modale ajout-annonce centrée, boutons Annuler / Ajouter alignés, lisible en sombre et mobile
 
+  candidature_spontanee:
+    nom: Candidature spontanée (employeur choisi, sans annonce)
+    domaine: sourcing
+    description: Menu « Ajouter » (une annonce ou une candidature spontanée), création d'une fiche retenue d'office avec le site de l'employeur lu, sans évaluation, et lancement du dossier avec une consigne de candidature spontanée.
+    fichiers:
+      - src/jobsearch/spontanee.py
+      - src/jobsearch/web/templates/spontanee.html
+    dependances:
+      - ajout_annonce
+      - dossiers_candidature
+      - actions_tri_et_suivi
+    routes:
+      - /offres/spontanee
+    tests:
+      - tests/test_spontanee.py
+    tests_interface:
+      - tests/test_interface_comportement.py::test_modales_ajout_et_confirmation
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - Employeur ou poste visé manquant, champ trop long, lien du site incomplet ou en javascript:, « Où envoyer » ni e-mail ni lien
+      - Site de l'employeur illisible (la candidature est créée quand même) ; même poste déjà au registre (rien n'est changé)
+      - Parcours non renseigné (refus) ; HTML/XSS dans le contact ou la raison
+    controles_visuels:
+      - Menu « Ajouter » (chevron, panneau aligné à droite) et modale « Candidature spontanée », en clair, sombre et mobile
+
   moteur_ia_et_confidentialite:
     nom: Moteurs d'IA, connexion aux comptes et confidentialité
     domaine: ia

@@ -11,6 +11,7 @@
 {% set sep = "&" if "?" in base_onglets else "?" %}
 {% set lien_officiel = f.url_postuler or f.url %}
 {% set st_post = statut_postulation %}
+{% set spontanee = "candidature-spontanee" in (f.sources or []) %}
 {% set pret_ia = f.statut == "retenue" and lien_officiel and dos and dos.etat in ("pret", "a_revoir") %}
 
 {% set actions %}
@@ -78,7 +79,10 @@
 </nav>
 
 <div class="corps-onglet pile">
-{% if onglet == "adequation" %}
+{% if onglet == "adequation" and spontanee and not ev and not evaluation_en_cours %}
+  {% call etat_vide("candidatures", "Pas de note pour une candidature spontanée", titre_balise="h2", compact=true,
+       description="Sans annonce, il n'y a rien à comparer : cet employeur, c'est toi qui l'as choisi.") %}{% endcall %}
+{% elif onglet == "adequation" %}
   <div class="carte" id="evaluation">
     <div class="tete">
       <h2 class="titre-carte">Adéquation</h2>
@@ -179,15 +183,25 @@
 {% elif onglet == "sources" %}
   <div class="carte">
     <dl class="champs">
+      {% if spontanee %}
+      {% set cs = f.extra.candidature_spontanee or {} %}
+      <dt>Origine</dt><dd>Candidature spontanée{% if cs.le %}, créée le {{ cs.le | date_fr }}{% endif %}</dd>
+      {% if f.url %}<dt>Employeur</dt><dd><a href="{{ f.url }}" target="_blank" rel="noopener noreferrer">site de l'employeur</a></dd>{% endif %}
+      {% if cs.contact %}<dt>À qui écrire</dt><dd>{{ cs.contact }}</dd>{% endif %}
+      {% if cs.envoi %}<dt>Où envoyer</dt><dd>{% if f.url_postuler %}<a href="{{ f.url_postuler }}" target="_blank" rel="noopener noreferrer">formulaire de l'employeur</a>{% else %}{{ cs.envoi }}{% endif %}</dd>{% endif %}
+      {% else %}
       {% if f.sources %}<dt>Trouvée sur</dt><dd>{{ f.sources | join(", ") }}</dd>{% endif %}
       {% if f.url %}<dt>Annonce</dt><dd><a href="{{ f.url }}" target="_blank" rel="noopener noreferrer">voir en ligne</a></dd>{% endif %}
       {% if f.url_postuler %}<dt>Postuler</dt><dd><a href="{{ f.url_postuler }}" target="_blank" rel="noopener noreferrer">formulaire officiel</a></dd>{% endif %}
+      {% endif %}
       {% if f.publiee_le %}<dt>Publiée</dt><dd>{{ f.publiee_le | date_fr }}</dd>{% endif %}
       {% if f.motif %}<dt>Pré-tri</dt><dd>{{ f.motif }}{% if f.passe_ecart is not none %} (passe {{ f.passe_ecart }}){% endif %}</dd>{% endif %}
     </dl>
   </div>
   {% set langues = {"fr": "français", "en": "anglais", "de": "allemand"} %}
-  {% if f.texte_origine != "plateforme" %}
+  {% if spontanee %}
+  <div class="bandeau info"><span class="point"></span><span>Pas d'annonce publiée : ce texte rassemble ce que tu as indiqué et ce que dit le site de l'employeur. Le dossier s'en sert.</span></div>
+  {% elif f.texte_origine != "plateforme" %}
   <div class="bandeau attention">
     <span class="point"></span>
     <span>
@@ -202,8 +216,8 @@
   {% endif %}
   <div class="texte-annonce"{% if f.langue %} lang="{{ f.langue }}"{% endif %}>
     {% if f.texte %}{{ f.texte | annonce_html(f.titre) }}{% else %}<p class="muet">Texte de l'annonce absent.</p>{% endif %}
-    <p class="source">{% if f.texte_origine == "plateforme" %}Texte original{% else %}Texte{% endif %}
-      {%- if f.sources %} · {{ f.sources | join(", ") }}{% endif %}
+    <p class="source">{% if spontanee %}Candidature spontanée{% elif f.texte_origine == "plateforme" %}Texte original{% else %}Texte{% endif %}
+      {%- if f.sources and not spontanee %} · {{ f.sources | join(", ") }}{% endif %}
       {%- if f.langue %} · {{ langues.get(f.langue, f.langue) }}{% endif %}</p>
   </div>
 

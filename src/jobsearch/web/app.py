@@ -26,7 +26,7 @@ import jobsearch
 
 from .. import moteur as moteur_mod
 from .. import actions, adequation, ajout, ce_qui_compte, cles, comptes, courrier, dossier, doublons, entretiens, evaluation, followups, parcours, preremplissage, retouches
-from .. import hote, postes_proposes, signalement
+from .. import hote, postes_proposes, signalement, spontanee
 from .. import profil as profil_mod
 from .. import repertoire as repertoire_mod
 from ..formatage import annonce_html, nettoyer
@@ -1225,6 +1225,45 @@ def offres_ajouter_enregistrer(request: Request, url: str = Form(""), texte: str
     finally:
         reg.fermer()
     return RedirectResponse("/annonce/%s?msg=%s&ok=1#evaluation" % (r["empreinte"], quote(msg)), status_code=303)
+
+
+@app.get("/offres/spontanee", response_class=HTMLResponse)
+def offres_spontanee(request: Request):
+    return page(request, "spontanee.html", saisi={})
+
+
+@app.post("/offres/spontanee", response_class=HTMLResponse)
+def offres_spontanee_enregistrer(request: Request, entreprise: str = Form(""), poste: str = Form(""),
+                                 lieu: str = Form(""), site: str = Form(""), contact: str = Form(""),
+                                 envoi: str = Form(""), pourquoi: str = Form(""), langue: str = Form("fr")):
+    """Une candidature spontanée : un employeur sans annonce, retenu d'office ; le dossier démarre tout de suite."""
+    saisi = {"entreprise": entreprise, "poste": poste, "lieu": lieu, "site": site, "contact": contact,
+             "envoi": envoi, "pourquoi": pourquoi, "langue": langue}
+    p = profil_mod.charger()
+    refus = None
+    if not profil_mod.peut_trancher(p):
+        refus = "renseigne d'abord ton parcours et ce qui compte pour toi"
+    elif profil_mod.progressif(p) and not profil_mod.fonctions(p, ia_connectee())["postuler"]:
+        manque = profil_mod.fonctions(p, ia_connectee())["manque"]["postuler"]
+        refus = "pour postuler, il reste : %s" % ", ".join(l[:1].lower() + l[1:] for _, l, _ in manque)
+    if refus:
+        return page(request, "spontanee.html", saisi=saisi, msg="Refusé : %s." % refus, ok=False)
+    reg = _reg()
+    try:
+        r = spontanee.ajouter(reg, entreprise, poste, lieu, site, contact, envoi, pourquoi, langue)
+        msg = r["message"]
+        if r["nouvelle"] and not r.get("refus"):
+            try:
+                dossier.produire_en_tache(r["empreinte"], reg)
+                msg += " Dossier en préparation (quelques minutes, notification à la fin)."
+            except evaluation.EvaluationImpossible as e:
+                msg += " Dossier impossible : %s." % e
+    except spontanee.SpontaneeRefusee as e:
+        return page(request, "spontanee.html", saisi=saisi, msg="Refusé : %s." % e, ok=False)
+    finally:
+        reg.fermer()
+    return RedirectResponse("/annonce/%s?msg=%s&ok=%d" % (r["empreinte"], quote(msg), int(not r.get("refus"))),
+                            status_code=303)
 
 
 def _sources_lignes(reg):

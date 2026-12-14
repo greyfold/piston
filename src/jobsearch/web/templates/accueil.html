@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icone, etat_vide, bouton_action, bouton_ajout, modale_annonce, claude, etat_tache, titre_liste, ligne_liste, repere_date, puce_statut, menu_reporter %}
+{% from "_macros.html" import icone, etat_vide, bouton_action, menu_ajout, modale_annonce, modale_spontanee, claude, etat_tache, titre_liste, ligne_liste, repere_date, puce_statut, menu_reporter %}
 {% block bandeaux %}{% if ia_deconnectee %}<div class="bandeau attention" id="ia-deconnectee"><span class="point"></span><span>Ton IA n'est plus connectée : sans elle, les annonces ne sont pas notées et aucun dossier n'est préparé. <a href="/ia" data-connexion-ia="{{ ia_active().id }}" data-nom="{{ ia_active().nom }}">Se connecter à {{ ia_active().nom }}</a>.</span><button type="button" class="fermer-flash" data-fermer-bandeau aria-label="Fermer">{{ icone("fermer") }}</button></div>{% endif %}{% endblock %}
 {% block contenu %}
 {# Par défaut, une section vide ne s'affiche pas. Le courrier des employeurs ne compte qu'une fois une candidature
@@ -46,7 +46,7 @@
 {% elif rien %}
 {% call etat_vide("recherche", "Aucun poste identifié pour le moment", titre_balise="h1",
      description="Le tri n'a encore retenu aucune annonce pour toi ; le prochain passage en cherchera de nouvelles. La page Offres montre tout ce qui a été trouvé, et ce que le tri a écarté.") %}
-    {{ bouton_ajout("ajout-annonce", "Ajouter une annonce trouvée ailleurs", classe="") }}
+    {{ menu_ajout(classe="") }}
     <a class="bouton go" href="/offres">Voir les offres {{ icone("suivant") }}</a>
 {% endcall %}
 {% else %}
@@ -58,7 +58,7 @@
 <div class="liste-detail{{ ' selection' if selection_explicite }}">
 <section class="volet-liste" aria-labelledby="titre-liste">
   <header class="tete-liste">
-    <div class="ligne-tete-liste"><h1 id="titre-liste">À faire aujourd'hui</h1>{{ bouton_ajout("ajout-annonce", "Ajouter une annonce", classe="petit") }}</div>
+    <div class="ligne-tete-liste"><h1 id="titre-liste">À faire aujourd'hui</h1>{{ menu_ajout(classe="petit") }}</div>
     {% if rythme.actif %}{# option « Objectifs » : une ligne par période qui a un objectif #}
     {% for nom, lib in [("semaine", "cette semaine"), ("mois", "ce mois")] if rythme[nom].actif %}{% set p = rythme[nom] %}
     <p class="rythme-liste{{ ' atteint' if p.atteint }}">Postulations <b>{{ p.n }}</b> <span class="muet">/ {{ p.min }} {{ lib }}</span>
@@ -168,4 +168,5 @@
 </div>
 {% endif %}{# rien à faire #}
 {{ modale_annonce(fonctions.trancher) }}
+{{ modale_spontanee() }}
 {% endblock %}

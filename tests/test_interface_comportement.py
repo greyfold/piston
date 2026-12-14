@@ -382,13 +382,43 @@ def test_modales_ajout_et_confirmation(navigateur, reg, tmp_path, monkeypatch):
     with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
         context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
         try:
-            # 1. Modale d'ajout sur /offres : ouverture, Annuler, Échap
+            # 1. Menu « Ajouter » sur /offres : il déplie « Une annonce » et « Candidature spontanée » ; Échap et un
+            #    clic à côté le referment ; chaque choix ouvre sa modale, que « Annuler » referme.
             page.goto(f"{srv.url}/offres", wait_until="networkidle")
-            page.locator('[data-ouvrir-modale="ajout-annonce"]').first.click()
+            menu = page.locator("[data-menu-ajout]").first
+            declencheur, panneau = menu.locator(".bouton-ajout"), menu.locator(".panneau-menu")
+            expect(panneau).to_be_hidden()
+            declencheur.click()
+            expect(panneau).to_be_visible()
+            expect(declencheur).to_have_attribute("aria-expanded", "true")
+            page.keyboard.press("Escape")
+            expect(panneau).to_be_hidden()
+            expect(declencheur).to_be_focused()
+            declencheur.click()
+            page.locator("h1").first.click()
+            expect(panneau).to_be_hidden()
+            declencheur.click()
+            panneau.locator('[data-ouvrir-modale="ajout-annonce"]').click()
+            expect(panneau).to_be_hidden()
             modale = page.locator("dialog#ajout-annonce")
             expect(modale).to_be_visible()
             modale.locator("[data-fermer-modale]").click()
             expect(modale).to_be_hidden()
+            declencheur.click()
+            panneau.locator('[data-ouvrir-modale="ajout-spontanee"]').click()
+            spont = page.locator("dialog#ajout-spontanee")
+            expect(spont).to_be_visible()
+            envoi = spont.locator("button.go")
+            expect(envoi).to_be_disabled()                     # employeur et poste visé obligatoires
+            spont.locator('input[name="entreprise"]').fill("Exemple SA")
+            expect(envoi).to_be_disabled()
+            spont.locator('input[name="poste"]').fill("Analyste")
+            expect(envoi).to_be_enabled()
+            spont.locator('input[name="site"]').fill("exemple")
+            expect(envoi).to_be_disabled()                     # lien incomplet
+            spont.locator('input[name="site"]').fill("")
+            spont.locator("[data-fermer-modale]").click()
+            expect(spont).to_be_hidden()
 
             # 2. Modale d'import puis modale de confirmation destructrice sur /reglages/parcours
             page.goto(f"{srv.url}/reglages/parcours", wait_until="networkidle")

@@ -209,6 +209,28 @@ document.addEventListener("keydown", function (e) {
     m.querySelector("summary").focus();
   });
 });
+// Menu « Ajouter » (macro menu_ajout) : le bouton déplie ses choix ; un clic à côté, un choix ou Échap le referme.
+document.querySelectorAll("[data-menu-ajout]").forEach(function (m) {
+  var b = m.querySelector(".bouton-ajout"), panneau = m.querySelector(".panneau-menu");
+  function fermer(rendre) {
+    if (panneau.hidden) return;
+    panneau.hidden = true; b.setAttribute("aria-expanded", "false");
+    if (rendre) b.focus();
+  }
+  b.addEventListener("click", function () {
+    var ouvrir = panneau.hidden;
+    panneau.hidden = !ouvrir; b.setAttribute("aria-expanded", String(ouvrir));
+    if (!ouvrir) return;
+    // Aligné à droite du bouton ; à gauche s'il sortirait de la fenêtre (bouton à gauche d'un écran étroit).
+    panneau.classList.remove("a-gauche");
+    if (panneau.getBoundingClientRect().left < 8) panneau.classList.add("a-gauche");
+    panneau.querySelector(".element-menu").focus();
+  });
+  document.addEventListener("click", function (e) {
+    if (!m.contains(e.target) || e.target.closest(".element-menu")) fermer(false);
+  });
+  m.addEventListener("keydown", function (e) { if (e.key === "Escape") fermer(true); });
+});
 // « Postuler sur le site » (macro postuler) : le formulaire officiel s'ouvre dans le navigateur, et le
 // formulaire de la page note le clic puis revient sur l'onglet Dossier, avec les fichiers à joindre.
 document.querySelectorAll("form[data-postuler]").forEach(function (f) {
