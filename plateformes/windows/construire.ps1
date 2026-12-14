@@ -174,8 +174,8 @@ if ($Store) {
     Where-Object { Test-Path (Join-Path $_ "makeappx.exe") } | Select-Object -First 1
   if (-not $outils) { throw "MakeAppx introuvable : il faut le SDK de Windows (Windows Kits\10)." }
   $msix = Join-Path $Sortie "Piston-$Version.msix"
-  & (Join-Path $outils "makeappx.exe") pack /o /h SHA256 /d $Disposition /p $msix | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw "MakeAppx : le paquet ne se construit pas" }
+  $journal = & (Join-Path $outils "makeappx.exe") pack /o /h SHA256 /d $Disposition /p $msix 2>&1
+  if ($LASTEXITCODE -ne 0) { $journal | Select-Object -Last 40 | Write-Host; throw "MakeAppx : le paquet ne se construit pas" }
   if ($SignerPourEssai) {
     # Un certificat d'essai au nom de l'éditeur du manifeste : Windows n'installe un paquet que signé par lui.
     $cert = New-SelfSignedCertificate -Type Custom -Subject $Identite["{EDITEUR}"] -KeyUsage DigitalSignature `
