@@ -271,10 +271,9 @@ def page(request, nom, **ctx):
     ctx["accueil"] = (ctx.get("accueil")                                   # sans menu
                       or (request.url.path.startswith("/bienvenue") and profil_mod.en_accueil())
                       or request.url.path == "/demarrage")
-    # La VM démarre encore (« Continuer sans attendre ») : un bandeau d'avancement sur les autres pages.
-    a = None if ctx["accueil"] else _demarrage_vm()
-    ctx["demarrage_vm"] = a if a and a["en_cours"] else None
-    ctx["echec_vm"] = a if a and a["erreur"] and not a["en_cours"] else None      # bandeau : voir et relancer
+    # La VM ne tourne pas encore (démarrage, échec, arrêt) : un bandeau tout en haut, sans croix, et la connexion
+    # à l'IA grisée (base.html, _connexion_ia.html). L'écran de démarrage le montre lui-même.
+    ctx["etat_vm"] = None if ctx["nav"] in ("/demarrage", "/connexion", "/entree") else _etat_vm()
     ctx["notifs"] = {"liste": [], "nouvelles": 0} if ctx["accueil"] else _notifications(request)
     p = profil_mod.charger()
     ctx["premiers_pas_affiches"] = p.get(profil_mod.PREMIERS_PAS) == "affichee"
@@ -2236,24 +2235,60 @@ def _demarrage_vm():
         return None
 
 
-def _vm_eteinte():
-    """Vrai si, en mode distant, la VM existe mais est arrêtée et que rien ne la démarre."""
+_VM_ETEINTE = {"lu": 0.0, "valeur": False}
+
+
+def _vm_eteinte(frais=False):
+    """Vrai si, en mode distant, la VM existe mais est arrêtée et que rien ne la démarre. Chaque page le
+    demande (bandeau) et l'hyperviseur met un moment à répondre : relu au plus toutes les 10 s, sauf `frais`."""
+    import time
     from .. import vm
     from ..travailleur import client as travailleur
     if not travailleur.distant():
         return False
-    try:
-        return vm.eteinte()
-    except Exception:
-        return False
+    if frais or time.monotonic() - _VM_ETEINTE["lu"] > 10:
+        try:
+            _VM_ETEINTE["valeur"] = bool(vm.eteinte())
+        except Exception:
+            _VM_ETEINTE["valeur"] = False
+        _VM_ETEINTE["lu"] = time.monotonic()
+    return _VM_ETEINTE["valeur"]
+
+
+def _etat_vm(frais=False):
+    """Ce qui empêche l'IA et le navigateur de marcher, ou None si la VM tourne (ou hors du mode distant) :
+    l'avancement de `vm.avancement` avec `etat` « demarre » (en cours), « echec » (le dernier démarrage a
+    échoué) ou « arretee » (arrêtée depuis, rien ne la démarre). Bandeau des pages et connexion à l'IA."""
+    a = _demarrage_vm()
+    if a and a["en_cours"]:
+        return dict(a, etat="demarre")
+    if a and a["erreur"]:
+        return dict(a, etat="echec")
+    if _vm_eteinte(frais=True) if frais else _vm_eteinte():
+        return dict(a or {}, etat="arretee")
+    return None
+
+
+def message_vm(e):
+    """Pourquoi la connexion à l'IA attend (modale, bouton grisé) : la VM n'est pas prête."""
+    if e["etat"] == "demarre":
+        return ("la machine virtuelle démarre encore (%d %%) : tu pourras te connecter dans environ %d min"
+                % (e["pourcentage"], e["reste_min"]))
+    return ("ton IA se connecte dans la machine virtuelle, qui ne tourne pas : relance-la depuis le bandeau en "
+            "haut de la page, puis reviens ici")
+
+
+tpl.env.globals["message_vm"] = message_vm
 
 
 @app.get("/api/demarrage")
 def api_demarrage():
-    """Lu toutes les quelques secondes par l'écran de démarrage et le bandeau des pages."""
+    """Lu toutes les quelques secondes par l'écran de démarrage et le bandeau des pages ; `etat_vm` : ce qui
+    empêche encore l'IA de marcher (`_etat_vm`), ou None."""
     a = _demarrage_vm()
-    return a or {"en_cours": False, "fini": True, "erreur": None, "pourcentage": 100, "etapes": [],
-                 "detail": None, "reste_min": 0, "premiere": False}
+    e = _etat_vm()
+    return dict(a or {"en_cours": False, "fini": True, "erreur": None, "pourcentage": 100, "etapes": [],
+                      "detail": None, "reste_min": 0, "premiere": False}, etat_vm=e["etat"] if e else None)
 
 
 @app.get("/demarrage", response_class=HTMLResponse)
@@ -2491,11 +2526,10 @@ def ia_connexion_demarrer(fournisseur: str, nouvelle: bool = False):
     from .. import connexion_ia
     if fournisseur not in {f["id"] for f in moteur_mod.FOURNISSEURS}:
         return JSONResponse({"etat": "echec", "message": "fournisseur inconnu"}, status_code=404)
-    a = _demarrage_vm()
-    if a and a["en_cours"]:                       # la connexion se fait dans la VM : elle doit être prête
-        return JSONResponse({"etat": "echec", "message": "la machine virtuelle démarre encore (%d %%) : tu pourras "
-                             "te connecter dans environ %d min" % (a["pourcentage"], a["reste_min"])}, status_code=409)
-    if _vm_eteinte():                             # arrêtée entre-temps : l'application la rallume elle-même
+    e = _etat_vm(frais=True)                      # la connexion se fait dans la VM : elle doit tourner
+    if e and e["etat"] != "arretee":              # (le bouton est grisé : ceci couvre une page restée ouverte)
+        return JSONResponse({"etat": "echec", "message": message_vm(e)}, status_code=409)
+    if e:                                         # arrêtée entre-temps : l'application la rallume elle-même
         from .. import vm
         vm.demarrer_en_arriere_plan()
         return JSONResponse({"etat": "echec", "message": "la machine virtuelle était arrêtée : elle redémarre "

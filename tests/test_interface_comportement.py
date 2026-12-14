@@ -943,6 +943,43 @@ def test_signaler_probleme_systeme_note_facultative(navigateur, reg, tmp_path, m
             context.close()
 
 
+def test_connexion_ia_grisee_tant_que_la_vm_ne_tourne_pas(navigateur, reg, tmp_path, monkeypatch):
+    """La VM en échec : le bandeau du haut, sans croix, propose « Relancer » ; les boutons de connexion à l'IA sont
+    grisés, et un clic ouvre la modale qui dit pourquoi, sans « Réessayer » ni connexion lancée."""
+    from jobsearch.web import app as appmod
+    a = {"en_cours": False, "premiere": False, "fini": False, "erreur": "le démarrage s'est interrompu",
+         "etape_echouee": "Téléchargement d'Ubuntu et création de la machine virtuelle", "pourcentage": 10,
+         "reste_min": 0, "detail": None, "ecoule_min": 0, "depasse": False, "bloquee": False, "etapes": []}
+    monkeypatch.setattr(appmod, "_demarrage_vm", lambda: a)
+    monkeypatch.setattr(appmod, "etats_fournisseurs",                   # aucune IA connectée
+                        lambda: [dict(f, etat={"installe": True}) for f in appmod.moteur_mod.FOURNISSEURS])
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            demandes = []
+            page.on("request", lambda r: demandes.append(r.url) if "/ia/connexion/" in r.url else None)
+            page.goto(f"{srv.url}/ia", wait_until="networkidle")
+            bandeau = page.locator("main > .bandeau-vm")
+            expect(bandeau).to_be_visible()
+            expect(bandeau).to_contain_text("La machine virtuelle n'a pas démarré")
+            expect(bandeau.locator("[data-fermer-bandeau]")).to_have_count(0)
+            expect(bandeau.locator("button", has_text="Relancer")).to_be_visible()
+            bouton = page.locator("main [data-connexion-ia]").first
+            expect(bouton).to_have_attribute("aria-disabled", "true")
+            bouton.click(force=True)                                    # grisé, mais le clic reste possible
+            modale = page.locator("#modale-ia")
+            expect(modale).to_be_visible()
+            expect(modale.locator("[data-titre-echec]")).to_have_text("Pas encore possible")
+            expect(modale.locator("[data-message-echec]")).to_contain_text("relance-la depuis le bandeau")
+            expect(modale.locator("[data-reessayer]")).to_be_hidden()
+            modale.locator("[data-annuler]").click()
+            expect(modale).to_be_hidden()
+            assert not any("/demarrer" in u for u in demandes)
+            assert not erreurs["page"]
+        finally:
+            context.close()
+
+
 def test_connexion_ia_tentatives_annulation_et_reessayer(navigateur, reg, tmp_path, monkeypatch):
     """Modale de connexion (`_connexion_ia.html`) : une relance juste après « Annuler » attend la fin de
     l'annulation, une réponse tardive de l'essai annulé n'écrase pas le nouveau lien, le code part avec
