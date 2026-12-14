@@ -793,6 +793,7 @@ fonctionnalites:
       - "Cycle de vie superviseur : adoption/remplacement de port, arrêt propre VM, encodage UTF-8"
       - "Réglages réseau d'un PC d'entreprise (proxy SOCKS, schéma inconnu, certificats absents) : aucun client HTTP ne plante, localhost jamais par le proxy"
       - "Superviseur qui ne peut pas démarrer : erreur dite à l'écran, trace dans logs/superviseur.log, « Réessayer » et « Quitter » obéis"
+      - "Fermeture du superviseur : « fin » émis une seule fois et en dernier, rien sur stdout ensuite (fils démons), quitter deux fois, SIGTERM pendant la fermeture, enveloppe morte (tube rompu, fin de l'entrée) : code 0 sans erreur fatale"
     hors_automate:
       - "Construction Mac : `plateformes/macos/construire.sh --ouvrir`"
       - "Recette de parité Windows : `plateformes/windows/RECETTE.md`"

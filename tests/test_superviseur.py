@@ -7,7 +7,9 @@ import time
 from pathlib import Path
 
 import httpx
+import pytest
 
+from conftest import POSIX
 from jobsearch import superviseur as sup
 
 
@@ -204,6 +206,215 @@ def test_fin_de_l_entree_arrete_sans_eteindre_la_vm(tmp_path):
     assert "arret" not in b.types() and b.types()[-1] == "fin"
     assert "ordre illisible" in (tmp_path / "logs" / "superviseur.log").read_text(encoding="utf-8")
 
+
+
+# --- La fermeture : « fin » toujours émis, puis plus rien sur la sortie -----------------------------------------
+# L'interpréteur se ferme dès que le fil principal rend ; un fil démon surpris en pleine écriture sur stdout le fait
+# échouer (« Fatal Python error: _enter_buffered_busy », code 134 sur Mac).
+
+
+def test_fin_emise_avant_de_liberer_le_fil_principal(tmp_path):
+    b = Banc(tmp_path)
+    b.s.assurer_tableau()
+    b.s.rafraichir()
+    arret_a_la_fin = []
+    recevoir = b.recevoir
+
+    def ecrire(ligne):
+        if '"fin"' in ligne:
+            arret_a_la_fin.append(b.s.arret.is_set())
+        recevoir(ligne)
+    b.s._ecrire = ecrire
+    assert b.s.quitter() is True
+    assert arret_a_la_fin == [False] and b.s.arret.is_set()
+
+
+def test_plus_rien_n_est_ecrit_apres_fin(tmp_path):
+    b = Banc(tmp_path)
+    b.s.quitter(eteindre_vm=False)
+    n = len(b.evenements)
+    assert b.s.emettre("etat", mode="local") is False and b.s.emettre("fin") is False
+    assert len(b.evenements) == n and b.types().count("fin") == 1
+
+
+def test_un_fil_qui_emet_apres_la_fin_n_ecrit_rien(tmp_path):
+    """Une commande coupée à la fermeture (démarrage de la VM) relaie encore ses dernières lignes et « occupe »
+    après la fin : rien ne part."""
+    b = Banc(tmp_path, vivants=("web", "vm"))
+    lignes = threading.Event()
+
+    class Sortie:                          # la sortie de la commande se prolonge au-delà de son arrêt
+        def __iter__(self):
+            yield "étape : Création de la machine virtuelle\n"
+            lignes.wait(3)
+            yield "étape : Installation du système\n"
+    assert b.s.demarrer_vm()
+    p = b.lances[-1]
+    p.stdout = Sortie()
+    b.s.quitter(eteindre_vm=False)
+    lignes.set()
+    assert attendre(lambda: b.s.commande is None)
+    assert b.types()[-1] == "fin" and b.types().count("fin") == 1
+
+
+def test_des_fils_bavards_s_arretent_net_a_la_fin(tmp_path):
+    b = Banc(tmp_path)
+    tenir = threading.Event()
+
+    def bavard():
+        while not tenir.is_set():
+            b.s.emettre("etat", mode="local")
+    fils = [threading.Thread(target=bavard, daemon=True) for _ in range(3)]
+    for f in fils:
+        f.start()
+    assert attendre(lambda: len(b.evenements) > 20)
+    b.s.quitter(eteindre_vm=False)
+    n = len(b.evenements)
+    time.sleep(0.05)
+    tenir.set()
+    for f in fils:
+        f.join(3)
+    assert len(b.evenements) == n and b.types()[-1] == "fin"
+
+
+def test_quitter_deux_fois_attend_la_premiere_fermeture(tmp_path):
+    b = Banc(tmp_path, etat={"mode": "distant"}, vivants=("web", "vm"))
+    b.s.assurer_tableau()
+    b.s.rafraichir()
+    premier = threading.Thread(target=b.s.quitter, daemon=True)
+    premier.start()
+    assert attendre(lambda: ["vm", "arreter"] in [p.args for p in b.lances])   # la VM s'éteint (longuement)
+    rendu = []
+    second = threading.Thread(target=lambda: rendu.append(b.s.quitter()), daemon=True)
+    second.start()
+    second.join(0.2)
+    assert second.is_alive() and "fin" not in b.types()         # le second attend, il ne rend pas avant « fin »
+    b.lances[-1].terminate()                                   # la VM est éteinte
+    premier.join(3)
+    second.join(3)
+    assert rendu == [True] and b.types().count("fin") == 1 and b.types()[-1] == "fin"
+    assert [p.args for p in b.lances].count(["vm", "arreter"]) == 1
+
+
+def test_signal_pendant_la_fermeture_du_meme_fil(tmp_path):
+    """SIGTERM interrompt le fil principal en pleine fermeture (fin de l'entrée) : le gestionnaire ne doit ni
+    attendre ce fil (blocage), ni l'arrêter avant « fin »."""
+    b = Banc(tmp_path, etat={"mode": "distant"})
+    b.s.assurer_tableau()
+    b.s.rafraichir()
+    reponses = []
+    recevoir = b.recevoir
+
+    def ecrire(ligne):
+        recevoir(ligne)
+        if '"arret"' in ligne:             # le gestionnaire du signal, dans le même fil, pendant une émission
+            reponses.append(b.s.quitter(eteindre_vm=False))
+            reponses.append(b.s.emettre("message", texte="pendant l'émission"))   # sortie réentrante
+    b.s._ecrire = ecrire
+    fil = threading.Thread(target=b.s.quitter, daemon=True)
+    fil.start()
+    fil.join(3)
+    assert not fil.is_alive() and reponses == [False, True]
+    assert b.types()[-1] == "fin" and b.types().count("fin") == 1
+
+
+def test_enveloppe_morte_plus_aucune_ecriture(tmp_path):
+    b = Banc(tmp_path)
+    essais = []
+
+    def tube_rompu(ligne):
+        essais.append(ligne)
+        raise BrokenPipeError(32, "Broken pipe")
+    b.s._ecrire = tube_rompu
+    b.s.demarrer = lambda: None
+    assert b.s.emettre("etat") is False
+    assert b.s.boucle(io.StringIO("")) == 0                    # fin de l'entrée : l'enveloppe est morte
+    assert len(essais) == 1 and b.s.arret.is_set()
+
+
+def test_fin_de_l_entree_fermeture_hors_delai_fin_quand_meme(tmp_path, monkeypatch):
+    b = Banc(tmp_path)
+    b.s.demarrer = lambda: None
+    b.s.quitter = lambda eteindre_vm=True: None               # une fermeture qui n'aboutit pas
+    monkeypatch.setattr(sup, "DELAI_ARRET_VM", -29.95)          # arret.wait(0,05 s)
+    assert b.s.boucle(io.StringIO("")) == 0
+    assert b.types() == ["fin"]
+
+
+SUPERVISEUR_BAVARD = r"""
+import sys, threading
+from jobsearch import superviseur as sup
+
+def sans_processus(*a, **k):
+    raise OSError("aucun processus dans ce test")
+s = sup.Superviseur(port=8799, donnees=sys.argv[1], lancer=sans_processus)
+s.mode = "local"
+def bavard():
+    while True:
+        s.emettre("etat", texte="x" * 300)
+def demarrer():                    # appelé par boucle(), après l'installation des gestionnaires de signaux
+    for _ in range(4):
+        threading.Thread(target=bavard, daemon=True).start()
+s.demarrer = demarrer
+if sys.argv[2] == "signal":
+    sup.Superviseur = lambda **k: s
+    sys.exit(sup.commande(port=8799))
+sys.exit(s.boucle())
+"""
+
+
+def _superviseur_reel(tmp_path, mode):
+    import os
+    import subprocess
+    import sys
+    env = dict(os.environ, JOBSEARCH_DATA=str(tmp_path), PYTHONUTF8="1")
+    return subprocess.Popen([sys.executable, "-c", SUPERVISEUR_BAVARD, str(tmp_path), mode], env=env,
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+def _fin_propre(p, sortie, erreurs):
+    lignes = sortie.decode("utf-8").splitlines()
+    assert "Fatal Python error" not in erreurs.decode("utf-8", "replace"), erreurs[-2000:]
+    assert p.returncode == 0, erreurs[-2000:]
+    assert json.loads(lignes[-1]) == {"evenement": "fin"}
+    assert sum(1 for l in lignes if '"fin"' in l) == 1
+
+
+def test_processus_reel_quitter_sort_proprement(tmp_path):
+    """Le vrai processus, sa vraie sortie standard et des fils démons qui écrivent sans cesse : « quitter » rend
+    le code 0, sans erreur fatale de l'interpréteur, et « fin » est la dernière ligne."""
+    for _ in range(3):
+        p = _superviseur_reel(tmp_path, "boucle")
+        sortie, erreurs = p.communicate(b'{"ordre": "quitter"}\n', timeout=60)
+        _fin_propre(p, sortie, erreurs)
+
+
+def test_processus_reel_fin_de_l_entree_sort_proprement(tmp_path):
+    p = _superviseur_reel(tmp_path, "boucle")
+    sortie, erreurs = p.communicate(b"", timeout=60)
+    _fin_propre(p, sortie, erreurs)
+
+
+def test_processus_reel_enveloppe_morte_sort_proprement(tmp_path):
+    """L'enveloppe meurt : plus personne ne lit la sortie, puis l'entrée se ferme. Ce qui restait dans le tampon
+    de stdout ne doit pas faire échouer la fermeture de l'interpréteur (« BrokenPipeError », code 120)."""
+    p = _superviseur_reel(tmp_path, "boucle")
+    p.stdout.readline()
+    p.stdout.close()
+    time.sleep(0.2)
+    p.stdin.close()
+    erreurs = p.stderr.read()
+    assert p.wait(60) == 0 and erreurs == b"", erreurs[-2000:]
+
+
+@pytest.mark.skipif(not POSIX, reason="SIGTERM n'est pas un signal capturable sous Windows")
+def test_processus_reel_sigterm_sort_proprement(tmp_path):
+    import signal
+    p = _superviseur_reel(tmp_path, "signal")
+    p.stdout.readline()                                        # il tourne et écrit
+    p.send_signal(signal.SIGTERM)
+    sortie, erreurs = p.communicate(timeout=60)                # l'entrée reste ouverte jusqu'ici
+    _fin_propre(p, sortie, erreurs)
 
 def test_entree_a_usage_unique():
     from fastapi.testclient import TestClient
