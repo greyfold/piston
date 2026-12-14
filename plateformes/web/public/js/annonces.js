@@ -502,6 +502,7 @@ export function decider(liste, emp, type, { raisons = [], note = "" } = {}) {
   if (!f || !d) throw new RouteCassee("annonce ou décision inconnue");
   note = String(note || "").replace(/\s+/g, " ").trim().slice(0, 500);
   f.statut = d.statut;
+  if (["go", "attendre", "pasgo"].includes(type)) f.decision_le = new Date().toISOString();
   if (type === "pasgo") Object.assign(f, { motif: "Écartée par toi", passe_ecart: null, limite: false });
   if (type === "candidature") f.postulee_le = aujourdhui();
   if (type === "remettre") Object.assign(f, { motif: null, passe_ecart: null, limite: false });

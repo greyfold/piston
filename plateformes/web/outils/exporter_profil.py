@@ -112,6 +112,23 @@ def definition():
         "indicatif_defaut": "CH",
         "icones": icones(),
         "pretri": pretri(),
+        "dossier": consignes_dossier(),
+    }
+
+
+def consignes_dossier():
+    """Les consignes du dossier de candidature (dossier.py) et la méthode « Candidature ciblée » : la version web
+    écrit l'analyse, le CV et la lettre avec les mêmes mots. Gabarits au format Python (« %(cle)s », « %% »).
+    Sans la fiche d'envoi (formulaire et prétentions salariales : propres au passage par Chrome)."""
+    from jobsearch import dossier, modeles
+    return {
+        "regles": dossier.REGLES,
+        "accords": dict(dossier.ACCORDS),
+        "pieces": {k: v for k, v in dossier.PIECES.items() if k != "envoi"},
+        "methode": modeles.methode(),
+        "nom_methode": dossier.NOM_METHODE,
+        "pages_cv": dossier.PAGES_CV,
+        "mots_par_page": dossier.MOTS_PAR_PAGE,
     }
 
 

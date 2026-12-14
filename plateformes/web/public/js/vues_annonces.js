@@ -3,6 +3,8 @@
 
 import DEF from "./definitions.js";
 import { ECARTEES, SOURCES, STATUTS } from "./annonces.js";
+import { avis, LIBELLES_CATEGORIES, niveauNote } from "./evaluation.js";
+import { PIECES } from "./dossier.js";
 import { champPuces, entete, etatVide, h, icone } from "./vues.js";
 
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -25,21 +27,39 @@ function enLigne(t) {
   return String(t).split(/\*\*(.+?)\*\*/g).map((x, i) => (i % 2 ? h("strong", {}, x) : x)).filter((x) => x !== "");
 }
 
-/** Le texte d'une annonce (intertitres « ### », puces « - », gras) en blocs, comme formatage.annonce_html. */
+/** Le texte d'une annonce ou d'une pièce (intertitres « # », puces « - », gras) en blocs, ligne par ligne, comme
+ *  formatage.annonce_html : une ligne vide ferme un paragraphe ; des puces qui se suivent font une liste. */
 export function texteFormate(texte) {
   const blocs = [];
-  for (const bloc of String(texte || "").split(/\n\s*\n/)) {
-    const lignes = bloc.split("\n").map((l) => l.trim()).filter(Boolean);
-    if (!lignes.length) continue;
-    if (lignes.length === 1 && /^#{1,6}\s/.test(lignes[0])) {
-      blocs.push(h("h3", {}, enLigne(lignes[0].replace(/^#+\s*/, ""))));
-    } else if (lignes.every((l) => /^[-•*]\s/.test(l))) {
-      const items = lignes.map((l) => h("li", {}, enLigne(l.replace(/^[-•*]\s+/, ""))));
-      const avant = blocs[blocs.length - 1];
-      if (avant && avant.tagName === "UL") avant.append(...items);   // « - Un\n\n- Deux » : une seule liste
-      else blocs.push(h("ul", {}, items));
+  let para = null;
+  let liste = null;
+  for (const brute of String(texte || "").split("\n")) {
+    const l = brute.trim();
+    if (!l) {
+      para = null;
+      if (liste && liste.dernierVide) liste = null;
+      else if (liste) liste.dernierVide = true;
+      continue;
+    }
+    if (/^#{1,6}\s/.test(l)) {
+      blocs.push(h("h3", {}, enLigne(l.replace(/^#+\s*/, ""))));
+      para = null;
+      liste = null;
+    } else if (/^[-•*]\s/.test(l)) {
+      if (!liste) {
+        liste = h("ul");
+        blocs.push(liste);
+      }
+      liste.dernierVide = false;
+      liste.append(h("li", {}, enLigne(l.replace(/^[-•*]\s+/, ""))));
+      para = null;
     } else {
-      blocs.push(h("p", {}, lignes.flatMap((l, i) => (i ? [h("br"), ...enLigne(l)] : enLigne(l)))));
+      liste = null;
+      if (para) para.append(h("br"), ...enLigne(l));
+      else {
+        para = h("p", {}, enLigne(l));
+        blocs.push(para);
+      }
     }
   }
   return blocs;
@@ -78,7 +98,7 @@ function formRecherche(classe = "go") {
 }
 
 /** Offres : toutes les annonces trouvées, à suivre d'abord (registre.html). */
-export function vueOffres(donnees, filtres = {}) {
+export function vueOffres(donnees, filtres = {}, ui = {}) {
   const liste = donnees.annonces || [];
   const p = donnees.profil || {};
   const pret = (p.recherche || {}).postes && (p.recherche || {}).postes.length && (p.recherche || {}).cantons && p.recherche.cantons.length;
@@ -102,6 +122,9 @@ export function vueOffres(donnees, filtres = {}) {
   const sansFiltre = !filtres.q && !filtres.statut && !filtres.source;
   const affichees = fiches.slice(0, 400);
   const avecMotif = affichees.some((f) => f.motif);
+  const avecNote = affichees.some((f) => f.evaluation);
+  const aNoter = liste.filter((f) => f.statut === "nouvelle" && f.texte && !f.evaluation).length;
+  const cleIa = Object.values(donnees.cles_ia || {}).some((x) => x && x.cle && x.etat !== "refusee");
   const opt = (v, t, sel) => h("option", { value: v, selected: sel }, t);
   let corps;
   if (!fiches.length && sansFiltre) {
@@ -116,12 +139,13 @@ export function vueOffres(donnees, filtres = {}) {
         sansFiltre && ecartees ? [` ${ecartees} écartée${ecartees > 1 ? "s" : ""} (non, doublons, expirées) : `,
           h("button", { class: "lien", type: "button", "data-filtre-statut": "C" }, "voir les non"), "."] : null),
       h("div", { class: "tableau" }, h("table", {},
-        h("thead", {}, h("tr", {}, ["Annonce", "Source", "Statut", avecMotif ? "Motif" : null, "Vue le"].filter(Boolean).map((t) => h("th", { scope: "col" }, t)))),
+        h("thead", {}, h("tr", {}, ["Annonce", "Source", "Statut", avecNote ? "Note" : null, avecMotif ? "Motif" : null, "Vue le"].filter(Boolean).map((t) => h("th", { scope: "col" }, t)))),
         h("tbody", {}, affichees.map((f) => h("tr", {},
           h("td", {}, h("a", { href: `#/annonce/${f.empreinte}` }, f.titre), h("div", { class: "muet petit" }, `${f.entreprise} · ${f.lieu || "lieu ?"}`)),
           h("td", { class: "petit" }, (f.sources || []).map(nomSource).join(", ") || "?", " ",
             lienExterne(f.url, icone("externe")) ? h("a", { class: "lien-neutre lien-externe", href: f.url, target: "_blank", rel: "noopener noreferrer", "aria-label": "Voir l'annonce en ligne" }, icone("externe")) : null),
           h("td", {}, puce(f.statut)),
+          avecNote ? h("td", {}, f.evaluation ? notes(f.evaluation.resultat) : null) : null,
           avecMotif ? h("td", { class: "petit" }, String(f.motif || "").slice(0, 140)) : null,
           h("td", { class: "petit" }, dateFr(f.vue_le, true))))))),
     ];
@@ -131,6 +155,11 @@ export function vueOffres(donnees, filtres = {}) {
       h("div", { class: "titre-entete-page" }, h("h1", { tabindex: "-1" }, "Offres")),
       h("div", { class: "actions-entete" }, ajout, pret ? formRecherche("go") : null))),
     bilanRecherche((donnees.recherche || {}).bilan),
+    aNoter || ui.occupe === "evaluer-toutes" ? h("div", { class: "bandeau info" }, icone("info"),
+      ui.occupe === "evaluer-toutes" ? h("span", { role: "status", "data-progres-evaluation": "" }, "Évaluation en cours…")
+        : [h("span", {}, `${aNoter} annonce${aNoter > 1 ? "s" : ""} à trancher sans note. ${cleIa ? "L'IA les note d'après ta base « Ton parcours » ; chaque note est facturée par ton fournisseur." : "Ajoute ta clé d'IA pour les faire noter."}`),
+          cleIa ? h("button", { class: "bouton petit", type: "button", "data-evaluer-toutes": "", disabled: ui.occupe || null }, "Évaluer avec l'IA")
+            : h("a", { class: "bouton petit", href: "#/cles-ia" }, "Ajouter ma clé")]) : null,
     h("form", { class: "filtres", role: "search", "data-filtres-offres": "" },
       h("input", { type: "text", name: "q", value: filtres.q || "", placeholder: "Entreprise ou intitulé", "aria-label": "Chercher une entreprise ou un intitulé" }),
       h("select", { name: "statut", "aria-label": "Statut" },
@@ -163,8 +192,96 @@ function decision(f) {
     h("p", { class: "erreur", "data-erreur": "", role: "alert", hidden: true }));
 }
 
-/** La page d'une annonce (_annonce_detail.html, sans dossier ni note pour l'instant). */
-export function vueAnnonce(donnees, emp) {
+const verifs = (pour, contre, [lp, lc] = ["Pour : ", "Contre : "]) => ((pour || []).length || (contre || []).length
+  ? h("ul", { class: "verifs" },
+    (pour || []).map((a) => h("li", { class: "ok" }, h("span", { class: "marque-verif" }, icone("coche")), h("span", {}, h("span", { class: "cache" }, lp), a))),
+    (contre || []).map((x) => h("li", { class: "ko" }, h("span", { class: "marque-verif" }, icone("fermer")), h("span", {}, h("span", { class: "cache" }, lc), x))))
+  : null);
+
+/** Les deux chiffres et l'avis (macro notes). */
+export function notes(ev) {
+  const a = avis(ev.note_globale, ev.adequation_profil, ev.criteres);
+  return h("div", { class: "notes" },
+    h("span", { class: `note-glob ${ev.note_globale >= 80 ? "haute" : ev.note_globale >= 50 ? "moyenne" : "basse"}`, title: "Adéquation globale : profil, annonce et critères" }, String(ev.note_globale), h("small", {}, "/100")),
+    h("span", { class: "note-profil", title: "Part des exigences majeures couvertes par le profil" }, `Profil ${ev.adequation_profil} %`),
+    h("span", { class: `puce ${a.classe}`, title: `Avis tiré de la moyenne de la note et du profil (${a.moyenne} %) : oui dès 50 %` }, `IA : ${a.libelle.toLowerCase()}`));
+}
+
+/** La carte Adéquation (onglet du même nom sur le bureau). */
+function carteAdequation(f, ui) {
+  const e = f.evaluation;
+  const r = e ? e.resultat : null;
+  const bouton = h("button", { class: "discret petit", type: "button", "data-evaluer": f.empreinte, disabled: ui.occupe || null }, e ? "Réévaluer" : "Évaluer avec l'IA");
+  const corps = [];
+  if (ui.occupe === `evaluer:${f.empreinte}`) corps.push(h("p", { class: "muet", role: "status" }, "Évaluation en cours…"));
+  else if (!r) corps.push(h("p", { class: "petit muet ligne-carte" }, f.texte ? "Pas encore évaluée." : "Pas de texte : rien à évaluer."));
+  else {
+    const a = avis(r.note_globale, r.adequation_profil, r.criteres);
+    const ko = (r.criteres || []).filter((c) => c.etat === "ko");
+    const doute = (r.criteres || []).filter((c) => c.etat === "incertain");
+    const cats = (r.categories || []).filter((c) => c.demande);
+    const sans = (r.categories || []).filter((c) => !c.demande).map((c) => (LIBELLES_CATEGORIES[c.categorie] || c.categorie).toLowerCase());
+    corps.push(notes(r),
+      ko.length || doute.length ? h("div", { class: "criteres-carte" },
+        ko.map((c) => h("span", { class: "crit ko", title: c.note }, `✕ ${c.critere}`)),
+        doute.map((c) => h("span", { class: "crit doute", title: c.note }, `? ${c.critere}`))) : null,
+      h("p", { class: "resume-evaluation" }, r.resume),
+      r.arbitrage ? h("p", { class: "petit" }, h("b", {}, a.divergence ? "Pour trancher : " : "En bref : "), r.arbitrage) : null,
+      verifs(r.pour, r.contre),
+      cats.length ? h("div", { class: "chiffres", role: "list", "aria-label": "Adéquation par catégorie" }, cats.map((c) => {
+        const jauge = h("i");
+        jauge.style.width = `${c.note}%`;
+        const niv = niveauNote(c.note);
+        return h("div", { class: `chiffre ${niv === "haute" ? "atteint" : niv === "basse" ? "chaud" : ""}`.trim(), role: "listitem" },
+          h("b", {}, String(c.note), h("small", {}, "/100")), h("span", {}, LIBELLES_CATEGORIES[c.categorie]), h("div", { class: "jauge", "aria-hidden": "true" }, jauge));
+      })) : null,
+      sans.length ? h("p", { class: "petit muet" }, `Rien d'exigé dans l'annonce pour : ${sans.join(", ")}.`) : null,
+      (r.alertes || []).length ? h("div", { class: "alertes", role: "note" }, h("b", {}, "⚠ Signaux à vérifier"),
+        h("ul", {}, r.alertes.map((x) => h("li", { class: x.gravite }, x.signal, h("q", { lang: f.langue || null }, x.extrait))))) : null,
+      h("p", { class: "petit muet ligne-carte" }, `Angle : ${r.angle} · évaluée le ${dateFr(e.cree_le, true)}${f.texte_origine !== "plateforme" ? " · sur un résumé, pas l'original" : ""}`),
+      cats.length ? h("details", {}, h("summary", { class: "petit" }, "Atouts et écarts par catégorie", icone("chevron", "icone chevron")),
+        cats.map((c) => [h("h4", { class: "section-base" }, `${LIBELLES_CATEGORIES[c.categorie]} · ${c.note}/100`), h("p", { class: "petit" }, c.synthese), verifs(c.atouts, c.ecarts, ["Atout : ", "Écart : "])])) : null,
+      (r.criteres || []).length || (r.exigences || []).length ? h("details", { class: "detail-criteres" },
+        h("summary", { class: "petit" }, "Critères et exigences", icone("chevron", "icone chevron")),
+        h("div", { class: "tableau" }, h("table", {}, h("tbody", {}, (r.criteres || []).map((c) => h("tr", {},
+          h("td", { class: "petit" }, c.critere), h("td", {}, h("span", { class: `puce ${c.etat === "ko" ? "retard" : c.etat === "ok" ? "B" : ""}`.trim() }, c.etat)), h("td", { class: "petit" }, c.note)))))),
+        h("div", { class: "tableau" }, h("table", {}, h("tbody", {}, (r.exigences || []).map((x) => h("tr", {},
+          h("td", { class: "petit", lang: f.langue || null }, x.exigence), h("td", { class: "petit muet" }, LIBELLES_CATEGORIES[x.categorie] || ""),
+          h("td", {}, h("span", { class: `puce ${x.couverture === "oui" ? "B" : x.couverture === "non" ? "retard" : ""}`.trim() }, x.couverture)), h("td", { class: "petit" }, x.appui))))))) : null);
+  }
+  return h("section", { class: "carte", id: "evaluation", "aria-labelledby": "evaluation-titre" },
+    h("div", { class: "tete" }, h("h2", { class: "titre-carte", id: "evaluation-titre" }, "Adéquation"), f.texte ? bouton : null),
+    corps);
+}
+
+/** La carte Dossier : analyse, CV et lettre, à lire ici et à télécharger en Word. */
+function carteDossier(f, ui) {
+  const d = f.dossier;
+  const enCours = ui.occupe === `dossier:${f.empreinte}`;
+  const titre = h("h2", { class: "titre-carte", id: "dossier-titre" }, "Dossier de candidature");
+  if (!d) {
+    return h("section", { class: "carte", id: "dossier", "aria-labelledby": "dossier-titre" },
+      h("div", { class: "tete" }, h("div", {}, titre,
+        h("p", { class: "meta" }, "L'IA écrit l'analyse de l'annonce, le CV adapté et la lettre, à partir de ta base « Ton parcours » seulement."))),
+      enCours ? h("p", { class: "muet", role: "status", "data-progres-dossier": "" }, "Préparation du dossier…")
+        : h("div", { class: "boutons" }, h("button", { class: "bouton go", type: "button", "data-produire-dossier": f.empreinte, disabled: ui.occupe || !f.texte || null }, "Préparer le dossier")));
+  }
+  const piece = PIECES.some(([k]) => k === ui.piece) ? ui.piece : "cv";
+  const lien = (k, nom) => h("a", { href: `#/annonce/${f.empreinte}`, class: k === piece ? "actif" : null, "aria-current": k === piece ? "true" : null, dataset: { piece: k } }, nom);
+  return h("section", { class: "carte fichiers-a-joindre", id: "dossier", "aria-labelledby": "dossier-titre" },
+    h("div", { class: "tete" }, h("div", {}, titre,
+      h("p", { class: "meta" }, `Écrit le ${dateFr(d.cree_le)}. Relis-le, télécharge le CV et la lettre en Word, puis joins-les au formulaire officiel.`))),
+    h("ul", { class: "liste-fichiers" }, [["cv", "CV"], ["lettre", "Lettre"]].map(([k, nom]) => h("li", {},
+      icone("dossier"), h("span", { class: "nom-fichier" }, h("b", {}, nom), h("span", { class: "puce" }, "DOCX")),
+      h("button", { class: "bouton petit avec-icone", type: "button", dataset: { telechargerPiece: k, empreinte: f.empreinte }, "aria-label": `Télécharger ${nom} en Word` }, icone("exporter"), h("span", {}, "Télécharger"))))),
+    h("nav", { class: "onglets-docs", "aria-label": "Pièces du dossier" }, PIECES.map(([k, nom]) => lien(k, nom))),
+    h("div", { class: "texte-annonce", lang: piece === "analyse" ? null : f.langue || null }, texteFormate(piece === "lettre" ? d.pieces.lettre.split("\n---").slice(-1)[0] : d.pieces[piece])),
+    h("div", { class: "boutons" }, enCours ? h("p", { class: "muet", role: "status", "data-progres-dossier": "" }, "Préparation du dossier…")
+      : h("button", { class: "discret petit", type: "button", "data-produire-dossier": f.empreinte, disabled: ui.occupe || null }, "Refaire le dossier")));
+}
+
+/** La page d'une annonce (_annonce_detail.html) : décision, adéquation, dossier, sources, texte et journal. */
+export function vueAnnonce(donnees, emp, ui = {}) {
   const f = (donnees.annonces || []).find((x) => x.empreinte === emp);
   if (!f) {
     return [h("a", { class: "retour", href: "#/offres" }, icone("precedent"), " Offres"), h("h1", { tabindex: "-1" }, "Annonce introuvable"),
@@ -193,6 +310,8 @@ export function vueAnnonce(donnees, emp) {
       h("p", { class: "meta-entete" }, meta(f), " · ", puce(f.statut)),
       decision(f)),
     h("div", { class: "pile" },
+      ["retenue", "candidature", "entretien", "offre"].includes(f.statut) || f.dossier ? carteDossier(f, ui) : null,
+      carteAdequation(f, ui),
       h("div", { class: "carte" }, h("dl", { class: "champs" }, champs.map(([dt, dd]) => [h("dt", {}, dt), h("dd", {}, dd)]))),
       f.texte_origine !== "plateforme" && f.texte ? h("div", { class: "bandeau attention" }, h("span", { class: "point" }),
         h("span", {}, "Seul un extrait de l'annonce a été lu : l'original est sur le site.")) : null,

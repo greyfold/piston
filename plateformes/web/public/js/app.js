@@ -14,12 +14,15 @@ import * as parcours from "./parcours.js";
 import { LectureImpossible, texteDuFichier } from "./lecture.js";
 import * as annonces from "./annonces.js";
 import { vueAjoutAnnonce, vueAnnonce, vueOffres, vueSources } from "./vues_annonces.js";
+import * as evaluation from "./evaluation.js";
+import * as dossier from "./dossier.js";
+import { nomFichier, remplirModele } from "./word.js";
 
 const api = creerApi();
 const INACTIVITE_MS = 30 * 60 * 1000;   // coffre refermé après 30 minutes sans rien faire
 let session = null;
 let minuterie = null;
-const ui = { ajout: null, filtres: {} };   // ajout : le formulaire ouvert de « Ton parcours » ; filtres : ceux d'Offres   // état de l'écran « Ton parcours » : le genre du formulaire d'ajout ouvert
+const ui = { ajout: null, filtres: {}, occupe: null, piece: "cv" };   // ajout : le formulaire ouvert de « Ton parcours » ; filtres : ceux d'Offres   // état de l'écran « Ton parcours » : le genre du formulaire d'ajout ouvert
 
 const $ = (sel, racine = document) => racine.querySelector(sel);
 const $$ = (sel, racine = document) => [...racine.querySelectorAll(sel)];
@@ -44,6 +47,7 @@ const phrase = (m) => m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m)
 
 function texteErreur(e) {
   if (e instanceof MoteurImpossible) return e.message;
+  if (e instanceof evaluation.EvaluationImpossible || e instanceof dossier.DossierImpossible) return phrase(e.message);
   if (e instanceof parcours.ParcoursInvalide || e instanceof LectureImpossible || e instanceof annonces.RouteCassee) return phrase(e.message);
   if (e instanceof ProfilInvalide) return e.message.charAt(0).toUpperCase() + e.message.slice(1) + ".";
   if (e instanceof ErreurApi && e.code === "trop_de_requetes" && Number.isInteger(e.details.reessayer_dans)) {
@@ -174,7 +178,7 @@ function modeApplication(oui) {
 
 const VUES = {
   aujourdhui: { titre: "Aujourd'hui", nav: "aujourdhui", rendre: vueAujourdhui },
-  offres: { titre: "Offres", nav: "offres", rendre: (d) => vueOffres(d, ui.filtres) },
+  offres: { titre: "Offres", nav: "offres", rendre: (d) => vueOffres(d, ui.filtres, ui) },
   sources: { titre: "Sources d'annonces · Réglages", nav: "reglages", rendre: vueSources },
   reglages: { titre: "Réglages", nav: "reglages", rendre: vueReglages },
   recherche: { titre: "Ma recherche · Réglages", nav: "reglages", rendre: vueRecherche },
@@ -196,7 +200,7 @@ function afficher({ garderDefilement = false } = {}) {
     if (noeuds) titre = `${noeuds[1].textContent} · Ma recherche · Réglages`;
   } else if (nom === "annonce" && sous) {
     vue = VUES.offres;
-    noeuds = vueAnnonce(session.donnees, sous);
+    noeuds = vueAnnonce(session.donnees, sous, ui);
     const f = (session.donnees.annonces || []).find((x) => x.empreinte === sous);
     titre = f ? `${f.entreprise} · ${f.titre}` : "Annonce introuvable";
   } else if (nom === "offres" && sous === "ajout") {
@@ -233,6 +237,7 @@ function afficher({ garderDefilement = false } = {}) {
 
 window.addEventListener("hashchange", () => {
   ui.ajout = null;
+  ui.piece = "cv";
   afficher();
 });
 
@@ -375,7 +380,109 @@ $("[data-vue-app]").addEventListener("submit", (ev) => {
   if (ev.target.matches("form[data-filtres-offres]")) ev.preventDefault();
 });
 
+/** Une tâche d'IA sur une annonce : elle travaille sur une copie ; seuls l'annonce et la consommation reviennent. */
+async function avecIAAnnonce(emp, travail) {
+  const copie = structuredClone(session.donnees);
+  const appels = [];
+  const exec = async (t) => {
+    const r = await executer(copie, t);
+    appels.push([t.nom, r]);
+    return r;
+  };
+  const resultat = await travail(copie, exec);
+  for (const [nom, r] of appels) noter(copie, nom, r.fournisseur, r);
+  const fiche = (copie.annonces || []).find((f) => f.empreinte === emp);
+  await modifierCoffre((d) => {
+    d.consommation = copie.consommation;
+    const i = (d.annonces || []).findIndex((f) => f.empreinte === emp);
+    if (i >= 0 && fiche) d.annonces[i] = fiche;
+  });
+  return resultat;
+}
+
+/** Une action longue de l'IA : un seul à la fois, l'écran le montre (ui.occupe). */
+async function occuperIA(cle, travail) {
+  if (ui.occupe) return;
+  ui.occupe = cle;
+  afficher({ garderDefilement: true });
+  try {
+    await travail();
+  } finally {
+    ui.occupe = null;
+    if (session) afficher({ garderDefilement: true });
+  }
+}
+
+const libelleAvis = (ev) => evaluation.avis(ev.note_globale, ev.adequation_profil, ev.criteres).libelle.toLowerCase();
+
+async function evaluerUne(emp) {
+  await occuperIA(`evaluer:${emp}`, async () => {
+    const { ev, ecartee } = await avecIAAnnonce(emp, (copie, exec) => evaluation.evaluer(copie, emp, exec));
+    flash(`Évaluée : ${ev.note_globale}/100, profil ${ev.adequation_profil} %, avis ${libelleAvis(ev)}.${ecartee ? " Hors de ta recherche selon l'IA : rangée dans les non." : ""}`);
+  });
+}
+
+async function evaluerToutes() {
+  const liste = (await evaluation.aEvaluer(session.donnees)).filter((f) => f.statut === "nouvelle");
+  if (!liste.length) {
+    flash("Rien à évaluer : chaque annonce à trancher a déjà sa note.");
+    return;
+  }
+  await occuperIA("evaluer-toutes", async () => {
+    let n = 0;
+    let ecartees = 0;
+    for (const f of liste) {
+      const etat = $("[data-progres-evaluation]");
+      if (etat) etat.textContent = `Évaluation ${n + 1} sur ${liste.length} : ${f.titre}`;
+      try {
+        const r = await avecIAAnnonce(f.empreinte, (copie, exec) => evaluation.evaluer(copie, f.empreinte, exec));
+        n++;
+        if (r.ecartee) ecartees++;
+      } catch (e) {
+        if (!session) return;
+        flash(`${n} annonce${n > 1 ? "s" : ""} évaluée${n > 1 ? "s" : ""}, puis : ${texteErreur(e)}`, false);
+        return;
+      }
+    }
+    flash(`${n} annonce${n > 1 ? "s" : ""} évaluée${n > 1 ? "s" : ""}${ecartees ? `, dont ${ecartees} rangée${ecartees > 1 ? "s" : ""} dans les non par l'IA` : ""}.`);
+  });
+}
+
+async function produireDossier(emp) {
+  const f = session.donnees.annonces.find((x) => x.empreinte === emp);
+  if (f && f.dossier && !await confirmer("Refaire le dossier ?", "L'IA réécrit l'analyse, le CV et la lettre ; la version actuelle est remplacée.", "Refaire")) return;
+  await occuperIA(`dossier:${emp}`, async () => {
+    await avecIAAnnonce(emp, (copie, exec) => dossier.produire(copie, emp, exec, (t) => {
+      const etat = $("[data-progres-dossier]");
+      if (etat) etat.textContent = `Préparation du dossier : ${t}…`;
+    }));
+    ui.piece = "cv";
+    flash("Dossier prêt : relis le CV et la lettre avant de les envoyer.");
+  });
+}
+
+async function telechargerPiece(emp, piece) {
+  const f = session.donnees.annonces.find((x) => x.empreinte === emp);
+  if (!f || !f.dossier) return;
+  const r = await fetch(`/modeles/${piece === "cv" ? "CV" : "Lettre"}.docx`);
+  if (!r.ok) throw new annonces.RouteCassee("le modèle Word n'a pas pu être chargé");
+  const octets = await remplirModele(new Uint8Array(await r.arrayBuffer()), f.dossier.pieces[piece], piece);
+  telecharger(nomFichier((session.donnees.profil || {}).identite || {}, f, piece), octets,
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+}
+
 async function actionAnnonce(b) {
+  if (b.dataset.evaluer) return evaluerUne(b.dataset.evaluer);
+  if ("evaluerToutes" in b.dataset) return evaluerToutes();
+  if (b.dataset.produireDossier) return produireDossier(b.dataset.produireDossier);
+  if (b.dataset.telechargerPiece) return telechargerPiece(b.dataset.empreinte, b.dataset.telechargerPiece);
+  if (b.dataset.piece) {
+    ui.piece = b.dataset.piece;
+    afficher({ garderDefilement: true });
+    const actif = $(`[data-piece="${ui.piece}"]`);
+    if (actif) actif.focus();
+    return;
+  }
   if (b.dataset.filtreStatut) {
     ui.filtres = { statut: b.dataset.filtreStatut };
     if (location.hash === "#/offres") afficher();
@@ -775,7 +882,9 @@ for (const f of $$("form[data-formulaire]")) {
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("button, a");
   if (!b) return;
-  if (session && ("filtreStatut" in b.dataset || "oublierAnnonce" in b.dataset)) {
+  const ACTIONS_ANNONCES = ["filtreStatut", "oublierAnnonce", "evaluer", "evaluerToutes", "produireDossier", "telechargerPiece", "piece"];
+  if (session && ACTIONS_ANNONCES.some((k) => k in b.dataset)) {
+    if ("piece" in b.dataset) ev.preventDefault();
     try {
       await actionAnnonce(b);
     } catch (e) {

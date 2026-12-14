@@ -77,6 +77,16 @@ pilotés (téléphone, listes déroulantes, lignes répétables) sont ceux de `c
   une note ; ajout à la main d'une annonce vue ailleurs. Rangé chiffré sous `annonces` (au plus 2000 ; le
   texte d'une annonce écartée n'est pas gardé). Les règles et les listes de mots sont exportées avec le
   profil dans `definitions.js`.
+- **Note d'une annonce** (`evaluation.js`, portage d'`evaluation.py` et d'`adequation.py`) : même consigne, même
+  schéma, même avis calculé (oui, peut-être, non), analyse par catégorie, alertes citées mot pour mot ; une
+  annonce à trancher hors de la recherche ou notée non passe dans les non (passe 2, « limite »). Sans
+  l'estimation de salaire du bureau. « Évaluer avec l'IA » dans Offres note toutes les annonces à trancher,
+  « Évaluer » sur la page d'une annonce la note seule.
+- **Dossier de candidature** (`dossier.js`, `word.js`) : analyse, CV adapté et lettre, écrits avec les consignes
+  de `dossier.py` (règles, accords, règles de Harvard, méthode « Candidature ciblée »), exportées dans
+  `definitions.js`. Le Word est fabriqué dans le navigateur à partir des modèles du bureau
+  (`public/modeles/CV.docx`, `Lettre.docx`, copiés de `src/jobsearch/modeles/`). Sans la fiche d'envoi
+  (formulaire rempli par Chrome, prétentions) ni les contrôles automatiques du bureau.
 
 `public/vendor/pdfjs/` : pdf.js de Mozilla (Apache 2.0), tel que publié sur npm (`VERSION.txt`), servi
 par le site lui-même : la CSP n'autorise aucun script d'ailleurs.
@@ -182,7 +192,7 @@ Pour essayer en local : un `config.php` avec `'dsn' => 'sqlite:/chemin/piston.db
 5. **Sources et offres** : Job-Room, jobup.ch et jobs.ch par le relais ; ingestion, doublons, pré-tri (et son
    étape de « Ma recherche ») ; Offres, page d'une annonce, décisions, ajout à la main. ✔
    Pas encore : les pages carrière des employeurs (Greenhouse, Lever…).
-6. Notes et dossiers : évaluation, adéquation, CV et lettre adaptés (Word).
+6. **Notes et dossiers** : évaluation, adéquation, CV et lettre adaptés (Word). ✔
 7. Conformité et mise en ligne : politique de confidentialité, en-têtes, recette.
 
 Hors de la version web (ils demandent un vrai Chrome ou l'ordinateur) : pré-remplissage des
