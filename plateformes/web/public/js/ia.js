@@ -15,22 +15,31 @@ export const FOURNISSEURS = [
   {
     id: "anthropic", nom: "Claude", editeur: "Anthropic", prefixe: "sk-ant-",
     ou: "https://console.anthropic.com/settings/keys",
+    facturation: "https://console.anthropic.com/settings/billing",
+    abonnement: "Claude Pro ou Max", econome: "un modèle Sonnet ou Haiku",
     test: (cle) => ["https://api.anthropic.com/v1/models?limit=100", { headers: entetesAnthropic(cle) }],
   },
   {
     id: "openai", nom: "ChatGPT", editeur: "OpenAI", prefixe: "sk-",
     ou: "https://platform.openai.com/api-keys",
+    facturation: "https://platform.openai.com/settings/organization/billing/overview",
+    abonnement: "ChatGPT Plus ou Pro", econome: "un modèle « mini »",
     test: (cle) => ["https://api.openai.com/v1/models", { headers: { Authorization: `Bearer ${cle}` } }],
   },
   {
     id: "gemini", nom: "Gemini", editeur: "Google", prefixe: "AIza",
     ou: "https://aistudio.google.com/app/apikey",
+    facturation: "https://aistudio.google.com/usage",
+    abonnement: "Google AI Pro", econome: "un modèle « Flash »",
+    gratuit: true,
     test: (cle) => ["https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
       { headers: { "x-goog-api-key": cle } }],
   },
   {
     id: "xai", nom: "Grok", editeur: "xAI", prefixe: "xai-",
     ou: "https://console.x.ai",
+    facturation: "https://console.x.ai",
+    abonnement: "SuperGrok ou X Premium", econome: "un modèle « mini » ou « fast »",
     test: (cle) => ["https://api.x.ai/v1/models", { headers: { Authorization: `Bearer ${cle}` } }],
   },
 ];

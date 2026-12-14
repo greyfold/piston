@@ -348,12 +348,45 @@ export function vueEtape(id, donnees) {
   ];
 }
 
-/** Clés d'IA : une ligne par fournisseur. */
+const lienSite = (url, texte) => h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, texte);
+
+/** Ce qu'est une clé d'IA, pourquoi un abonnement ne suffit pas, ce qu'elle coûte et comment l'obtenir. */
+function aideClesIa(ouverte) {
+  return h("details", { class: "carte", open: ouverte || null },
+    h("summary", {}, h("span", { class: "titre-carte" }, "Comment ça marche, et combien ça coûte"), icone("chevron", "icone chevron")),
+    h("h3", { class: "section-base" }, "Pourquoi une clé"),
+    h("p", { class: "petit" }, "Piston est gratuit et n'a pas d'abonnement. L'IA (lire ton CV, noter les annonces, écrire tes dossiers) "
+      + "tourne avec ta propre clé : ton fournisseur te facture directement ce que tu utilises, sans intermédiaire ni marge."),
+    h("h3", { class: "section-base" }, "Un abonnement ne suffit pas"),
+    h("p", { class: "petit" }, "Les abonnements (", FOURNISSEURS.map((f) => f.abonnement).join(", "), ") valent pour le site et "
+      + "les applications du fournisseur, pas pour les autres applications. Une clé d'API se paie à part, avec du crédit acheté "
+      + "d'avance sur la console du fournisseur. Les fournisseurs ne permettent pas à un site comme Piston d'utiliser ton "
+      + "abonnement à ta place."),
+    h("h3", { class: "section-base" }, "Ce que ça coûte"),
+    h("p", { class: "petit" }, "Quelques centimes par CV lu ou par dossier écrit, souvent moins d'un centime par annonce notée. "
+      + "Quelques francs de crédit suffisent pour des semaines de recherche. Pour dépenser moins, choisis un modèle plus léger "
+      + "dans la liste de ta clé (", FOURNISSEURS.map((f) => `${f.nom} : ${f.econome}`).join(" ; "), "). "
+      + "Le détail de tes appels est dans Réglages › « Consommation de l'IA »."),
+    h("h3", { class: "section-base" }, "Obtenir une clé, en quatre étapes"),
+    h("ol", { class: "petit" },
+      h("li", {}, "Ouvre la console du fournisseur (lien « créer une clé » ci-dessous). Tu peux t'y connecter avec la même adresse que ton abonnement, mais sa facturation est séparée."),
+      h("li", {}, "Ajoute du crédit dans sa page de facturation, et fixe si tu veux une limite de dépense mensuelle."),
+      h("li", {}, "Crée une clé d'API et copie-la (elle ne se montre qu'une fois)."),
+      h("li", {}, "Ici, « Ajouter » sur la ligne du fournisseur : la clé est testée, puis chiffrée dans ton coffre.")),
+    h("ul", { class: "petit" }, FOURNISSEURS.map((f) => h("li", {}, h("b", {}, `${f.nom} (${f.editeur}) : `),
+      lienSite(f.facturation, "facturation"), " · ", lienSite(f.ou, "créer une clé"),
+      f.gratuit ? " · offre gratuite avec des limites ; sur cette offre, Google peut se servir de ce que tu envoies pour améliorer ses produits." : null))),
+    h("p", { class: "petit muet" }, "Avant l'envoi, ton nom et tes coordonnées sont remplacés par des balises ; ton parcours et le texte "
+      + "des annonces partent chez le fournisseur choisi, selon ses propres conditions."));
+}
+
+/** Clés d'IA : une ligne par fournisseur, et l'explication (ouverte tant qu'aucune clé n'est ajoutée). */
 export function vueClesIa(donnees) {
   const cles = donnees.cles_ia || {};
   const choisi = (donnees.ia || {}).fournisseur;
   return [
     ...entete("Clés d'IA", "Ta clé reste chiffrée dans ton coffre : le serveur de Piston ne la voit jamais, seul ton fournisseur la reçoit.", ["#/reglages", "Réglages"]),
+    aideClesIa(!Object.keys(cles).length),
     h("ul", { class: "reglages-liste" }, FOURNISSEURS.map((f) => {
       const k = cles[f.id];
       const etat = k && ETATS[k.etat];
