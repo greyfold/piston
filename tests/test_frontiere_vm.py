@@ -205,7 +205,7 @@ def test_alertes_windows_ouvrent_l_application_jamais_chrome(monkeypatch):
 
     class Gestionnaire:
         @staticmethod
-        def create_toast_notifier(application):
+        def create_toast_notifier(application="(paquet)"):
             class Notifieur:
                 def show(self, notification):
                     vus.append((application, notification.document.xml))
@@ -214,6 +214,7 @@ def test_alertes_windows_ouvrent_l_application_jamais_chrome(monkeypatch):
     def aucun_programme(*a, **k):
         raise AssertionError("une notification ne lance aucun programme")
     monkeypatch.setattr(windows, "_api_toast", lambda: (Document, Notification, Gestionnaire))
+    monkeypatch.setattr(windows, "paquet", lambda: None)
     monkeypatch.setattr(subprocess, "Popen", aucun_programme)
     monkeypatch.setattr(subprocess, "run", aucun_programme)
     monkeypatch.setattr(hote, "_impl", windows)
@@ -222,6 +223,11 @@ def test_alertes_windows_ouvrent_l_application_jamais_chrome(monkeypatch):
     assert application == "app.rechercheemploi.piston"
     assert "piston://ouvrir" in xml and "Ouvrir l&apos;application" in xml
     assert "&apos;@" in xml and "<b>" not in xml and "Chrome" not in xml and "http" not in xml
+
+    # Installée par le Microsoft Store : la notification est signée par l'application du paquet.
+    monkeypatch.setattr(windows, "paquet", lambda: "Piston_8wekyb3d8bbwe")
+    assert NOTIFIER("Titre", "Texte", telephone=False)
+    assert vus[-1][0] == "(paquet)" and "piston://ouvrir" in vus[-1][1]
 
 
 def test_alerte_windows_refusee_sans_planter(monkeypatch):

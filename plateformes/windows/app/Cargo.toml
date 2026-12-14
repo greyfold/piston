@@ -29,6 +29,10 @@ whisper-rs = { version = "0.15", optional = true }
 sha2 = { version = "0.10", optional = true }
 ureq = { version = "2", optional = true }
 
+# « Ouvrir à la connexion » dans le paquet du Store (ouverture.rs) : la bibliothèque du greffon autostart.
+[target.'cfg(windows)'.dependencies]
+auto-launch = "0.6"
+
 [features]
 default = ["dictee"]
 dictee = ["dep:cpal", "dep:whisper-rs", "dep:sha2", "dep:ureq"]

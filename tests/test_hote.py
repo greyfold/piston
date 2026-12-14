@@ -131,6 +131,17 @@ def test_toast_par_la_vraie_api_winrt():
     document.load_xml(windows.xml_toast("Titre", "Texte '@ <b>", urgent=True, bouton="Voir", lien="/a"))
     assert ToastNotification(document) is not None
     assert hasattr(ToastNotificationManager.create_toast_notifier(windows.APPLICATION), "show")
+    assert windows.paquet() is None                   # les tests ne tournent pas dans le paquet du Store
+
+
+def test_paquet_du_store():
+    """L'identité du paquet MSIX, ou None : hors du Store, ou si l'API manque (jamais d'exception)."""
+    assert windows.paquet(api=lambda: "Piston_abc") == "Piston_abc"
+    assert windows.paquet(api=lambda: None) is None
+
+    def absente():
+        raise AttributeError("GetCurrentPackageFamilyName")
+    assert windows.paquet(api=absente) is None
 
 
 def test_groupe_windows_par_taskkill():

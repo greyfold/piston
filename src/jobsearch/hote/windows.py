@@ -25,8 +25,10 @@ LIBELLES = {
 }
 
 APPLICATION = "app.rechercheemploi.piston"
-"""L'AppUserModelID de l'application : l'identifiant de l'enveloppe (plateformes/windows/app/tauri.conf.json),
-posé sur son raccourci par l'installateur ; une notification toast s'affiche à son nom."""
+"""L'AppUserModelID de l'application installée par son installateur : l'identifiant de l'enveloppe
+(plateformes/windows/app/tauri.conf.json), posé sur son raccourci ; une notification toast s'affiche à son nom.
+Installée par le Microsoft Store, l'application a l'identité de son paquet MSIX (`paquet()`) : c'est elle qui
+signe la notification."""
 SCHEMA = "piston"
 """Le schéma d'adresse de l'application (piston://ouvrir?page=/dossier/x) : un clic sur une notification la
 ramène, à la page du tableau de bord qu'elle désigne (plateformes/windows/app/src/navigation.rs)."""
@@ -220,14 +222,48 @@ def _api_toast():
     return XmlDocument, ToastNotification, ToastNotificationManager
 
 
-def _toast(xml, api=None):
+APPMODEL_ERROR_NO_PACKAGE = 15700
+ERROR_INSUFFICIENT_BUFFER = 122
+
+
+def paquet(api=None):
+    """Le nom de famille du paquet MSIX quand l'application vient du Microsoft Store (le superviseur hérite de
+    l'identité de l'enveloppe qui le lance), None sinon (installateur, développement)."""
+    try:
+        famille = api or _famille_du_paquet
+        return famille() or None
+    except Exception:
+        return None
+
+
+def _famille_du_paquet():
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetCurrentPackageFamilyName.argtypes = [ctypes.POINTER(wintypes.UINT), wintypes.LPWSTR]
+    kernel32.GetCurrentPackageFamilyName.restype = wintypes.LONG
+    longueur = wintypes.UINT(0)
+    if kernel32.GetCurrentPackageFamilyName(ctypes.byref(longueur), None) != ERROR_INSUFFICIENT_BUFFER:
+        return None                                   # APPMODEL_ERROR_NO_PACKAGE : pas de paquet
+    tampon = ctypes.create_unicode_buffer(longueur.value)
+    if kernel32.GetCurrentPackageFamilyName(ctypes.byref(longueur), tampon):
+        return None
+    return tampon.value
+
+
+def _toast(xml, api=None, dans_un_paquet=None):
     """Affiche la notification au nom de l'application. Faux si Windows la refuse : une notification
-    manquée n'arrête jamais ce qui l'a demandée."""
+    manquée n'arrête jamais ce qui l'a demandée. Dans le paquet du Store, le notifieur est celui de
+    l'application du paquet (sans identifiant : Windows refuse un AppUserModelID étranger au paquet)."""
     try:
         XmlDocument, ToastNotification, ToastNotificationManager = (api or _api_toast)()
         document = XmlDocument()
         document.load_xml(xml)
-        ToastNotificationManager.create_toast_notifier(APPLICATION).show(ToastNotification(document))
+        if paquet() if dans_un_paquet is None else dans_un_paquet:
+            notifieur = ToastNotificationManager.create_toast_notifier()
+        else:
+            notifieur = ToastNotificationManager.create_toast_notifier(APPLICATION)
+        notifieur.show(ToastNotification(document))
         return True
     except Exception:
         return False

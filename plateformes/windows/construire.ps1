@@ -3,6 +3,13 @@
 #   plateformes\windows\construire.ps1 -Publier     construit une version à distribuer : signée (Authenticode, si
 #                                                   PISTON_SIGNATURE est réglé), avec son flux de mises à jour
 #                                                   (latest.json, signé par la clé de publication)
+#   plateformes\windows\construire.ps1 -Store      construit le paquet du Microsoft Store :
+#                                                   dist\windows\Piston-<version>.msix, que le Store signe
+#                                                   (store\AppxManifest.xml) ; ses mises à jour passent par le
+#                                                   Store, l'application n'en cherche pas elle-même
+#   ... -Store -SignerPourEssai                     le même, signé par un certificat d'essai créé pour
+#                                                   l'occasion (Piston-essai.cer à côté) : pour l'installer
+#                                                   hors du Store, sur un PC de test ou dans la CI
 #
 # Comme l'application Mac (plateformes/macos/construire.sh), elle est autoportante : son Python (celui de
 # python.org, signé par la Python Software Foundation), les dépendances aux versions et sommes de uv.lock, et le
@@ -17,7 +24,11 @@
 #   TAURI_SIGNING_PRIVATE_KEY      clé privée correspondante (et _PASSWORD) : signe l'installateur pour le flux
 #   PISTON_SIGNATURE               commande de signature Authenticode (%1 = fichier), p. ex. Azure Trusted Signing
 #   PISTON_SANS_DICTEE=1           construit sans la dictée (pas de CMake ni de LLVM)
-param([switch]$Publier)
+#   PISTON_STORE_NOM, PISTON_STORE_EDITEUR, PISTON_STORE_EDITEUR_AFFICHE
+#                                  l'identité du paquet du Store (Partner Center › Identité du produit :
+#                                  Package/Identity/Name, Package/Identity/Publisher, PublisherDisplayName) ;
+#                                  sans elles, une identité d'essai, refusée par le Store
+param([switch]$Publier, [switch]$Store, [switch]$SignerPourEssai)
 $ErrorActionPreference = "Stop"
 $Racine = (Resolve-Path "$PSScriptRoot\..\..").Path
 $App = Join-Path $PSScriptRoot "app"
@@ -34,6 +45,15 @@ $Version = Lire '^version\s*=\s*"([^"]+)"'
 $VersionPy = Lire 'requires-python\s*=\s*">=\s*([0-9]+\.[0-9]+)'
 Write-Host "Piston $Version pour Windows (Python $VersionPy)"
 
+if ($Publier -and $Store) { throw "-Publier et -Store : l'un ou l'autre (le Store signe et distribue son paquet)." }
+if ($SignerPourEssai -and -not $Store) { throw "-SignerPourEssai ne sert qu'avec -Store." }
+if ($Store) {
+  # Les mises à jour d'une application du Store passent par le Store : sans clé, l'enveloppe n'en cherche
+  # pas (app/src/majs.rs) et son menu ne les propose pas.
+  $env:PISTON_CLE_MAJ = $null
+  $env:TAURI_SIGNING_PRIVATE_KEY = $null
+  $env:PISTON_SIGNATURE = $null
+}
 if ($Publier) {
   if (-not $env:PISTON_CLE_MAJ) { throw "PISTON_CLE_MAJ manquante : une version publiée doit pouvoir se mettre à jour." }
   if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "TAURI_SIGNING_PRIVATE_KEY manquante : le flux de mises à jour ne serait pas signé." }
@@ -117,14 +137,65 @@ if ($env:TAURI_SIGNING_PRIVATE_KEY -or $env:PISTON_CLE_MAJ) {
 }
 $fichierConfig = Join-Path $env:TEMP "piston-tauri.json"
 $config | ConvertTo-Json -Depth 5 | Set-Content -Path $fichierConfig -Encoding utf8
-$options = @("build", "--bundles", "nsis", "--config", $fichierConfig)
+$options = if ($Store) { @("build", "--no-bundle", "--config", $fichierConfig) } else { @("build", "--bundles", "nsis", "--config", $fichierConfig) }
 if ($env:PISTON_SANS_DICTEE) { $options += @("--", "--no-default-features") }
 npx --yes @tauri-apps/cli@2 @options
 if ($LASTEXITCODE -ne 0) { throw "construction de l'enveloppe en échec" }
 Pop-Location
 
-# 6. Dans dist\windows : l'installateur, et pour une publication, latest.json (le flux des mises à jour).
 New-Item -ItemType Directory -Force $Sortie | Out-Null
+if ($Store) {
+  # 6 bis. Le paquet du Store : le programme, ses ressources à côté de lui (où l'enveloppe les cherche,
+  #        app/src/chemins.rs), les icônes et le manifeste, assemblés par MakeAppx (SDK de Windows).
+  $VersionPaquet = ([regex]::Match($Version, '^\d+\.\d+\.\d+')).Value + ".0"   # le Store exige X.Y.Z.0
+  $Identite = @{
+    "{NOM}" = if ($env:PISTON_STORE_NOM) { $env:PISTON_STORE_NOM } else { "Piston.Essai" }
+    "{EDITEUR}" = if ($env:PISTON_STORE_EDITEUR) { $env:PISTON_STORE_EDITEUR } else { "CN=Piston Essai" }
+    "{EDITEUR_AFFICHE}" = if ($env:PISTON_STORE_EDITEUR_AFFICHE) { $env:PISTON_STORE_EDITEUR_AFFICHE } else { "Piston (essai)" }
+    "{VERSION}" = $VersionPaquet
+    "{ARCH}" = $Arch.ToLower()
+  }
+  if (-not $env:PISTON_STORE_NOM) { Write-Warning "Identité d'essai : ce paquet s'installe pour essayer, le Store le refuserait." }
+  $Disposition = Join-Path $env:TEMP "piston-msix"
+  if (Test-Path $Disposition) { Remove-Item -Recurse -Force $Disposition }
+  New-Item -ItemType Directory -Force (Join-Path $Disposition "Assets") | Out-Null
+  Copy-Item (Join-Path $App "target\release\piston.exe") $Disposition
+  Copy-Item -Recurse (Join-Path $Res "python"), (Join-Path $Res "racine") $Disposition
+  foreach ($icone in "StoreLogo.png", "Square44x44Logo.png", "Square150x150Logo.png") {
+    Copy-Item (Join-Path $App "icons\$icone") (Join-Path $Disposition "Assets")
+  }
+  $manifeste = Get-Content (Join-Path $PSScriptRoot "store\AppxManifest.xml") -Raw -Encoding utf8
+  foreach ($cle in $Identite.Keys) { $manifeste = $manifeste.Replace($cle, [System.Security.SecurityElement]::Escape($Identite[$cle])) }
+  if ($manifeste -match '\{[A-Z_]+\}') { throw "AppxManifest.xml : $($Matches[0]) n'est pas rempli" }
+  Set-Content -Path (Join-Path $Disposition "AppxManifest.xml") -Value $manifeste -Encoding utf8
+
+  $Kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
+  $outils = Get-ChildItem $Kits -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
+    Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName "x64" } |
+    Where-Object { Test-Path (Join-Path $_ "makeappx.exe") } | Select-Object -First 1
+  if (-not $outils) { throw "MakeAppx introuvable : il faut le SDK de Windows (Windows Kits\10)." }
+  $msix = Join-Path $Sortie "Piston-$Version.msix"
+  & (Join-Path $outils "makeappx.exe") pack /o /h SHA256 /d $Disposition /p $msix | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "MakeAppx : le paquet ne se construit pas" }
+  if ($SignerPourEssai) {
+    # Un certificat d'essai au nom de l'éditeur du manifeste : Windows n'installe un paquet que signé par lui.
+    $cert = New-SelfSignedCertificate -Type Custom -Subject $Identite["{EDITEUR}"] -KeyUsage DigitalSignature `
+      -FriendlyName "Piston (essai)" -CertStoreLocation "Cert:\CurrentUser\My" `
+      -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+    $pfx = Join-Path $env:TEMP "piston-essai.pfx"
+    $mdp = [guid]::NewGuid().ToString()
+    Export-PfxCertificate -Cert $cert -FilePath $pfx -Password (ConvertTo-SecureString $mdp -AsPlainText -Force) | Out-Null
+    Export-Certificate -Cert $cert -FilePath (Join-Path $Sortie "Piston-essai.cer") | Out-Null
+    & (Join-Path $outils "signtool.exe") sign /q /fd SHA256 /f $pfx /p $mdp $msix
+    if ($LASTEXITCODE -ne 0) { throw "signature d'essai en échec" }
+    Remove-Item $pfx -Force
+    Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force
+  }
+  Write-Host "Paquet du Store : $msix ($($Identite['{NOM}']) $VersionPaquet, $($Identite['{ARCH}']))"
+  return
+}
+
+# 6. Dans dist\windows : l'installateur, et pour une publication, latest.json (le flux des mises à jour).
 $nsis = Get-ChildItem (Join-Path $App "target\release\bundle\nsis") -Filter "*.exe" | Select-Object -First 1
 $installateur = Join-Path $Sortie "Piston-$Version-installation.exe"
 Copy-Item $nsis.FullName $installateur -Force
