@@ -114,5 +114,6 @@ notifications:
 signalements:
   # Le volet « Signaler » remet le signalement anonymisé à ce relais (services/relais-signalements), qui le
   # publie en issue dans le suivi du projet sur GitHub, avec son propre jeton. Adresse en https://. Vide : le
-  # volet n'apparaît pas.
-  relais: "https://greyfold.ch/piston/signalements/"
+  # volet n'apparaît pas. Les versions 0.7.x visent encore https://greyfold.ch/piston/signalements/, que le site
+  # réécrit vers cette adresse (sans redirection : un POST ne la suivrait pas).
+  relais: "https://greyfold.ch/product/piston/relais-signalements/"

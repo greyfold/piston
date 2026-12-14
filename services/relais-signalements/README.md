@@ -31,7 +31,13 @@ relais joint GitHub par les flux de PHP, qui demandent alors `openssl` pour le h
    - *Permissions › Repository permissions › Issues* : *Read and write*. Rien d'autre.
    - Une date d'expiration ; la noter pour le renouveler.
 2. **Les fichiers.** Déposer `index.php` et `.htaccess` dans le dossier du site qui répondra à l'adresse du
-   relais. Pour `https://greyfold.ch/piston/signalements/` : le dossier `piston/signalements/` du site.
+   relais. Pour `https://greyfold.ch/product/piston/relais-signalements/` : le dossier
+   `product/piston/relais-signalements/` du site. Ce dossier n'est pas dans le site publié par `deploy.sh` (dépôt du
+   site) : son rsync `--delete` doit l'épargner (`--exclude`), et le `.htaccess` à la racine du site mène l'ancienne
+   adresse des versions 0.7.x au relais, sans redirection (l'application ne suit pas de redirection, et un POST
+   redirigé en 301 devient un GET) :
+   `RewriteRule ^piston/signalements/?$ product/piston/relais-signalements/index.php [END]`, avant les redirections
+   de `/piston/`.
 3. **La configuration.** Copier `config.exemple.php` en `config.php` dans ce même dossier (le `.htaccess` le
    ferme au web), y mettre le jeton, le dépôt (`greyfold/piston`) et un sel tiré au sort :
    `php -r "echo bin2hex(random_bytes(32));"`. Mieux : le garder hors du site et le nommer par
@@ -39,7 +45,7 @@ relais joint GitHub par les flux de PHP, qui demandent alors `openssl` pour le h
 4. **L'essai.** Depuis un terminal :
 
    ```bash
-   curl -i https://greyfold.ch/piston/signalements/ \
+   curl -i https://greyfold.ch/product/piston/relais-signalements/ \
      -H 'X-Piston: signalement' -H 'Content-Type: application/json' \
      -d '{"titre": "Essai du relais", "corps": "À fermer.", "etiquette": "question"}'
    ```

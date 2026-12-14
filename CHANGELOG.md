@@ -3,6 +3,14 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
+## Non publié
+
+### Corrigé
+
+- **Signalements refusés (« le serveur des signalements l'a refusé (301) »)** : le site du projet redirigeait
+  l'adresse du relais. Le relais a une nouvelle adresse ; l'ancienne y mène encore, pour les versions déjà
+  installées.
+
 ## 0.7.3 — 2026-12-12 (version d'essai)
 
 ### Corrigé
