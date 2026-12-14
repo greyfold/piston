@@ -289,7 +289,7 @@ async function relayer(methode, url, json = null) {
   const attente = 800 - (Date.now() - derniereRequete);
   if (attente > 0) await new Promise((r) => { setTimeout(r, attente); });
   derniereRequete = Date.now();
-  const r = await api("POST", "/api/relais", json ? { methode, url, json } : { methode, url });
+  const r = await api("POST", "/relais", json ? { methode, url, json } : { methode, url });
   const chemin = url.split("?")[0];
   if (r.statut >= 400) throw new annonces.RouteCassee(`${methode} ${chemin} → HTTP ${r.statut}`);
   try {
