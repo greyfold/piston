@@ -270,10 +270,13 @@ fonctionnalites:
       - tests/test_cas_limites_web.py
     tests_interface:
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+      - tests/test_interface_comportement.py::test_connexion_ia_tentatives_annulation_et_reessayer
+      - tests/test_interface_comportement.py::test_connexion_ia_copier_le_lien
     cas_limites:
       - "Masquage strict : nom, adresse, téléphone, e-mail, naissance, AVS jamais transmis à l'IA ; aucun salaire plancher"
       - Timeout, sortie non JSON, schéma non respecté, fournisseur inconnu ou déconnecté
       - Bannière d'alerte IA déconnectée et modale de connexion
+      - "Lien de connexion qui ne s'ouvre pas : « Copier le lien » (presse-papiers, ou champ caché sans l'API), rien copié tant que le lien n'est pas reçu"
       - "Consommation : jetons notés à chaque appel réussi (rien sur un échec, ni message ni réponse gardés), entrée totale selon le fournisseur (cache inclus ou non), usage absent ou mal formé, base inaccessible sans casser la tâche, nom de tâche échappé (XSS)"
     controles_visuels:
       - Page Consommation de l'IA vide (état vide) puis remplie (chiffres, deux tableaux aux nombres alignés à droite) en clair, sombre et mobile

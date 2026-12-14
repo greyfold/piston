@@ -1032,3 +1032,65 @@ def test_connexion_ia_tentatives_annulation_et_reessayer(navigateur, reg, tmp_pa
             assert not erreurs["console"] and not erreurs["page"], erreurs
         finally:
             context.close()
+
+
+def test_connexion_ia_copier_le_lien(navigateur, reg, tmp_path, monkeypatch):
+    """Modale de connexion (`_connexion_ia.html`) : « Copier le lien » met l'adresse de connexion dans le
+    presse-papiers (quand le navigateur ne s'ouvre pas, elle se colle à la main), par l'API de la page ou, sans
+    elle, par un champ caché ; un lien pas encore reçu ne copie rien, et une nouvelle tentative efface le retour."""
+    lien_ok = "https://exemple.invalid/connexion?code=true&state=abc"
+    etats = iter([{"etat": "preparation", "tentative": "t1"},
+                  {"etat": "attente_code", "tentative": "t2", "url": lien_ok},
+                  {"etat": "attente_appareil", "tentative": "t3", "url": lien_ok, "code": "ABCD-EFGH"}])
+    courant = {"v": {}}
+
+    def demarrer(route):
+        courant["v"] = next(etats)
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(courant["v"]))
+
+    def suivi(route):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(courant["v"]))
+
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            context.grant_permissions(["clipboard-read", "clipboard-write"], origin=srv.url)
+            page.route("**/ia/connexion/*/demarrer*", demarrer)
+            page.route("**/ia/connexion/etat", suivi)
+            page.route("**/ia/connexion/annuler", lambda r: r.fulfill(
+                status=200, content_type="application/json", body=json.dumps({"etat": "annulee"})))
+            page.goto(f"{srv.url}/ia", wait_until="networkidle")
+            modale = page.locator("dialog#modale-ia")
+            bloc = modale.locator("[data-pour=attente_code]")
+            retour = bloc.locator("[data-lien-copie]")
+
+            # Lien pas encore reçu : le bouton ne copie rien.
+            page.evaluate("() => window.ouvrirConnexionIA('claude', 'Claude')")
+            expect(modale.locator("[data-pour=preparation]")).to_be_visible()
+            page.evaluate("() => navigator.clipboard.writeText('avant')")
+            page.evaluate("() => document.querySelector('[data-pour=attente_code] [data-copier-lien]').click()")
+            assert retour.inner_text() == "" and page.evaluate("() => navigator.clipboard.readText()") == "avant"
+            modale.locator("[data-annuler]").click()
+
+            # Mode « code » : l'adresse entière part dans le presse-papiers.
+            page.evaluate("() => window.ouvrirConnexionIA('claude', 'Claude')")
+            expect(bloc.locator("[data-lien-connexion]")).to_have_attribute("href", lien_ok)
+            bouton = bloc.locator("[data-copier-lien]")
+            expect(bouton).to_be_visible()
+            bouton.click()
+            expect(retour).to_have_text("Lien copié : colle-le dans ton navigateur.")
+            assert page.evaluate("() => navigator.clipboard.readText()") == lien_ok
+            modale.locator("[data-annuler]").click()
+
+            # Mode « appareil », sans l'API du presse-papiers (vue web) : copie par un champ caché, retiré ensuite.
+            page.evaluate("() => Object.defineProperty(navigator, 'clipboard', {value: undefined, configurable: true})")
+            page.evaluate("() => window.ouvrirConnexionIA('codex', 'Codex')")
+            appareil = modale.locator("[data-pour=attente_appareil]")
+            expect(appareil.locator("[data-lien-connexion]")).to_have_attribute("href", lien_ok)
+            assert bloc.locator("[data-lien-copie]").inner_text() == ""     # vidé à la nouvelle tentative
+            appareil.locator("[data-copier-lien]").click()
+            expect(appareil.locator("[data-lien-copie]")).to_have_text(re.compile(r"^(Lien copié|La copie n'a pas marché)"))
+            assert modale.locator("textarea").count() == 0
+            assert not erreurs["console"] and not erreurs["page"], erreurs
+        finally:
+            context.close()
