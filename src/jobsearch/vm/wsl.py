@@ -264,12 +264,12 @@ def shell(script, timeout=600, root=False, **kw):
 
 def _image(dossier):
     """L'image Ubuntu de Canonical pour WSL, somme SHA-256 vérifiée contre SHA256SUMS (HTTPS)."""
-    import httpx
     v = _vm()
     nom = "ubuntu-noble-wsl-%s-wsl.rootfs.tar.gz" % architecture()
     dossier.mkdir(parents=True, exist_ok=True)
     cible = dossier / nom
-    with httpx.Client(timeout=60, follow_redirects=True) as http:
+    from .. import reseau
+    with reseau.externe(timeout=60, follow_redirects=True) as http:
         sommes = http.get(IMAGES + "SHA256SUMS").text
         attendue = next((l.split()[0] for l in sommes.splitlines() if l.strip().endswith(nom)), None)
         if not attendue:

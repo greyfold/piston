@@ -50,7 +50,8 @@ def _plier(t):
 
 
 def _client():
-    return httpx.Client(timeout=15, headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"})
+    from . import reseau
+    return reseau.externe(timeout=15, headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"})
 
 
 def _ville_annonce(f):

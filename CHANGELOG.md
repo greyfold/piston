@@ -3,6 +3,20 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
+## Prochaine version
+
+### Corrigé
+
+- **Windows : « Le superviseur de l'application s'est arrêté (code 1) » sur certains PC d'entreprise** :
+  l'application lisait les réglages réseau de l'ordinateur (proxy, certificats) et s'arrêtait au lancement quand
+  ils étaient inutilisables pour elle (proxy SOCKS, fichier de certificats introuvable). Les échanges internes à
+  l'application (tableau de bord, machine virtuelle) ignorent maintenant ces réglages et ne passent plus par le
+  proxy de l'entreprise ; les accès à Internet le suivent quand il est utilisable, et s'en passent sinon.
+- **Un superviseur qui ne démarre pas le dit** : au lieu de s'arrêter sur un simple « code 1 », il affiche l'erreur,
+  en écrit le détail dans `logs/superviseur.log`, et « Réessayer » relance son démarrage. Une erreur plus grave
+  (Python incomplet, module manquant) est écrite dans `logs/superviseur-erreurs.log`, dont l'écran donne la
+  dernière ligne, sous Windows comme sur Mac.
+
 ## 0.7.3 — 2026-12-12 (version d'essai)
 
 ### Corrigé

@@ -771,6 +771,7 @@ fonctionnalites:
       - src/jobsearch/__main__.py
       - src/jobsearch/cli.py
       - src/jobsearch/superviseur.py
+      - src/jobsearch/reseau.py
       - src/jobsearch/hote/*.py
       - plateformes/**
       - scripts/construire-app.sh
@@ -782,6 +783,7 @@ fonctionnalites:
       - tests/test_plateformes.py
       - tests/test_hote.py
       - tests/test_superviseur.py
+      - tests/test_reseau.py
       - tests/test_cli_travailleur.py
       - tests/test_outlook.py
     tests_interface: []
@@ -789,6 +791,8 @@ fonctionnalites:
       - Code commun strictement indépendant de l'OS (aucun import fcntl/msvcrt/winreg/osascript hors hote/ et vm/)
       - Parité exacte de l'interface et des LIBELLES entre macos, windows et linux
       - "Cycle de vie superviseur : adoption/remplacement de port, arrêt propre VM, encodage UTF-8"
+      - "Réglages réseau d'un PC d'entreprise (proxy SOCKS, schéma inconnu, certificats absents) : aucun client HTTP ne plante, localhost jamais par le proxy"
+      - "Superviseur qui ne peut pas démarrer : erreur dite à l'écran, trace dans logs/superviseur.log, « Réessayer » et « Quitter » obéis"
     hors_automate:
       - "Construction Mac : `plateformes/macos/construire.sh --ouvrir`"
       - "Recette de parité Windows : `plateformes/windows/RECETTE.md`"
