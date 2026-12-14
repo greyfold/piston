@@ -33,12 +33,18 @@ pub fn lancer(app: &AppHandle) {
         return;
     }
     let _ = std::fs::create_dir_all(&c.donnees);
+    // La sortie d'erreur du Python (une trace d'exception, un module manquant…) va dans un fichier, vidé à chaque
+    // lancement : si le superviseur meurt, sa dernière ligne explique pourquoi (voir `termine`).
+    let erreurs = std::fs::create_dir_all(c.donnees.join("logs"))
+        .and_then(|_| std::fs::File::create(fichier_erreurs(app)))
+        .map(Stdio::from)
+        .unwrap_or_else(|_| Stdio::null());
     let mut cmd = Command::new(&c.python);
     cmd.args(["-m", "jobsearch", "superviseur", "--hote", "127.0.0.1", "--port", &c.port.to_string()])
         .current_dir(&c.donnees)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(erreurs)
         .env("JOBSEARCH_HOME", &c.racine)
         .env("JOBSEARCH_DATA", &c.donnees)
         .env("JOBSEARCH_PORT", c.port.to_string())
@@ -212,7 +218,61 @@ fn termine(app: &AppHandle) {
         return;
     }
     e.tableau_pret.store(false, Ordering::SeqCst);
-    navigation::ecran(app, "erreur", &format!(
-        "Le superviseur de l'application s'est arrêté (code {}). Réessaie, ou réinstalle l'application si cela persiste.",
-        code.map(|c| c.to_string()).unwrap_or_else(|| "?".into())), None);
+    let code = code.map(|c| c.to_string()).unwrap_or_else(|| "?".into());
+    let message = match derniere_erreur(&fichier_erreurs(app)) {
+        Some(cause) => format!(
+            "Le superviseur de l'application s'est arrêté (code {code}) : {cause} Réessaie, ou réinstalle l'application \
+             si cela persiste. Le détail est dans {}.", fichier_erreurs(app).display()),
+        None => format!(
+            "Le superviseur de l'application s'est arrêté (code {code}). Réessaie, ou réinstalle l'application si cela \
+             persiste."),
+    };
+    navigation::ecran(app, "erreur", &message, None);
+}
+
+fn fichier_erreurs(app: &AppHandle) -> std::path::PathBuf {
+    app.state::<Enveloppe>().chemins.donnees.join("logs").join("superviseur-erreurs.log")
+}
+
+/// La dernière ligne non vide de la sortie d'erreur (« ModuleNotFoundError: No module named 'x' »), bornée.
+fn derniere_erreur(fichier: &std::path::Path) -> Option<String> {
+    let octets = std::fs::read(fichier).ok()?;
+    derniere_ligne(&String::from_utf8_lossy(&octets))
+}
+
+fn derniere_ligne(texte: &str) -> Option<String> {
+    let ligne = texte.lines().map(str::trim).filter(|l| !l.is_empty()).last()?;
+    let mut court: String = ligne.chars().take(300).collect();
+    if court.chars().count() < ligne.chars().count() {
+        court.push('…');
+    }
+    if !court.ends_with(['.', '…']) {
+        court.push('.');
+    }
+    Some(court)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::derniere_ligne;
+
+    #[test]
+    fn derniere_ligne_d_une_trace() {
+        let trace = "Traceback (most recent call last):\r\n  File \"x.py\", line 1\r\nModuleNotFoundError: No module named 'httpx'\r\n\r\n";
+        assert_eq!(derniere_ligne(trace).as_deref(), Some("ModuleNotFoundError: No module named 'httpx'."));
+    }
+
+    #[test]
+    fn rien_quand_vide() {
+        assert_eq!(derniere_ligne(""), None);
+        assert_eq!(derniere_ligne("\n  \n"), None);
+    }
+
+    #[test]
+    fn ligne_bornee() {
+        let longue = "é".repeat(500);
+        let r = derniere_ligne(&longue).unwrap();
+        assert_eq!(r.chars().count(), 301);
+        assert!(r.ends_with('…'));
+    }
 }

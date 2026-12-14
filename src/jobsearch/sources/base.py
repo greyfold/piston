@@ -12,7 +12,6 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 
-import httpx
 
 AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " \
         "Chrome/131.0 Safari/537.36"
@@ -55,9 +54,10 @@ class ConfigurationRequise(RouteCassee):
 class Client:
     def __init__(self, pause=0.8, timeout=20.0, transport=None):
         self.pause = pause
-        self.http = httpx.Client(timeout=timeout, follow_redirects=True, transport=transport,
-                                 headers={"User-Agent": AGENT, "Accept": "application/json",
-                                          "Accept-Language": "fr-CH,fr;q=0.9,en;q=0.8"})
+        from .. import reseau
+        self.http = reseau.externe(timeout=timeout, follow_redirects=True, transport=transport,
+                                   headers={"User-Agent": AGENT, "Accept": "application/json",
+                                            "Accept-Language": "fr-CH,fr;q=0.9,en;q=0.8"})
         self._dernier = 0.0
         self.requetes = 0
 

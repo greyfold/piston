@@ -250,3 +250,83 @@ def test_demarrage_de_la_vm_garde_plus_longue_que_ses_etapes(tmp_path, monkeypat
     fini = threading.Event()
     assert b.s.demarrer_vm(ensuite=fini.set) and fini.wait(3)
     assert gardes == [sup.DELAI_DEMARRAGE_VM] and sup.DELAI_DEMARRAGE_VM >= 3600 + 1800 + 2 * 900 + 1800
+
+
+# --- Démarrage impossible : l'erreur dite à l'écran, jamais un simple « code 1 » ------------------------------
+
+
+def test_en_panne_dit_l_erreur_et_attend_reessayer(tmp_path):
+    lignes = []
+    r = sup.en_panne(ValueError("Unknown scheme for proxy URL"), entree=['{"ordre": "reessayer"}\n'],
+                     ecrire=lignes.append, donnees=tmp_path)
+    assert r is True
+    ev = json.loads(lignes[0])
+    assert ev["evenement"] == "tableau" and ev["pret"] is False
+    assert "ValueError: Unknown scheme for proxy URL" in ev["erreur"]
+    assert len(lignes) == 1                                   # pas de « fin » : on réessaie
+    journal = (tmp_path / "logs" / "superviseur.log").read_text(encoding="utf-8")
+    assert "démarrage impossible" in journal and "ValueError" in journal
+
+
+def test_en_panne_quitter_annonce_la_fin(tmp_path):
+    lignes = []
+    entree = ["", "pas du json\n", '"chaine"\n', '{"ordre": "rafraichir"}\n', '{"ordre": "quitter"}\n',
+              '{"ordre": "reessayer"}\n']
+    assert sup.en_panne(OSError("x"), entree=entree, ecrire=lignes.append, donnees=tmp_path) is False
+    assert [json.loads(l)["evenement"] for l in lignes] == ["tableau", "fin"]
+
+
+def test_en_panne_fin_de_l_entree(tmp_path):
+    lignes = []
+    assert sup.en_panne(ImportError("socksio"), entree=[], ecrire=lignes.append, donnees=tmp_path) is False
+    assert json.loads(lignes[-1])["evenement"] == "fin"
+
+
+def test_en_panne_message_borne_et_enveloppe_morte(tmp_path):
+    lignes = []
+    sup.en_panne(ValueError("é" * 2000), entree=[], ecrire=lignes.append, donnees=tmp_path)
+    assert len(json.loads(lignes[0])["erreur"]) < 500
+
+    def morte(ligne):
+        raise OSError("tube fermé")
+    assert sup.en_panne(ValueError("x"), entree=[], ecrire=morte, donnees=tmp_path) is False
+
+
+def test_en_panne_journal_impossible(tmp_path):
+    fichier = tmp_path / "fichier"
+    fichier.write_text("")                                   # « logs » ne peut pas être créé dessous
+    lignes = []
+    assert sup.en_panne(ValueError("x"), entree=[], ecrire=lignes.append, donnees=fichier) is False
+    assert json.loads(lignes[0])["evenement"] == "tableau"
+
+
+def test_commande_ne_s_arrete_plus_sur_une_erreur_de_demarrage(monkeypatch, tmp_path):
+    essais = []
+
+    class Superviseur:
+        def __init__(self, port, hote_web):
+            essais.append(port)
+            if len(essais) == 1:
+                raise ValueError("Unknown scheme for proxy URL URL('socks4://proxy:1080')")
+            self.donnees = tmp_path
+
+        def journal(self, texte):
+            pass
+
+        def boucle(self):
+            return 0
+
+    pannes = []
+    monkeypatch.setattr(sup, "Superviseur", Superviseur)
+    monkeypatch.setattr(sup, "en_panne", lambda e: pannes.append(e) or True)
+    monkeypatch.setattr("signal.signal", lambda *a: None)
+    assert sup.commande(port=8775) == 0
+    assert len(essais) == 2 and isinstance(pannes[0], ValueError)
+
+
+def test_commande_quitte_proprement_si_on_ne_reessaie_pas(monkeypatch):
+    def jamais(port, hote_web):
+        raise ImportError("socksio")
+    monkeypatch.setattr(sup, "Superviseur", jamais)
+    monkeypatch.setattr(sup, "en_panne", lambda e: False)
+    assert sup.commande(port=8775) == 0

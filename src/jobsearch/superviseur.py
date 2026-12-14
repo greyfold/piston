@@ -40,7 +40,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import hote
+from . import hote, reseau
 
 DELAI_PASSAGE = 6 * 3600        # une douzaine d'étapes bornées à 900 s, plus un appel à l'IA : au pire ~6 h
 DELAI_COMMANDE = 3600
@@ -72,7 +72,7 @@ class Superviseur:
         self.base = "http://localhost:%d/" % port
         self._ecrire = ecrire or self._vers_stdout
         self._lancer = lancer or self._python
-        self.http = http or httpx.Client(timeout=3)
+        self.http = http or reseau.local(timeout=3)
         self.dormir = dormir
         self._verrou = threading.RLock()
         self._sortie = threading.Lock()
@@ -541,9 +541,54 @@ def processus_sur_le_port(port):
     return trouves[0] if len(trouves) == 1 else None
 
 
+def en_panne(erreur, entree=None, ecrire=None, donnees=None):
+    """Le superviseur ne démarre pas (un réglage de l'ordinateur, un fichier manquant…). Au lieu de s'arrêter, ce
+    qui ne laisserait à l'écran qu'un « code 1 », il écrit la trace dans logs/superviseur.log, dit l'erreur à
+    l'enveloppe, puis attend son ordre. Rend True pour « reessayer », False pour « quitter » ou la fin de l'entrée."""
+    import traceback
+    sortie = ecrire or (lambda ligne: (sys.stdout.write(ligne + "\n"), sys.stdout.flush()))
+    try:
+        if donnees is None:
+            from .config import DATA as donnees
+        (Path(donnees) / "logs").mkdir(parents=True, exist_ok=True)
+        with open(Path(donnees) / "logs" / "superviseur.log", "a", encoding="utf-8") as f:
+            f.write("%s démarrage impossible :\n%s" % (time.strftime("%Y-%m-%d %H:%M:%S"), "".join(
+                traceback.format_exception(erreur))))
+    except Exception:
+        pass
+    texte = ("Le superviseur de l'application ne démarre pas : %s: %s. Réessaie ; si cela persiste, le détail est "
+             "dans logs/superviseur.log." % (type(erreur).__name__, str(erreur)[:300]))
+    try:
+        sortie(json.dumps({"evenement": "tableau", "pret": False, "erreur": texte}, ensure_ascii=False))
+        for ligne in (sys.stdin if entree is None else entree):
+            try:
+                o = json.loads(ligne).get("ordre")
+            except (ValueError, AttributeError):
+                continue
+            if o == "reessayer":
+                return True
+            if o == "quitter":
+                break
+        sortie(json.dumps({"evenement": "fin"}))
+    except (OSError, ValueError):
+        pass                                           # l'enveloppe n'écoute plus
+    return False
+
+
 def commande(port=8775, hote_web="127.0.0.1"):
     import signal
-    s = Superviseur(port=port, hote_web=hote_web)
+    for flux in (sys.stdout, sys.stdin):
+        try:
+            flux.reconfigure(encoding="utf-8")         # l'enveloppe lit et écrit de l'UTF-8
+        except (AttributeError, ValueError):
+            pass
+    while True:
+        try:
+            s = Superviseur(port=port, hote_web=hote_web)
+            break
+        except Exception as e:
+            if not en_panne(e):
+                return 0
 
     def termine(signum, frame):
         # L'enveloppe se termine sans avoir demandé la fermeture (macOS ferme la session…) : ce que le
@@ -553,10 +598,5 @@ def commande(port=8775, hote_web="127.0.0.1"):
     for nom in ("SIGTERM", "SIGHUP"):
         if hasattr(signal, nom):
             signal.signal(getattr(signal, nom), termine)
-    for flux in (sys.stdout, sys.stdin):
-        try:
-            flux.reconfigure(encoding="utf-8")         # l'enveloppe lit et écrit de l'UTF-8
-        except (AttributeError, ValueError):
-            pass
     s.journal("superviseur lancé (port %d, données %s)" % (port, s.donnees))
     return s.boucle()
