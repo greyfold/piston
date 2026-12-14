@@ -824,6 +824,10 @@ body.fenetre-mac dialog.volet { padding-top: var(--barre-fenetre); }
 .menu-principal { flex: 1 1 auto; display: flex; flex-direction: column; }
 .menu-lateral ul.pied-menu { margin-top: auto; padding-top: .6rem; border-top: 1px solid var(--bord); }
 .actions-menu { display: contents; }
+/* Sections du menu (Nexus ResponsiveNavLink) : un trait sous les espaces de travail, puis des groupes de liens
+   sous un titre .section-base (version web, où les réglages sont dans le menu). */
+.menu-lateral .sections-menu { margin-top: .6rem; border-top: 1px solid var(--bord); }
+.menu-lateral .titre-menu { margin: .9rem 0 .2rem; padding: 0 .75rem 0 .85rem; font-size: .72rem; }
 .menu-lateral a.lien-reglages-etroit, .menu-lateral .bouton-signaler-etroit { display: none; }
 .menu-lateral a, .bouton-notifications, .bouton-menu {
   display: flex; align-items: center; gap: .6rem; padding: .45rem .75rem .45rem .65rem; margin: 1px 0;
@@ -879,6 +883,8 @@ body.fenetre-mac dialog.volet { padding-top: var(--barre-fenetre); }
   .menu-lateral a { white-space: nowrap; border-left: 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; }
   .menu-lateral a.actif, .menu-lateral a:hover { border-left-color: transparent; }
   .menu-lateral a.actif { border-bottom-color: var(--lien); }
+  .menu-lateral .sections-menu { display: flex; gap: .25rem; margin: 0 0 0 .25rem; padding-left: .25rem; border-top: 0; border-left: 1px solid var(--bord); }
+  .menu-lateral .titre-menu { display: none; }
 }
 p.fil { margin: 0 0 .5rem; }
 

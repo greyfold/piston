@@ -300,36 +300,11 @@ function resumeAnnonces(donnees) {
       : h("p", { class: "muet" }, "Rien à trancher pour l'instant. Une nouvelle recherche, dans Offres, en trouvera peut-être d'autres."));
 }
 
-export function vueReglages(donnees) {
-  const manquants = etapesACompleter(donnees.profil).length > 0;
-  const groupes = [
-    ["Toi", [
-      ["#/recherche", "Ma recherche", "identite", "Ce que l'application sait de toi pour chercher, trier et écrire tes dossiers.", manquants],
-      ["#/parcours", "Ton parcours", "base", "Expériences, formations et compétences, tirées de ton CV et de tes mots ; export et import d'un fichier.", !(donnees.parcours && donnees.parcours.elements.length)],
-    ]],
-    ["Annonces", [
-      ["#/sources", "Sources d'annonces", "globe", "Les sites d'emploi que Piston lit pour toi.", false],
-      ["#/recherche/pretri", "Pré-tri", "pretri", "Les annonces et les intitulés écartés d'office, avant toute note.", false],
-    ]],
-    ["IA", [
-      ["#/cles-ia", "Clés d'IA", "ia", "Ta clé Claude, ChatGPT, Gemini ou Grok, chiffrée dans ton coffre.", false],
-      ["#/consommation", "Consommation de l'IA", "consommation", "Les jetons que l'IA a utilisés pour toi, par tâche et par modèle.", false],
-    ]],
-    ["Compte", [["#/compte", "Ton compte", "cadenas", "Mot de passe, clé de récupération, export et suppression.", false]]],
-  ];
-  return [
-    ...entete("Réglages", "Ton profil, tes sources d'annonces, l'IA et ton compte."),
-    groupes.map(([titre, lignes], i) => h("section", { class: "groupe-reglages", "aria-labelledby": `groupe-${i + 1}` },
-      h("h2", { class: "section-base", id: `groupe-${i + 1}` }, titre),
-      h("ul", { class: "reglages-liste" }, lignes.map((l) => ligneLien(...l))))),
-  ];
-}
-
 /** Ma recherche : ses étapes en lignes de réglage (profil_etapes.html). */
 export function vueRecherche(donnees) {
   const manquants = etapesACompleter(donnees.profil);
   return [
-    ...entete("Ma recherche", "Ce que l'application sait de toi pour chercher, trier et écrire tes dossiers ; chiffré dans ton coffre.", ["#/reglages", "Réglages"]),
+    ...entete("Ma recherche", "Ce que l'application sait de toi pour chercher, trier et écrire tes dossiers ; chiffré dans ton coffre."),
     h("ul", { class: "reglages-liste" }, DEF.etapes.map((e) =>
       ligneLien(`#/recherche/${e.id}`, e.titre, e.id, e.resume, manquants.includes(e.id)))),
   ];
@@ -340,7 +315,7 @@ export function vueEtape(id, donnees) {
   const e = etape(id);
   if (!e) return null;
   return [
-    ...entete(e.titre, e.intro, ["#/recherche", "Ma recherche"]),
+    ...entete(e.titre, e.intro, id === "pretri" ? null : ["#/recherche", "Ma recherche"]),   // le pré-tri a son entrée de menu
     h("form", { class: "carte profil", autocomplete: "on", novalidate: true, dataset: { etape: id } },
       h("div", { class: "flash ko", "data-erreur": true, role: "alert", hidden: true }),
       h("div", { class: "grille-champs" }, e.champs.map((c) => champProfil(c, donnees.profil || {}))),
@@ -366,7 +341,7 @@ function aideClesIa(ouverte) {
     h("p", { class: "petit" }, "Quelques centimes par CV lu ou par dossier écrit, souvent moins d'un centime par annonce notée. "
       + "Quelques francs de crédit suffisent pour des semaines de recherche. Pour dépenser moins, choisis un modèle plus léger "
       + "dans la liste de ta clé (", FOURNISSEURS.map((f) => `${f.nom} : ${f.econome}`).join(" ; "), "). "
-      + "Le détail de tes appels est dans Réglages › « Consommation de l'IA »."),
+      + "Le détail de tes appels est dans « Consommation de l'IA »."),
     h("h3", { class: "section-base" }, "Obtenir une clé, en quatre étapes"),
     h("ol", { class: "petit" },
       h("li", {}, "Ouvre la console du fournisseur (lien « créer une clé » ci-dessous). Tu peux t'y connecter avec la même adresse que ton abonnement, mais sa facturation est séparée."),
@@ -385,7 +360,7 @@ export function vueClesIa(donnees) {
   const cles = donnees.cles_ia || {};
   const choisi = (donnees.ia || {}).fournisseur;
   return [
-    ...entete("Clés d'IA", "Ta clé reste chiffrée dans ton coffre : le serveur de Piston ne la voit jamais, seul ton fournisseur la reçoit.", ["#/reglages", "Réglages"]),
+    ...entete("Clés d'IA", "Ta clé reste chiffrée dans ton coffre : le serveur de Piston ne la voit jamais, seul ton fournisseur la reçoit."),
     aideClesIa(!Object.keys(cles).length),
     h("ul", { class: "reglages-liste" }, FOURNISSEURS.map((f) => {
       const k = cles[f.id];

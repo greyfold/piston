@@ -137,7 +137,6 @@
 <div data-vue-app hidden></div>
 
 <section data-vue="compte" hidden>
-  <a class="retour" href="#/reglages"><span data-icone="precedent"></span> Réglages</a>
   <h1 tabindex="-1">Ton compte</h1>
   <p class="muet">Connecté en tant que <span class="fort" data-identifiant></span>. <span data-version></span></p>
   <ul class="reglages-liste">
@@ -159,17 +158,35 @@
 <aside class="menu-lateral">
   <div class="tete-menu">
     <a class="marque" href="#/"><span class="logo-marque" aria-hidden="true"></span>piston</a>
-    <div class="actions-menu">
-      <a href="#/reglages" class="lien-reglages-etroit" aria-label="Réglages" data-nav="reglages"><span data-icone="reglages"></span></a>
-    </div>
   </div>
   <nav class="menu-principal" aria-label="Navigation principale">
     <ul>
       <li><a href="#/" data-nav="aujourdhui"><span data-icone="accueil"></span><span>Aujourd'hui</span></a></li>
       <li><a href="#/offres" data-nav="offres"><span data-icone="recherche"></span><span>Offres</span></a></li>
     </ul>
+    <!-- Les réglages, groupés sous leur titre, après un trait (pas de page Réglages dans la version web). -->
+    <div class="sections-menu">
+      <h2 class="section-base titre-menu" id="menu-toi">Toi</h2>
+      <ul aria-labelledby="menu-toi">
+        <li><a href="#/recherche" data-nav="recherche"><span data-icone="identite"></span><span>Ma recherche</span></a></li>
+        <li><a href="#/parcours" data-nav="parcours"><span data-icone="base"></span><span>Ton parcours</span></a></li>
+      </ul>
+      <h2 class="section-base titre-menu" id="menu-annonces">Annonces</h2>
+      <ul aria-labelledby="menu-annonces">
+        <li><a href="#/sources" data-nav="sources"><span data-icone="globe"></span><span>Sources d'annonces</span></a></li>
+        <li><a href="#/recherche/pretri" data-nav="pretri"><span data-icone="pretri"></span><span>Pré-tri</span></a></li>
+      </ul>
+      <h2 class="section-base titre-menu" id="menu-ia">IA</h2>
+      <ul aria-labelledby="menu-ia">
+        <li><a href="#/cles-ia" data-nav="cles-ia"><span data-icone="ia"></span><span>Clés d'IA</span></a></li>
+        <li><a href="#/consommation" data-nav="consommation"><span data-icone="consommation"></span><span>Consommation de l'IA</span></a></li>
+      </ul>
+      <h2 class="section-base titre-menu" id="menu-compte">Compte</h2>
+      <ul aria-labelledby="menu-compte">
+        <li><a href="#/compte" data-nav="compte"><span data-icone="cadenas"></span><span>Ton compte</span></a></li>
+      </ul>
+    </div>
     <ul class="pied-menu">
-      <li><a href="#/reglages" data-nav="reglages"><span data-icone="reglages"></span><span>Réglages</span></a></li>
       <li><button type="button" class="bouton-menu" data-deconnecter><span data-icone="fin"></span><span class="libelle">Se déconnecter</span></button></li>
     </ul>
   </nav>

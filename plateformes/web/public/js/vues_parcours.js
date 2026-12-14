@@ -153,7 +153,7 @@ export function vueParcours(donnees, ui = {}) {
   const n = pc.elements.length;
   const tete = entete("Ton parcours", vide
     ? "L'IA range ton CV, puis te pose des questions, expérience après expérience, pour faire ressortir tes réalisations. Cette base, avec tes mots, sert ensuite à noter les annonces et à écrire tes CV et tes lettres."
-    : "", ["#/reglages", "Réglages"]);
+    : "");
 
   const ajout = ui.ajout ? h("section", { class: "carte", "aria-labelledby": "ajout-titre" },
     h("h2", { id: "ajout-titre" }, "Ajouter un élément"), formulaireAjout(pc, ui.ajout),
@@ -233,7 +233,7 @@ export function vueConsommation(donnees) {
   }
   const nombre = (n) => n.toLocaleString("fr-CH");
   return [
-    ...entete("Consommation de l'IA", "Les jetons que ton IA a utilisés pour toi, par tâche et par modèle. Ton fournisseur te les facture sur ton compte chez lui ; Piston ne voit rien de cette facture.", ["#/reglages", "Réglages"]),
+    ...entete("Consommation de l'IA", "Les jetons que ton IA a utilisés pour toi, par tâche et par modèle. Ton fournisseur te les facture sur ton compte chez lui ; Piston ne voit rien de cette facture."),
     liste.length ? h("div", {}, h("div", { class: "tableau" }, h("table", {},
       h("thead", {}, h("tr", {}, ["Tâche", "Modèle", "Appels", "Jetons lus", "Jetons écrits"].map((t) => h("th", { scope: "col" }, t)))),
       h("tbody", {}, [...parTache].map(([k, v]) => {

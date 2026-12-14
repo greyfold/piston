@@ -205,7 +205,7 @@ Pour essayer en local : un `config.php` avec `'dsn' => 'sqlite:/chemin/piston.db
 
 1. **Serveur** : comptes, sessions, coffre, relais, limites, tests. ✔
 2. **Coffre côté navigateur** : dérivation, chiffrement, clé de récupération, synchronisation (fusion à trois voies entre appareils), export ; écrans du compte. ✔
-3. **Interface** (design system Nexus) : menu latéral, Aujourd'hui (« Bien démarrer »), Réglages, Ma recherche (profil compatible avec l'app de bureau), Clés d'IA (test direct chez le fournisseur), Ton compte. ✔
+3. **Interface** (design system Nexus) : menu latéral (réglages groupés dans le menu, sans page Réglages), Aujourd'hui (« Bien démarrer »), Ma recherche (profil compatible avec l'app de bureau), Clés d'IA (test direct chez le fournisseur), Ton compte. ✔
 4. **IA et Ton parcours** : moteur dans le navigateur (quatre fournisseurs, coordonnées masquées,
    consommation), import du CV (PDF, Word, texte), entretien, base d'expérience, export et import. ✔
 5. **Sources et offres** : Job-Room, jobup.ch et jobs.ch par le relais ; ingestion, doublons, pré-tri (et son

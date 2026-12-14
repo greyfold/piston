@@ -13,7 +13,7 @@ const CONSOMMATION_MAX = 500;
 export function moteurChoisi(donnees) {
   const id = (donnees.ia || {}).fournisseur;
   const k = id && (donnees.cles_ia || {})[id];
-  if (!k || !k.cle) throw new MoteurImpossible("Ajoute d'abord une clé d'IA dans Réglages › Clés d'IA.");
+  if (!k || !k.cle) throw new MoteurImpossible("Ajoute d'abord une clé d'IA dans « Clés d'IA ».");
   return { id, cle: k.cle, modele: k.modele || "", nom: fournisseur(id).nom };
 }
 

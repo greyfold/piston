@@ -1,5 +1,5 @@
 // Les écrans du compte (connexion, création, clé de récupération, mot de passe oublié), puis l'application
-// ouverte : menu latéral et vues (vues.js) choisies par l'adresse (#/reglages, #/recherche/identite…).
+// ouverte : menu latéral et vues (vues.js) choisies par l'adresse (#/offres, #/recherche/identite…).
 // Aucune donnée personnelle dans le DOM au-delà de l'écran affiché ; la clé du coffre ne vit qu'en mémoire.
 
 import { creerApi, ErreurApi } from "./api.js";
@@ -8,7 +8,7 @@ import { normaliserIdentifiant, Session } from "./coffre.js";
 import { Reprise } from "./reprise.js";
 import { enregistrerEtape, ProfilInvalide } from "./profil.js";
 import { fournisseur, nettoyerCle, prefixeDouteux, testerCle } from "./ia.js";
-import { icone, poserIcones, vueAujourdhui, vueClesIa, vueEtape, vueRecherche, vueReglages } from "./vues.js";
+import { icone, poserIcones, vueAujourdhui, vueClesIa, vueEtape, vueRecherche } from "./vues.js";
 import { vueConsommation, vueParcours } from "./vues_parcours.js";
 import { executer, MoteurImpossible, noter } from "./moteur.js";
 import * as parcours from "./parcours.js";
@@ -185,25 +185,27 @@ function modeApplication(oui) {
 const VUES = {
   aujourdhui: { titre: "Aujourd'hui", nav: "aujourdhui", rendre: vueAujourdhui },
   offres: { titre: "Offres", nav: "offres", rendre: (d) => vueOffres(d, ui.filtres, ui) },
-  sources: { titre: "Sources d'annonces · Réglages", nav: "reglages", rendre: vueSources },
-  reglages: { titre: "Réglages", nav: "reglages", rendre: vueReglages },
-  recherche: { titre: "Ma recherche · Réglages", nav: "reglages", rendre: vueRecherche },
-  "cles-ia": { titre: "Clés d'IA · Réglages", nav: "reglages", rendre: vueClesIa },
-  parcours: { titre: "Ton parcours · Réglages", nav: "reglages", rendre: (d) => vueParcours(d, ui) },
-  consommation: { titre: "Consommation de l'IA · Réglages", nav: "reglages", rendre: vueConsommation },
-  compte: { titre: "Ton compte · Réglages", nav: "reglages", statique: true },
+  recherche: { titre: "Ma recherche", nav: "recherche", rendre: vueRecherche },
+  parcours: { titre: "Ton parcours", nav: "parcours", rendre: (d) => vueParcours(d, ui) },
+  sources: { titre: "Sources d'annonces", nav: "sources", rendre: vueSources },
+  "cles-ia": { titre: "Clés d'IA", nav: "cles-ia", rendre: vueClesIa },
+  consommation: { titre: "Consommation de l'IA", nav: "consommation", rendre: vueConsommation },
+  compte: { titre: "Ton compte", nav: "compte", statique: true },
 };
 
-/** La vue de l'adresse : #/ (Aujourd'hui), #/reglages, #/recherche, #/recherche/<étape>, #/cles-ia, #/compte. */
+/** La vue de l'adresse : #/ (Aujourd'hui), #/offres, #/recherche, #/recherche/<étape>, #/cles-ia, #/compte… ;
+ *  une adresse inconnue (dont l'ancienne #/reglages) mène à Aujourd'hui. */
 function afficher({ garderDefilement = false } = {}) {
   if (!session) return;
   const [nom = "", sous = ""] = location.hash.replace(/^#\/?/, "").split("/");
   let vue = VUES[nom || "aujourdhui"] || VUES.aujourdhui;
   let noeuds = null;
   let titre = vue.titre;
+  let nav = vue.nav;
   if (nom === "recherche" && sous) {
     noeuds = vueEtape(sous, session.donnees);
-    if (noeuds) titre = `${noeuds[1].textContent} · Ma recherche · Réglages`;
+    if (noeuds) titre = sous === "pretri" ? noeuds[1].textContent : `${noeuds[1].textContent} · Ma recherche`;
+    if (sous === "pretri") nav = "pretri";
   } else if (nom === "annonce" && sous) {
     vue = VUES.offres;
     noeuds = vueAnnonce(session.donnees, sous, ui);
@@ -229,10 +231,16 @@ function afficher({ garderDefilement = false } = {}) {
   }
   document.title = `${titre} · Piston`;
   for (const a of $$("aside.menu-lateral [data-nav]")) {
-    const actif = a.dataset.nav === vue.nav;
+    const actif = a.dataset.nav === nav;
     a.classList.toggle("actif", actif);
-    if (actif) a.setAttribute("aria-current", nom === "reglages" || nom === "" ? "page" : "true");
+    if (actif) a.setAttribute("aria-current", sous && nav !== "pretri" ? "true" : "page");
     else a.removeAttribute("aria-current");
+  }
+  // Écran étroit : le menu est une barre qui défile ; le lien de la page ouverte y reste visible.
+  const barre = $("aside.menu-lateral nav");
+  const ouvert = $("aside.menu-lateral a.actif");
+  if (barre && ouvert && barre.scrollWidth > barre.clientWidth) {
+    barre.scrollLeft = ouvert.offsetLeft - (barre.clientWidth - ouvert.offsetWidth) / 2;
   }
   if (!garderDefilement) {
     window.scrollTo(0, 0);

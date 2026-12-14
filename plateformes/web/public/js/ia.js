@@ -293,7 +293,7 @@ const SANS_CREDIT = /credit balance|insufficient[_ ]quota|billing|exceeded your 
  */
 export async function appeler(id, cle, modele, t, fetchFn = globalThis.fetch.bind(globalThis), delaiMs = 600000) {
   if (!fournisseur(id)) throw new ErreurIA("cle", "Fournisseur d'IA inconnu.");
-  if (!modele) throw new ErreurIA("cle", "Aucun modèle choisi : teste ta clé dans Réglages › Clés d'IA.");
+  if (!modele) throw new ErreurIA("cle", "Aucun modèle choisi : teste ta clé dans « Clés d'IA ».");
   let dernier = "";
   for (const avecSchema of [true, false]) {
     const [adresse, entetes, corps] = requete(id, cle, modele, t, avecSchema);
@@ -321,13 +321,13 @@ export async function appeler(id, cle, modele, t, fetchFn = globalThis.fetch.bin
         continue;
       }
       if (r.status === 401 || r.status === 403 || (id === "gemini" && r.status === 400 && /api key/i.test(detail))) {
-        throw new ErreurIA("cle", `${editeur} refuse ta clé : remplace-la dans Réglages › Clés d'IA.`, r.status);
+        throw new ErreurIA("cle", `${editeur} refuse ta clé : remplace-la dans « Clés d'IA ».`, r.status);
       }
       if (r.status === 429 || r.status === 402 || r.status === 529 || r.status === 503) {
         throw new ErreurIA("quota", `${editeur} limite les appels (quota ou surcharge) : réessaie dans quelques minutes.`, r.status);
       }
       if (r.status === 404 || /model/i.test(detail) && /not.?found|does not exist|invalid/i.test(detail)) {
-        throw new ErreurIA("modele", `${editeur} ne connaît pas le modèle « ${modele} » pour ta clé : choisis-en un autre dans Réglages › Clés d'IA.`, r.status);
+        throw new ErreurIA("modele", `${editeur} ne connaît pas le modèle « ${modele} » pour ta clé : choisis-en un autre dans « Clés d'IA ».`, r.status);
       }
       throw new ErreurIA("fournisseur", `${editeur} a répondu par une erreur (${r.status})${detail ? ` : « ${detail} »` : ""}.`, r.status);
     }

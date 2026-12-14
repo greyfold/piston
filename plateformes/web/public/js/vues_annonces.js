@@ -343,7 +343,7 @@ export function vueAjoutAnnonce() {
 export function vueSources(donnees) {
   const actives = new Set((donnees.recherche || {}).sources_actives || SOURCES.map((s) => s.id));
   return [
-    ...entete("Sources d'annonces", "Les sites d'emploi que Piston lit pour toi. Leurs pages publiques passent par le serveur de Piston, qui ne garde rien : ce que tu cherches et ce qui est trouvé reste chiffré dans ton coffre.", ["#/reglages", "Réglages"]),
+    ...entete("Sources d'annonces", "Les sites d'emploi que Piston lit pour toi. Leurs pages publiques passent par le serveur de Piston, qui ne garde rien : ce que tu cherches et ce qui est trouvé reste chiffré dans ton coffre."),
     h("form", { class: "carte formulaire", "data-sources": "" },
       champPuces("sources", "Sites à lire", SOURCES.map((s) => [s.id, s.nom]), [...actives], "sources"),
       h("ul", { class: "petit muet" }, SOURCES.map((s) => h("li", {}, `${s.nom} : ${s.nature}.`))),
