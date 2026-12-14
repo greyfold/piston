@@ -120,9 +120,9 @@ def test_preparation_donnees_personnelles_documents_et_compte_trousseau(reg, tmp
 
 
 def test_pause_action_requise_notification_et_reprise(web, reg, tmp_path, monkeypatch):
-    notifs, alertes = [], []
-    monkeypatch.setattr("jobsearch.notify.notifier", lambda titre, texte, urgent=False: notifs.append((titre, texte, urgent)))
-    monkeypatch.setattr("jobsearch.notify.alerte_action", lambda titre, texte: alertes.append((titre, texte)))
+    notifs = []
+    monkeypatch.setattr("jobsearch.notify.notifier",
+                        lambda titre, texte, urgent=False, lien="/", bouton=None: notifs.append((titre, texte, urgent, lien, bouton)))
     monkeypatch.setattr("jobsearch.dossier.mettre_a_date", lambda reg, emp: None)
 
     e = annonce(reg, statut="retenue", entreprise="Helvetia", titre="Responsable Produit")
@@ -156,7 +156,7 @@ def test_pause_action_requise_notification_et_reprise(web, reg, tmp_path, monkey
     agent_claude.relever(reg)
     assert agent_claude.lire(reg, t)["etat"] == "action_requise"
     assert notifs and "action requise" in notifs[-1][0] and notifs[-1][2] is True
-    assert alertes and "action requise" in alertes[-1][0]
+    assert notifs[-1][3] == "/postuler/%s" % e and notifs[-1][4]
 
     # Sur « Aujourd'hui », le statut rouge « non validée · action requise » et le message sont visibles.
     accueil = web.get("/?ensuite=1").text

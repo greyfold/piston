@@ -223,6 +223,60 @@ def bloc_preferences(reg, piece):
             "</preferences_apprises>") % (piece, profil.prenom(), "\n".join(lignes))
 
 
+RETOUCHES_DU_DOSSIER_MAX = 20     # retouches d'un dossier reprises quand il est refait, les plus anciennes d'abord
+
+
+def bloc_du_dossier(reg, emp, piece):
+    """Les retouches que la personne a faites sur ce dossier-ci et n'a pas annulées (gardées, ou encore à
+    valider : la pièce les contient), pour qu'un dossier refait, raccourci ou révisé ne les perde pas.
+    Les faits qu'elles apportent sont donnés comme vrais. Vide s'il n'y en a pas."""
+    _schema(reg)
+    rs = [_lue(r) for r in reg.cx.execute(
+        "SELECT * FROM retouches WHERE empreinte=? AND piece=? AND etat IN ('gardee', 'a_valider') ORDER BY id",
+        (emp, piece))][-RETOUCHES_DU_DOSSIER_MAX:]
+    lignes, faits = [], []
+    for r in rs:
+        for c in r["commentaires"]:
+            texte = re.sub(r"\s+", " ", c.get("texte") or "").strip()
+            if not texte:
+                continue
+            passage = re.sub(r"\s+", " ", c.get("passage") or "").strip()
+            lignes.append("- « %s »%s" % (texte, " (sur le passage : « %s »)" % passage[:300] if passage else ""))
+        if r.get("pourquoi"):
+            lignes.append("  Pourquoi : %s" % re.sub(r"\s+", " ", r["pourquoi"]).strip())
+        if r.get("resume"):
+            lignes.append("  Appliqué ainsi : %s" % re.sub(r"\s+", " ", r["resume"]).strip())
+        faits += [x for x in r["faits_nouveaux"] if x not in faits]
+    if not lignes:
+        return ""
+    bloc = ("<retouches_du_dossier piece=\"%s\">\nCe que %s a demandé en retouchant %s de ce dossier-ci, et gardé. "
+            "La nouvelle version doit toutes les respecter, sans qu'on ait à les redemander, sauf si elles "
+            "contredisent les règles du dossier ; les passages cités viennent d'une version précédente.\n%s"
+            % (piece, profil.prenom(), "le CV" if piece == "cv" else "la lettre", "\n".join(lignes)))
+    if faits:
+        bloc += ("\nFaits affirmés par %s dans ces retouches, vrais et utilisables :\n%s"
+                 % (profil.prenom(), "\n".join("- %s" % x for x in faits)))
+    return bloc + "\n</retouches_du_dossier>"
+
+
+def consignes_apprises(reg, piece, emp=None):
+    """Ce que les retouches apprennent à une nouvelle écriture d'une pièce : les retouches de ce dossier-ci
+    (s'il est donné), puis les préférences retenues pour tous les dossiers."""
+    blocs = [bloc_du_dossier(reg, emp, piece) if emp else "", bloc_preferences(reg, piece)]
+    return "\n\n".join(b for b in blocs if b)
+
+
+def integrer_au_dossier_refait(reg, emp):
+    """Le dossier est refait : les retouches encore à valider y sont reprises (`bloc_du_dossier`), elles
+    deviennent gardées. Les revenir en arrière n'aurait plus de sens : leur version d'avant est remplacée."""
+    _schema(reg)
+    n = reg.cx.execute("UPDATE retouches SET etat='gardee', decide_le=?, lu_le=COALESCE(lu_le, ?) "
+                       "WHERE empreinte=? AND etat='a_valider'", (maintenant(), maintenant(), emp)).rowcount
+    if n:
+        reg.noter(emp, "dossier refait · %d retouche(s) à valider reprise(s) et gardée(s)" % n)
+    return n
+
+
 def activer(reg, ident, actif):
     """Retient ou écarte une préférence (Réglages › Préférences d'écriture)."""
     _schema(reg)

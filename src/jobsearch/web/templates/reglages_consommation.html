@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import entete_reglage, etat_vide %}
+{% block contenu %}
+{% call entete_reglage(reglage) %}Les jetons que l'IA de ton abonnement a lus et écrits pour toi : ils comptent dans les limites de ton abonnement, rien n'est facturé en plus.{% endcall %}
+
+{% if conso.vide %}
+{{ etat_vide("consommation", "Aucun appel à l'IA pour l'instant", "Dès que l'IA note une annonce ou écrit un dossier, ses jetons s'affichent ici.") }}
+{% else %}
+<div class="chiffres" role="list" aria-label="Jetons utilisés">
+  {% for p in conso.periodes %}
+  <div class="chiffre" role="listitem" id="periode-{{ p.cle }}"><b>{{ p.total | jetons }}</b><span>jetons {{ p.libelle }} · {{ p.appels }} appel{{ 's' if p.appels != 1 }}</span></div>
+  {% endfor %}
+</div>
+
+<h2 class="section-base" id="par-tache">Par tâche, sur 30 jours</h2>
+{% if conso.taches %}
+<div class="tableau"><table>
+  <thead><tr><th>Tâche</th><th class="nb">Appels</th><th class="nb">Lus</th><th class="nb">Dont cache</th><th class="nb">Écrits</th><th class="nb">Total</th></tr></thead>
+  <tbody>{% for t in conso.taches %}
+    <tr><td>{{ t.libelle }}</td><td class="nb">{{ t.appels }}</td><td class="nb">{{ t.entree | jetons }}</td><td class="nb">{{ t.cache_lu | jetons }}</td><td class="nb">{{ t.sortie | jetons }}</td><td class="nb fort">{{ t.total | jetons }}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+
+<h2 class="section-base" id="par-modele">Par modèle, sur 30 jours</h2>
+<div class="tableau"><table>
+  <thead><tr><th>Modèle</th><th class="nb">Appels</th><th class="nb">Lus</th><th class="nb">Écrits</th><th class="nb">Total</th></tr></thead>
+  <tbody>{% for m in conso.modeles %}
+    <tr><td>{{ m.libelle }}</td><td class="nb">{{ m.appels }}</td><td class="nb">{{ m.entree | jetons }}</td><td class="nb">{{ m.sortie | jetons }}</td><td class="nb fort">{{ m.total | jetons }}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% else %}
+<p class="muet">Aucun appel à l'IA ces 30 derniers jours.</p>
+{% endif %}
+<p class="petit muet">« Lus » : ce que l'IA a reçu (consignes, ton profil, l'annonce), dont la part déjà en cache, plus légère pour ton abonnement. « Écrits » : ses réponses. Les sessions dans Chrome (formulaires, Indeed) ne donnent pas leurs comptes et n'y figurent pas.</p>
+{% endif %}
+{% endblock %}

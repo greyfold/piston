@@ -232,6 +232,20 @@
       <li><span class="fort">{{ o.titre }}</span><span class="muet">{{ o.entreprise }}{{ " · " ~ o.lieu if o.lieu }}</span></li>
       {% endfor %}
     </ul>
+    {# Sans contexte, le tri reste sommaire : le dire avant que la personne juge l'application sur ces offres. #}
+    <div class="apercu-accueil">
+      <p class="surtitre">À savoir</p>
+      <div class="ligne-apercu">
+        <span class="pastille">{{ icone("pretri") }}</span>
+        <div><p class="fort">Un premier tri, encore sommaire</p>
+          <p>Pour l'instant, l'application ne connaît que ton intitulé et tes lieux : elle ne peut pas encore dire quelles offres te correspondent vraiment.</p></div>
+      </div>
+      <div class="ligne-apercu">
+        <span class="pastille">{{ icone("criteres") }}</span>
+        <div><p class="fort">Plus tu en dis, plus le tri est juste</p>
+          <p>Les prochaines étapes, « Ton parcours » et « Ce qui compte pour toi », donnent ce contexte à ton IA : elle note alors chaque annonce comme tu le ferais.</p></div>
+      </div>
+    </div>
     <div class="actions-accueil centre">
       <form method="post" action="/bienvenue/terminer"><input type="hidden" name="suite" value="/profil/identite"><button class="bouton">Compléter mon profil</button></form>
       <form method="post" action="/bienvenue/terminer"><input type="hidden" name="suite" value="/"><button class="go grand">Voir mes offres {{ icone("suivant") }}</button></form>

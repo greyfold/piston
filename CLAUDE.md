@@ -9,6 +9,12 @@ Un seul dépôt pour tous les systèmes. Le code commun est à la racine (`src/j
 native, construction, installateur) et, côté Python, dans `src/jobsearch/hote/<os>.py` seulement.
 Aucun autre fichier ne dépend du système (`tests/test_plateformes.py` le vérifie).
 
+Branches : git flow (`.gitflow`, outil git-flow-next ; voir « Les branches » dans `README.md`).
+Tout travail part de `develop` dans `feature/<sujet>` ou `bugfix/<sujet>` ; jamais de commit direct
+sur `main` ni sur `develop`. Une publication passe par `version-X.Y.Z` (`git flow release`), une
+correction de la version publiée par `hotfix/X.Y.Z`. Une branche fusionnée est supprimée, avec son
+worktree.
+
 ## Règles
 
 - L'application est générique, pour n'importe quelle personne : aucun nom, aucune ville, aucun

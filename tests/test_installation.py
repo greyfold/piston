@@ -86,7 +86,7 @@ def test_accueil_recherche_ia_offres_puis_checklist(neuve, monkeypatch, reg):
     page = web.get("/bienvenue/recherche").text
     assert 'class="menu-lateral"' not in page and 'aria-current="step"' in page and "Ta recherche" in page
     assert page.index("Ta recherche") < page.index("Tes sources") < page.index("Ton IA") < page.index("Premières offres")
-    assert "Passer pour l'instant" in page and page.count('class="carte-choix"') == 5
+    assert "Passer pour l'instant" in page and page.split('<dialog class="modale large signalement"')[0].count('class="carte-choix"') == 5
     # Objectifs de postulations : facultatifs, « non » par défaut ; « oui » demande au moins un nombre.
     assert 'name="rythme" value="non" checked' in page and 'name="objectifs.mois_min"' in page
     base = {"objectif": "partiel", "poste": "Product designer", "cantons": ["GE"]}
@@ -128,6 +128,7 @@ def test_accueil_recherche_ia_offres_puis_checklist(neuve, monkeypatch, reg):
     assert web.get("/bienvenue/ia", follow_redirects=False).headers["location"] == "/bienvenue/offres"
     page = web.get("/bienvenue/offres").text
     assert "3 offres pour toi" in page and "Product designer" in page and "Voir mes offres" in page
+    assert "Un premier tri, encore sommaire" in page and "Ce qui compte pour toi" in page   # le contexte manque encore
     r = web.post("/bienvenue/terminer", data={"suite": "/"}, follow_redirects=False)
     assert r.headers["location"] == "/" and not profil.en_accueil()
     pas = profil.premiers_pas(ia_connectee=True)
@@ -424,6 +425,132 @@ def test_vm_en_demarrage_ecran_bandeau_et_protections(neuve, monkeypatch, reg):
     assert client.message_injoignable(httpx.ConnectError("x")).startswith("la machine virtuelle démarre encore (42 %")
     monkeypatch.setattr(vm, "en_demarrage", lambda: False)
     assert "travailleur injoignable" in client.message_injoignable(httpx.ConnectError("x"))
+
+
+def test_vm_en_echec_nomme_l_etape_et_propose_la_relance(neuve, monkeypatch, reg):
+    """PIS-01 : un démarrage en échec dit à quelle étape et propose « Relancer le démarrage », depuis
+    l'écran de démarrage comme depuis le bandeau des autres pages ; une étape très longue propose
+    « Arrêter et relancer ». Le profil n'est pas touché."""
+    from fastapi.testclient import TestClient
+    from jobsearch import vm
+    from jobsearch.travailleur import client
+    from jobsearch.web import app as appmod
+    a = {"en_cours": False, "premiere": True, "fini": False, "erreur": "commande en échec dans la VM : E: dpkg",
+         "etape_echouee": "Installation de l'application dans la machine virtuelle", "pourcentage": 71,
+         "reste_min": 0, "detail": None, "ecoule_min": 0, "depasse": False, "bloquee": False,
+         "etapes": [{"id": "creation", "libelle": "Création", "etat": "faite"},
+                    {"id": "installation", "libelle": "Application", "etat": "en_cours"}]}
+    monkeypatch.setattr(appmod, "_reg", lambda: type(reg)(reg.chemin))
+    monkeypatch.setattr(appmod, "_demarrage_vm", lambda: a)
+    monkeypatch.setattr(client, "distant", lambda: True)
+    relances = []
+    monkeypatch.setattr(vm, "relancer", lambda forcer=False: relances.append(forcer) or True)
+    web = TestClient(appmod.app)
+    page = web.get("/demarrage").text                                     # découverte
+    assert "Étape en échec : installation de l&#39;application" in page and "E: dpkg" in page
+    assert 'action="/demarrage/relancer"' in page and "Relancer le démarrage" in page
+    assert ("Signaler le problème" in page) == bool(appmod.signalement.relais())
+    assert "Commencer" in page and 'class="go">Relancer' not in page          # une seule action principale
+    profil.terminer_accueil()
+    avant = profil.charger()
+    page = web.get("/demarrage").text                                     # ensuite : l'échec, plus de redirection
+    assert "La machine virtuelle n'a pas démarré" in page and 'class="go">Relancer le démarrage' in page
+    page = web.get("/sources").text
+    assert 'data-cle="vm-echec"' in page and "étape : installation de l&#39;application" in page
+    assert 'href="/demarrage">Voir l\'erreur et relancer' in page
+    r = web.post("/demarrage/relancer", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/demarrage" and relances == [False]
+    assert profil.charger() == avant                                       # rien de la personne n'est perdu
+
+    a.update(en_cours=True, erreur=None, etape_echouee=None, detail="Installation du système", depasse=True,
+             ecoule_min=25)                                               # plus long que prévu : on attend
+    page = web.get("/demarrage").text
+    assert "prend plus de temps que prévu (<span data-ecoule>25</span> min)" in page
+    assert "<div class=\"etat-tache\" data-bloquee hidden>" in page
+    assert 'data-cle="vm-echec"' not in web.get("/sources").text
+    a.update(bloquee=True, ecoule_min=70)                                 # bien plus : relance forcée proposée
+    page = web.get("/demarrage").text
+    assert "<div class=\"etat-tache\" data-bloquee>" in page and 'name="forcer" value="1"' in page
+    web.post("/demarrage/relancer", data={"forcer": "1"})
+    assert relances == [False, True]
+    monkeypatch.setattr(vm, "relancer", lambda forcer=False: False)       # déjà en cours : on le dit
+    r = web.post("/demarrage/relancer", follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    monkeypatch.setattr(client, "distant", lambda: False)                 # sans VM : rien à relancer
+    assert web.post("/demarrage/relancer", follow_redirects=False).headers["location"] == "/"
+
+
+def test_preparer_le_systeme_depuis_l_ecran_de_demarrage(neuve, monkeypatch):
+    """Windows sans WSL : « Préparer mon PC » lance l'activation, « Redémarrer maintenant » ne redémarre que
+    si l'activation l'attend. Rien à taper pour la personne."""
+    from fastapi.testclient import TestClient
+    from jobsearch import vm
+    from jobsearch.web import app as appmod
+    appels = []
+    monkeypatch.setattr(vm, "preparer", lambda: appels.append("preparer") or True)
+    monkeypatch.setattr(vm, "redemarrer_ordinateur", lambda: appels.append("redemarrer") or False)
+    web = TestClient(appmod.app)
+    r = web.post("/demarrage/preparer", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/demarrage"
+    r = web.post("/demarrage/redemarrer-ordinateur", follow_redirects=False)
+    assert r.headers["location"] == "/demarrage" and appels == ["preparer", "redemarrer"]
+    monkeypatch.setattr(vm, "redemarrer_ordinateur", lambda: True)
+    assert "redémarre" in web.post("/demarrage/redemarrer-ordinateur", follow_redirects=False).headers["location"] \
+        or "red%C3%A9marre" in web.post("/demarrage/redemarrer-ordinateur", follow_redirects=False).headers["location"]
+
+    def refuse():
+        raise OSError("accès refusé")
+    monkeypatch.setattr(vm, "preparer", refuse)
+    assert "msg=" in web.post("/demarrage/preparer", follow_redirects=False).headers["location"]
+
+
+def test_ecran_de_preparation_du_systeme(neuve, monkeypatch):
+    """L'écran de démarrage accompagne la préparation au lieu de proposer une relance inutile : chaque état
+    dit quoi faire, sans commande à taper, avec une seule action principale."""
+    from fastapi.testclient import TestClient
+    from jobsearch import profil
+    from jobsearch.travailleur import client
+    from jobsearch.web import app as appmod
+    prep = {"besoin": "activer", "etat": "a_faire", "detail": None, "deja": False}
+    a = {"en_cours": False, "premiere": True, "fini": False, "erreur": "Windows doit d'abord activer…",
+         "etape_echouee": None, "pourcentage": 0, "reste_min": 0, "detail": None, "ecoule_min": 0,
+         "depasse": False, "bloquee": False, "etapes": [], "preparation": prep}
+    monkeypatch.setattr(appmod, "_demarrage_vm", lambda: a)
+    monkeypatch.setattr(client, "distant", lambda: True)
+    web = TestClient(appmod.app)
+    profil.terminer_accueil()
+    page = web.get("/demarrage").text
+    assert 'action="/demarrage/preparer"' in page and "Relancer le démarrage" not in page
+    assert "wsl --install" not in page and "PowerShell" not in page
+    from jobsearch import hote
+    assert ('action="/demarrage/preparer" class="boutons"><button type="submit" class="go">Préparer %s'
+            % hote.libelle("ton")) in page                  # ton PC, ton Mac, ton ordinateur (Linux, en CI)
+    prep["etat"] = "en_cours"
+    page = web.get("/demarrage").text
+    assert 'data-suivi-preparation="en_cours"' in page and "clique sur Oui" in page.replace("Clique", "clique")
+    prep["etat"] = "a_redemarrer"
+    page = web.get("/demarrage").text
+    assert 'action="/demarrage/redemarrer-ordinateur"' in page and "Redémarrer maintenant" in page
+    prep["etat"] = "refusee"
+    assert "Tu as répondu Non" in web.get("/demarrage").text
+    prep.update(etat="a_faire", besoin="virtualisation")
+    page = web.get("/demarrage").text
+    assert "BIOS" in page and ">Réessayer<" in page
+
+
+def test_echec_sans_double_point(neuve, monkeypatch):
+    from fastapi.testclient import TestClient
+    from jobsearch import profil
+    from jobsearch.travailleur import client
+    from jobsearch.web import app as appmod
+    a = {"en_cours": False, "premiere": False, "fini": False, "erreur": "la copie a échoué.", "etape_echouee": None,
+         "pourcentage": 0, "reste_min": 0, "detail": None, "ecoule_min": 0, "depasse": False, "bloquee": False,
+         "etapes": [], "preparation": None}
+    monkeypatch.setattr(appmod, "_demarrage_vm", lambda: a)
+    monkeypatch.setattr(client, "distant", lambda: True)
+    profil.terminer_accueil()
+    page = TestClient(appmod.app).get("/demarrage").text
+    assert "La copie a échoué.</p>" in page and "échoué..</p>" not in page
 
 
 def test_connexion_ratee_journalisee_sans_adresse(monkeypatch, tmp_path):

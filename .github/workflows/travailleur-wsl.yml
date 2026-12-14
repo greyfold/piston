@@ -1,0 +1,56 @@
+name: Travailleur sous WSL2
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/travailleur-wsl.yml"
+      - "plateformes/windows/tester-travailleur-wsl.py"
+      - "src/jobsearch/vm/**"
+      - "src/jobsearch/travailleur/**"
+
+permissions:
+  contents: read
+
+jobs:
+  demarrage:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: v0.7.2
+            ref: refs/tags/v0.7.2
+          - version: candidat
+            ref: ${{ github.sha }}
+    name: ${{ matrix.version }} · VM neuve puis existante
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # La version à tester, dans un worktree : actions/checkout échoue sur le sous-module orphelin
+      # (app/.build/checkouts/Sparkle) que contiennent les tags jusqu'à v0.7.2.
+      - name: Version à tester
+        run: git worktree add --detach piston-teste "${{ matrix.ref }}"
+      - uses: astral-sh/setup-uv@v6
+      - name: WSL sur le runner
+        shell: pwsh
+        run: |
+          wsl.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "Impossible de lire la version de WSL sur le runner" }
+          wsl.exe --status
+          if ($LASTEXITCODE -ne 0) { throw "WSL indisponible sur le runner" }
+      - name: Dépendances
+        working-directory: piston-teste
+        run: uv sync --frozen
+      - name: Démarrage et diagnostic
+        shell: pwsh
+        working-directory: piston-teste
+        run: |
+          $env:JOBSEARCH_HOME = $PWD.Path
+          $env:JOBSEARCH_DATA = Join-Path $env:RUNNER_TEMP "Piston WSL essai"
+          uv run --no-sync python ../plateformes/windows/tester-travailleur-wsl.py

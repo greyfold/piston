@@ -37,8 +37,8 @@ est dans `plateformes/<os>/` et, côté Python, dans `src/jobsearch/hote/<os>.py
 Piston se télécharge gratuitement sur [greyfold.ch](https://greyfold.ch/product/piston/).
 
 - **Mac** : Apple silicon (M1 ou plus récent) et macOS 14 ou plus.
-- **Windows** : Windows 11 (x64 d'abord), WSL activé une fois (`wsl --install --no-distribution`, droits
-  d'administrateur, puis redémarrage) ; voir `plateformes/windows/README.md`.
+- **Windows** : Windows 11 (x64 d'abord). Au premier lancement, Piston active WSL lui-même : la personne
+  dit oui à Windows, puis le PC redémarre et Piston se rouvre ; voir `plateformes/windows/README.md`.
 - **IA** : un abonnement de la personne à l'un des moteurs proposés (Claude Pro ou Max, ChatGPT,
   Google AI Pro ou Ultra, SuperGrok). Aucune clé API, aucun compte chez Greyfold.
 - **Installer** : ouvrir l'image disque et glisser Piston dans Applications. Une version publiée est
@@ -462,6 +462,37 @@ d'exemple (`tests/fixtures/config`, valeurs fictives), jamais sur `config/` ni s
 | `src/jobsearch/hote/`, `superviseur.py` | Ce qui dépend du système hôte ; ce que l'enveloppe native lance. |
 | `src/jobsearch/agent_claude.py`, `session_vm.py`, `preremplir_vm.py` | Les tâches dans le Chrome de la VM et leur relève. |
 | `src/jobsearch/web/` | Le tableau de bord (FastAPI, Jinja). |
+
+### Les branches : git flow
+
+Le dépôt suit git flow, avec [git-flow-next](https://git-flow.sh/) (`brew install git-flow-next`).
+La configuration est dans `.gitflow`, versionné : sur un nouveau poste ou un nouveau clone,
+`git flow init --shared` la recopie dans `.git/config`.
+
+| Branche | Rôle |
+|---|---|
+| `main` | Ce qui est publié, et rien d'autre. Chaque fusion y porte un tag `vX.Y.Z`. |
+| `develop` | L'intégration ; branche par défaut sur GitHub, cible des PR. |
+| `feature/<sujet>`, `bugfix/<sujet>` | Le travail, parti de `develop`, refusionné dans `develop`. |
+| `version-X.Y.Z` | La préparation d'une publication, partie de `develop` (numéro publié). |
+| `hotfix/X.Y.Z` | Une correction urgente de la version publiée, partie de `main`. |
+
+```bash
+git flow feature start <sujet>      # feature/<sujet> depuis develop
+git flow feature update             # reprendre les nouveautés de develop
+git flow feature finish             # fusion dans develop, branche supprimée
+
+git flow release start 0.8.0        # version-0.8.0 depuis develop : numéro dans pyproject.toml, CHANGELOG.md
+git flow release finish 0.8.0       # fusion dans main, tag v0.8.0, retour dans develop, branche supprimée
+git push origin main develop v0.8.0 # le tag déclenche publier-windows.yml
+
+git flow hotfix start 0.8.1         # hotfix/0.8.1 depuis main ; finish : main, tag, develop
+```
+
+Pour garder l'environnement propre : une branche par sujet, supprimée dès qu'elle est fusionnée
+(`finish` le fait) ; un worktree (`git worktree add ../ai-job-search-app-<sujet> feature/<sujet>`)
+retiré avec sa branche (`git worktree remove`) ; `git fetch --prune` pour oublier les branches
+distantes disparues.
 
 
 ## Licence

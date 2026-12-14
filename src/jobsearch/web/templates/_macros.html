@@ -151,11 +151,25 @@
    liste d'actions secondaires (`.element-menu`, `.danger` pour une action destructrice). Les actions passent par
    {% call %} : boutons de formulaire, ou bouton qui ouvre une modale ([data-ouvrir-modale]) — la modale se place
    hors du menu. Un clic à côté ou Échap le referme (base.html). #}
-{% macro menu_actions(libelle="Plus d'actions") -%}
+{% macro menu_actions(libelle="Plus d'actions", nom_icone="points") -%}
 <details class="menu-actions">
-  <summary aria-label="{{ libelle }}" title="{{ libelle }}">{{ icone("points") }}</summary>
+  <summary aria-label="{{ libelle }}" title="{{ libelle }}">{{ icone(nom_icone) }}</summary>
   <div class="panneau-menu">{{ caller() }}</div>
 </details>
+{%- endmacro %}
+
+{# Reporter une relance (snooze) : elle revient plus tard sans compter comme faite, quand on ne sait plus trop
+   où on en est avec l'employeur. Menu d'actions à l'horloge, à côté de « Relancé » d'une ligne de relance. #}
+{% macro menu_reporter(f, retour) -%}
+{% call menu_actions("Reporter la relance", "horloge") %}
+  <form method="post" action="/action">
+    <input type="hidden" name="empreinte" value="{{ f.empreinte }}"><input type="hidden" name="retour" value="{{ retour }}">
+    <input type="hidden" name="type" value="reporter">
+    {% for n, libelle in ((3, "Reporter de 3 jours"), (7, "Reporter d'une semaine"), (14, "Reporter de deux semaines")) %}
+    <button class="element-menu" name="jours" value="{{ n }}">{{ icone("horloge") }}<span>{{ libelle }}</span></button>
+    {% endfor %}
+  </form>
+{% endcall %}
 {%- endmacro %}
 
 {# Le oui d'une annonce retenue se défait par le menu d'actions de son en-tête (à droite du statut) :
@@ -328,6 +342,7 @@
 {# Icônes (tracés Lucide, licence ISC), dessinées avec la couleur du texte. #}
 {% set ICONES = {
   "reglages": '<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>',
+  "consommation": '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   "identite": '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
   "recherche": '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   "pretri": '<path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/>',
@@ -373,7 +388,13 @@
   "cle": '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>',
   "copier": '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   "oeil": '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+  "signaler": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v2"/><path d="M12 13h.01"/>',
 } %}
+{# Signaler (volet _signalement.html) : le bouton rond à icône seule des écrans sans menu latéral (accueil, mode
+   concentré : dans la bande du haut). `s` : le contexte `signalement` de page() ; sans dépôt configuré, rien. #}
+{% macro bouton_signaler(s) -%}
+{% if s and s.relais %}<button type="button" class="bouton-signaler" data-ouvrir-signalement aria-haspopup="dialog" aria-controls="signalement" aria-label="Signaler une erreur ou une idée" title="Signaler une erreur ou une idée">{{ icone("signaler") }}</button>{% endif %}
+{%- endmacro %}
 {# Marque (Nexus Logo) : les deux ronds de la charte devant le mot « piston ». Avec href, un lien vers
    Aujourd'hui (menu latéral) ; sans, un simple titre (accueil). Les ronds sont décor : aria-hidden. #}
 {% macro marque(href=none) -%}
@@ -415,12 +436,14 @@
 {# Vue liste-détail (maquette « Aujourd'hui — fenêtre Mac, trois volets ») : une liste à gauche, le détail de la
    ligne choisie à droite (_volet_detail.html). À utiliser pour toute liste dont chaque ligne a un détail à ouvrir
    (une annonce) ; une liste sans détail reste un `.tableau`.
-   - titre_liste(id, titre, n, ton) : le titre d'une section de la liste, en petites capitales, avec son compte ;
+   - titre_liste(id, titre, n, ton, action) : le titre d'une section de la liste, en petites capitales, avec son
+     compte ; `action` (un bouton qui vaut pour toute la section) à droite du titre ;
    - ligne_liste(href, titre, ...) : une ligne ; un clic ouvre son détail à droite. `repere` (date, heure ou note)
      à gauche, `puce` (statut) puis le chevron à droite ; `action` (un bouton) prend la place du chevron, hors du
      lien. `ton` colore le repère : `proche` (vert, demain) ou `retard` (alerte). #}
-{% macro titre_liste(id, titre, n=none, ton="") -%}
-<h2 class="section-base titre-liste" id="{{ id }}">{{ titre }}{% if n is not none %} <span class="compte-liste {{ ton }}">{{ n }}</span>{% endif %}</h2>
+{% macro titre_liste(id, titre, n=none, ton="", action="") -%}
+{% set h2 %}<h2 class="section-base titre-liste" id="{{ id }}">{{ titre }}{% if n is not none %} <span class="compte-liste {{ ton }}">{{ n }}</span>{% endif %}</h2>{% endset %}
+{%- if action | trim %}<div class="tete-titre-liste">{{ h2 }}<div class="action-ligne">{{ action }}</div></div>{% else %}{{ h2 }}{% endif %}
 {%- endmacro %}
 {% macro ligne_liste(href, titre, sous_titre="", actif=false, repere="", puce="", action="", ton="") -%}
 <li class="ligne-liste{{ ' actif' if actif }}">
@@ -551,7 +574,71 @@
   <div class="progression" role="progressbar" aria-label="Préparation de la machine virtuelle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ a.pourcentage }}"><i style="width: {{ a.pourcentage }}%"></i></div>
   <p class="ligne-avancement"><span class="fort" role="status" data-detail>{{ a.detail or "Préparation" }}…</span>
     <span class="muet"><span data-pourcentage>{{ a.pourcentage }}</span> % · encore environ <span data-reste>{{ a.reste_min }}</span> min</span></p>
+  {# Attente ou blocage : l'étape dure plus que prévu (le démarrage continue), ou bien plus (relance proposée). #}
+  <p class="aide-accueil" data-depasse{% if not a.depasse or a.bloquee %} hidden{% endif %}>Cette étape prend plus de temps que prévu (<span data-ecoule>{{ a.ecoule_min }}</span> min) : le démarrage continue, il n'y a rien à faire.</p>
+  <div class="etat-tache" data-bloquee{% if not a.bloquee %} hidden{% endif %}>{{ icone("alerte") }}<div>
+    <p class="fort">Cette étape semble bloquée</p>
+    <p>Elle dure depuis <span data-ecoule>{{ a.ecoule_min }}</span> min, bien plus que prévu. Tu peux arrêter le démarrage et le relancer : ton profil et tes dossiers sont conservés, et ce qui est déjà installé n'est pas refait.</p>
+    <form method="post" action="/demarrage/relancer" class="boutons"><input type="hidden" name="forcer" value="1"><button type="submit">Arrêter et relancer</button></form>
+  </div></div>
 </div>
+{%- endmacro %}
+
+{# Échec du démarrage de la machine virtuelle : l'étape en échec, l'erreur, et « Relancer le démarrage »
+   (POST /demarrage/relancer), qui ne touche ni au profil ni aux dossiers. `principal` : le bouton est
+   l'action principale de l'écran (écran de démarrage seul, sans « Commencer »). `s` : le contexte
+   `signalement` de page() ; avec un dépôt configuré, « Signaler le problème » ouvre la modale de signalement en
+   mode problème système (une note facultative, puis « Envoyer ») : le titre vient du bouton, le texte porte le
+   diagnostic anonymisé du démarrage (étape, durées, versions). #}
+{% macro echec_demarrage_vm(a, principal=false, s=none) -%}
+{% if a.preparation %}{{ preparation_systeme(a.preparation, principal) }}{% else %}
+<div class="etat-tache erreur">{{ icone("alerte") }}<div>
+  <p class="fort">La machine virtuelle n'a pas démarré</p>
+  <p>{% if a.etape_echouee %}Étape en échec : {{ a.etape_echouee[0] | lower }}{{ a.etape_echouee[1:] }}. {% endif %}{% set err = a.erreur | trim | trim(".") %}{{ err[:1] | upper }}{{ err[1:] }}.</p>
+  <p>Ton profil, ta recherche et tes dossiers sont conservés : la relance reprend là où la machine en était.</p>
+  <form method="post" action="/demarrage/relancer" class="boutons"><button type="submit"{% if principal %} class="go"{% endif %}>Relancer le démarrage</button>
+    {% if s and s.relais %}<button type="button" class="discret" data-ouvrir-signalement data-signalement-titre="La machine virtuelle n'a pas démarré{% if a.etape_echouee %} ({{ a.etape_echouee[0] | lower }}{{ a.etape_echouee[1:] }}){% endif %}" aria-haspopup="dialog" aria-controls="signalement">Signaler le problème</button>{% endif %}</form>
+</div></div>{% endif %}
+{%- endmacro %}
+
+{# Préparer le système, une fois, avant la machine virtuelle (Windows : activer WSL). `p` : vm.preparation(),
+   {besoin, etat, detail, deja}. Rien à taper : « Préparer ton PC » (POST /demarrage/preparer) lance l'activation,
+   le système demande l'accord de la personne, puis « Redémarrer maintenant » (POST /demarrage/redemarrer-ordinateur)
+   finit le travail ; l'application se rouvre seule. Pendant l'activation, [data-suivi-preparation] recharge la
+   page dès que l'état change (base.html). Version de travail, en attendant la maquette retenue. #}
+{% macro preparation_systeme(p, principal=false) -%}
+{% if p.etat == "en_cours" %}
+<div class="etat-tache" role="status" data-suivi-preparation="{{ p.etat }}"><span class="spinner" aria-hidden="true"></span><div>
+  <p class="fort">{{ ordi.systeme }} prépare ta machine virtuelle…</p>
+  <p>{{ ordi.systeme }} va te demander dans une fenêtre si tu autorises une application à modifier ton appareil : clique sur Oui.</p>
+  <p>Si la fenêtre n'apparaît pas, regarde l'icône qui clignote dans la barre des tâches. L'activation prend ensuite quelques minutes.</p>
+</div></div>
+{% elif p.etat == "a_redemarrer" %}
+<div class="etat-tache ok">{{ icone("coche") }}<div>
+  <p class="fort">C'est presque fini : il reste à redémarrer {{ ordi.le }}</p>
+  <p>Enregistre d'abord ton travail ouvert dans les autres applications. Piston se rouvrira tout seul après le redémarrage et préparera sa machine.</p>
+  <form method="post" action="/demarrage/redemarrer-ordinateur" class="boutons"><button type="submit"{% if principal %} class="go"{% endif %}>Redémarrer maintenant</button></form>
+</div></div>
+{% else %}
+<div class="etat-tache{{ ' erreur' if p.etat in ('refusee', 'echec') or p.deja }}">{{ icone("alerte" if p.etat in ("refusee", "echec") or p.deja else "info") }}<div>
+  {% if p.etat == "refusee" %}
+  <p class="fort">Tu as répondu Non à {{ ordi.systeme }}</p>
+  <p>Rien n'a changé sur {{ ordi.ton }}. Sans cette fonction, l'IA et le navigateur ne peuvent pas travailler : tu peux recommencer quand tu veux.</p>
+  {% elif p.etat == "echec" %}
+  <p class="fort">L'activation n'a pas abouti</p>
+  <p>{{ p.detail }}. Tu peux réessayer ; si cela recommence, signale le problème.</p>
+  {% elif p.besoin == "virtualisation" or p.deja %}
+  <p class="fort">{{ ordi.systeme }} ne fait pas encore tourner la machine virtuelle</p>
+  <p>Sa fonction de machine virtuelle est encore éteinte, ou la virtualisation est coupée dans les réglages de démarrage de {{ ordi.ton }} (le BIOS). Piston peut réessayer de l'allumer.</p>
+  <p>Si ce message revient après le redémarrage, la virtualisation doit être allumée dans le BIOS : demande de l'aide à quelqu'un de ton entourage ou au fabricant de {{ ordi.ton }}.</p>
+  {% else %}
+  <p class="fort">Une préparation de {{ ordi.systeme }}, une seule fois</p>
+  <p>Pour protéger {{ ordi.ton }}, l'IA et le navigateur travaillent dans une machine virtuelle, à l'écart de tes fichiers. {{ ordi.systeme }} sait le faire, mais cette fonction est éteinte au départ : Piston l'allume pour toi.</p>
+  <p>1. Clique sur « Préparer {{ ordi.ton }} ». 2. {{ ordi.systeme }} te demande ton accord : clique sur Oui. 3. Après quelques minutes, redémarre {{ ordi.le }} avec le bouton qui apparaît : Piston se rouvrira tout seul.</p>
+  {% endif %}
+  <form method="post" action="/demarrage/preparer" class="boutons"><button type="submit"{% if principal %} class="go"{% endif %}>{{ ("Préparer " ~ ordi.ton) if p.etat == "a_faire" and not p.deja and p.besoin != "virtualisation" else "Réessayer" }}</button></form>
+</div></div>
+{% endif %}
 {%- endmacro %}
 
 {# État vide (Nexus EmptyState) : centré, pictogramme dans un cercle neutre, titre court, une ou deux phrases

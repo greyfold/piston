@@ -109,3 +109,6 @@ notifications:
   # Le nom est long et impossible à deviner : qui le connaît lit les notifications. Vide = coupé.
   # Un clic sur la notification ouvre le tableau de bord (sur le Wi-Fi de la maison).
   ntfy_sujet: "sujet-de-test"
+
+signalements:
+  relais: "https://relais.exemple.invalid/signalements/"

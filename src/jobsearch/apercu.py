@@ -76,7 +76,7 @@ def feuille_modele(ident):
     if m["centre"]:
         r.append("  h1.titre, h1.titre + h1, h1.titre + h1 + p { text-align: center; }")
         r.append("  h1.titre img { float: none; display: block; margin: 0 auto 3mm; } h1.titre img + br { display: none; }")
-    if m["taille"] < 10:                                         # compact : espacements resserrés
+    if m.get("serre"):                                           # compact : espacements resserrés
         r.append("  h1 { margin: 4mm 0 1.5mm; } h2 { margin: 2.5mm 0 1mm; } p { margin: 0 0 1.2mm; } li { margin: 0 0 .4mm; }")
     return "\n".join(r)
 

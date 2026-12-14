@@ -147,6 +147,34 @@ def test_ajout_dans_la_salle_puis_entretien(base, monkeypatch):
     assert not parcours._echanges(base, parcours.SUJET_PARCOURS, allemand["id"])
 
 
+def test_ajout_sans_entretien(base, monkeypatch):
+    """Un poste se saisit aussi en entier à la main, description comprise, sans entretien : il revient à la base,
+    compte comme fait (l'entretien ne le reprend pas de lui-même) et « Reprendre l'entretien » l'ouvre plus tard."""
+    from jobsearch.web import app as appmod
+    monkeypatch.setattr(appmod, "ia_connectee", lambda: False)
+    web = TestClient(appmod.app)
+    page = web.get("/parcours/ajout?genre=poste").text
+    assert 'name="detail"' in page and 'name="sans_entretien"' in page
+    assert 'name="sans_entretien"' not in web.get("/parcours/ajout?genre=langue").text      # seulement les expériences
+
+    r = web.post("/parcours/ajouter?de=reglages", data={"genre": "poste", "titre": "Designer", "organisation": "Exemple SA",
+                 "debut": "01.2015", "detail": "Refonte du site, <b>équipe</b> de 4.", "sans_entretien": "1"},
+                 follow_redirects=False)
+    poste = next(e for e in parcours.elements(base) if e["titre"] == "Designer")
+    assert r.headers["location"].startswith("/parcours?de=reglages&msg=")
+    assert r.headers["location"].endswith("#element-%d" % poste["id"])
+    assert poste["detail"] == "Refonte du site, <b>équipe</b> de 4." and poste["origine"] == "saisie"
+    assert poste["approfondi"] and not parcours._echanges(base, parcours.SUJET_PARCOURS, poste["id"])
+    assert parcours.etat_entretien(base)["element"] is None and parcours.termine(base)
+    page = web.get("/parcours").text
+    assert "&lt;b&gt;équipe&lt;/b&gt;" in page and "Reprendre l'entretien" in page                  # échappé
+
+    parcours.reprendre(base, poste["id"])
+    assert parcours.etat_entretien(base)["element"]["id"] == poste["id"]
+    r = web.post("/parcours/ajouter", data={"genre": "poste", "titre": "", "sans_entretien": "1"}, follow_redirects=False)
+    assert r.headers["location"].startswith("/parcours/ajout?genre=poste&msg=")                # l'intitulé reste requis
+
+
 def test_sans_cv_en_conversation(base, monkeypatch):
     """Sans CV, la page vide propose de construire la base en conversation : la salle de l'ajout, avec sa
     question de départ sans CV, que le premier poste garde comme premier échange de son entretien."""

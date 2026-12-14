@@ -19,7 +19,16 @@ reposé à chaque démarrage :
   la boucle locale, donc sur celle de Windows.
 
 Une distribution sans session ouverte s'éteint au bout de quelques secondes : une session `sleep infinity`
-la garde allumée tant que l'application tourne (`garder_allumee`), et `eteindre` l'arrête.
+la garde allumée tant que l'application tourne (`garder_allumee`), et `eteindre` l'arrête. Elle est ouverte
+dès l'allumage, pas seulement à la fin du démarrage : sinon la distribution pouvait s'éteindre entre deux
+étapes (montage du dossier partagé et espace réseau isolé perdus), et il fallait garder un terminal WSL
+ouvert pour que le premier démarrage aboutisse.
+
+Ce que la VM lance pour durer (travailleur, écran, Chrome, relais socat) part dans sa propre session
+(`setsid -f`, entrée sur /dev/null), jamais en `nohup … &` : WSL arrête les processus d'arrière-plan d'une
+session `wsl.exe` quand elle se termine, même distribution allumée (microsoft/WSL#5143). Constaté sur un PC
+le 12.12.2026 : le travailleur lancé ainsi disparaissait aussitôt, et le lancement échouait sur « le
+travailleur ne répond pas sur le port 8776 ».
 
 Limites connues, propres à WSL : le nombre de processeurs et la mémoire se règlent pour toutes les
 distributions à la fois (`.wslconfig`), pas pour celle-ci ; `vm.cpus` et `vm.memoire` n'ont pas d'effet.
@@ -41,8 +50,14 @@ ADRESSE_HOTE, ADRESSE_ISOLEE = "10.200.0.1", "10.200.0.2"
 MARQUE_SYSTEME = "/var/lib/piston/systeme-installe"
 IMAGES = "https://cloud-images.ubuntu.com/wsl/releases/24.04/current/"
 CREATE_NO_WINDOW = 0x08000000
-DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
+
+# WSLg (Windows 11) donne à toute distribution un écran sur le bureau de Windows : DISPLAY=:0,
+# WAYLAND_DISPLAY et XDG_RUNTIME_DIR vers /mnt/wslg. Tout script de la VM les retire d'abord. Sinon
+# Chrome (en Wayland dès que WAYLAND_DISPLAY existe) s'ouvrait en fenêtre sur le bureau de la personne
+# au lieu de l'écran Xvnc de la VM, et la connexion d'un moteur y ouvrait sa page au lieu d'en donner
+# l'adresse à la modale, pour le navigateur de la personne.
+SANS_BUREAU = "unset DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR PULSE_SERVER\n"
 
 CONFIGURER = """set -e
 # Sans UID imposé : l'image d'Ubuntu a déjà un compte « ubuntu » (UID 1000).
@@ -75,6 +90,14 @@ MONTER = """set -e
 mkdir -p %(donnees)s
 U=$(id -u %(compte)s); G=$(id -g %(compte)s)
 mountpoint -q %(donnees)s || mount -t drvfs '%(source)s' %(donnees)s -o metadata,uid=$U,gid=$G,umask=077,fmask=077
+# Les journaux de la VM sont au compte, qui les écrit (travailleur, écran, Chrome). Créés par root, ils lui
+# restaient (drvfs garde le propriétaire, droits 700/600) : le compte ne pouvait plus y écrire, et le
+# travailleur ne démarrait pas (constaté le 12.12.2026). Rien n'y est suivi : un lien posé par la VM
+# détournerait root ailleurs.
+if [ -L %(donnees)s/logs ]; then rm -f %(donnees)s/logs; fi
+mkdir -p %(donnees)s/logs
+chown -h $U:$G %(donnees)s/logs && chmod 700 %(donnees)s/logs
+find %(donnees)s/logs -maxdepth 1 -type f ! -user $U -exec chown -h $U:$G {} +
 """
 
 # L'espace de noms réseau de Chrome et de l'écran : une paire veth vers la distribution, la sortie vers
@@ -100,17 +123,19 @@ fi
 echo %(isolee)s > /etc/piston/chrome-hote
 U() { ip netns exec %(netns)s setpriv --reuid=%(compte)s --regid=%(compte)s --init-groups \\
       env HOME=/home/%(compte)s DISPLAY=:1 PATH=/usr/local/bin:/usr/bin:/bin "$@"; }
-mkdir -p %(donnees)s/logs
+# D journal commande… : au nom du compte, dans sa propre session ; le journal est ouvert par le compte, jamais
+# par root (dossier que la VM peut modifier, voir MONTER).
+D() { j=$1; shift; U setsid -f sh -c 'exec "$@" >> "$0" 2>&1' "$j" "$@" < /dev/null > /dev/null 2>&1; }
 U bash -c 'mkdir -p "$HOME/.vnc" && chmod 700 "$HOME/.vnc" && vncpasswd -f < %(donnees)s/ecran.motdepasse > "$HOME/.vnc/passwd" && chmod 600 "$HOME/.vnc/passwd"'
-pgrep -x Xvnc >/dev/null || { U nohup Xvnc :1 -geometry 1440x900 -depth 24 -localhost yes -rfbport %(vnc)d \\
-  -SecurityTypes VncAuth -rfbauth /home/%(compte)s/.vnc/passwd >> %(donnees)s/logs/ecran.log 2>&1 & sleep 2; }
-pgrep -x openbox >/dev/null || { U nohup openbox >> %(donnees)s/logs/ecran.log 2>&1 & }
-pgrep -x chrome >/dev/null || { U nohup google-chrome --remote-debugging-port=%(devtools)d \\
+pgrep -x Xvnc >/dev/null || { D %(donnees)s/logs/ecran.log Xvnc :1 -geometry 1440x900 -depth 24 -localhost yes \\
+  -rfbport %(vnc)d -SecurityTypes VncAuth -rfbauth /home/%(compte)s/.vnc/passwd; sleep 2; }
+pgrep -x openbox >/dev/null || D %(donnees)s/logs/ecran.log openbox
+pgrep -x chrome >/dev/null || D %(donnees)s/logs/chrome.log google-chrome --remote-debugging-port=%(devtools)d \\
   --remote-debugging-address=127.0.0.1 --user-data-dir=/home/%(compte)s/chrome-profil --no-first-run \\
-  --no-default-browser-check --hide-crash-restore-bubble --start-maximized --lang=fr-CH about:blank >> %(donnees)s/logs/chrome.log 2>&1 & }
+  --no-default-browser-check --hide-crash-restore-bubble --start-maximized --lang=fr-CH about:blank
 pkill -f "[s]ocat TCP-LISTEN" || true
-U nohup socat TCP-LISTEN:%(devtools)d,bind=%(isolee)s,fork,reuseaddr TCP:127.0.0.1:%(devtools)d >/dev/null 2>&1 &
-U nohup socat TCP-LISTEN:%(vnc)d,bind=%(isolee)s,fork,reuseaddr TCP:127.0.0.1:%(vnc)d >/dev/null 2>&1 &
+U setsid -f socat TCP-LISTEN:%(devtools)d,bind=%(isolee)s,fork,reuseaddr TCP:127.0.0.1:%(devtools)d >/dev/null 2>&1 < /dev/null
+U setsid -f socat TCP-LISTEN:%(vnc)d,bind=%(isolee)s,fork,reuseaddr TCP:127.0.0.1:%(vnc)d >/dev/null 2>&1 < /dev/null
 """
 
 
@@ -158,21 +183,52 @@ def _wsl(*args, input=None, **kw):
     try:
         r = v.EXECUTER(["wsl.exe", *args], input=input, **kw)
     except FileNotFoundError:
-        raise v.VMImpossible(PAS_DE_WSL)
-    return subprocess.CompletedProcess(r.args, r.returncode, stdout=_decoder(r.stdout), stderr=_decoder(r.stderr))
+        raise v.VMImpossible(PAS_DE_WSL, besoin="activer")
+    res = subprocess.CompletedProcess(r.args, r.returncode, stdout=_decoder(r.stdout), stderr=_decoder(r.stderr))
+    if res.returncode != 0 and _sans_virtualisation((res.stdout or "") + (res.stderr or "")):
+        v.journal_vm("wsl.exe %s : %s" % (args[0] if args else "", ((res.stderr or "") + (res.stdout or "")).replace("\r", "").strip()))
+        raise v.VMImpossible(SANS_VIRTUALISATION, besoin="virtualisation")
+    return res
 
 
-PAS_DE_WSL = ("WSL n'est pas installé sur ce PC : ouvre PowerShell en administrateur, tape "
-              "« wsl --install --no-distribution », redémarre le PC, puis rouvre l'application")
+# Aucun de ces messages ne demande de taper une commande : l'écran de démarrage fait la préparation
+# lui-même (bouton, accord de Windows, redémarrage), voir `preparer`.
+PAS_DE_WSL = ("Windows doit d'abord activer sa fonction de machine virtuelle (WSL). Cela se fait une seule "
+              "fois, depuis l'application, avec ton accord et un redémarrage du PC")
+SANS_VIRTUALISATION = ("Windows ne peut pas encore faire tourner de machine virtuelle sur ce PC : sa fonction "
+                       "« Plateforme de machine virtuelle » ou la virtualisation du processeur est désactivée")
+
+# Ce que wsl.exe écrit quand la virtualisation manque (HCS_E_HYPERV_NOT_INSTALLED, 0x80370102) : la
+# Plateforme de machine virtuelle n'est pas activée, ou la virtualisation est coupée dans le BIOS du PC.
+_SIGNES_SANS_VIRTUALISATION = ("hcs_e_hyperv_not_installed", "0x80370102", "hcs_e_service_not_available",
+                               "virtual machine platform", "plateforme de machine virtuelle",
+                               "required feature is not installed", "fonctionnalité requise n'est pas installée")
+
+
+def _refus(quoi, r):
+    """Windows ou la VM a refusé : la sortie entière va dans le journal (logs/vm.log), l'écran ne montre qu'une
+    phrase simple. Jamais la sortie brute de wsl.exe à l'écran : codes d'erreur, liens, vouvoiement de Microsoft."""
+    v = _vm()
+    sortie = ((r.stderr or "") + "\n" + (r.stdout or "")).replace("\r", "").strip()
+    v.journal_vm("%s : %s" % (quoi, sortie))
+    return v.VMImpossible("%s (le détail est dans le journal de la machine virtuelle)" % quoi)
+
+
+def _sans_virtualisation(texte):
+    t = (texte or "").lower()
+    return any(m in t for m in _SIGNES_SANS_VIRTUALISATION)
 
 
 def _noms(*options):
     r = _wsl("--list", "--quiet", *options, timeout=60)
     if r.returncode != 0:
         if not options:
-            texte = ((r.stdout or "") + (r.stderr or "")).replace("\u2019", "'")
-            if "--install" in texte or "not installed" in texte.lower() or "n'est pas installé" in texte.lower():
-                raise _vm().VMImpossible(PAS_DE_WSL)
+            texte = ((r.stdout or "") + (r.stderr or "")).replace("\u2019", "'").lower()
+            # WSL activé mais sans distribution : son message propose aussi « wsl.exe --install <Distro> ».
+            if "no installed distributions" in texte or "aucune distribution" in texte:
+                return []
+            if "--install" in texte or "not installed" in texte or "n'est pas installé" in texte:
+                raise _vm().VMImpossible(PAS_DE_WSL, besoin="activer")
         return []
     return [l.strip().strip("\x00") for l in (r.stdout or "").replace("\x00", "").splitlines() if l.strip()]
 
@@ -201,7 +257,7 @@ def instance():
 def shell(script, timeout=600, root=False, **kw):
     """Un script bash dans la distribution, par l'entrée standard (aucune limite de ligne de commande,
     aucun guillemet à échapper), au nom de `piston` ou de root."""
-    entete = "export JOBSEARCH_CHROME_HOTE=%s\n" % _hote_chrome() if not root else ""
+    entete = SANS_BUREAU + ("export JOBSEARCH_CHROME_HOTE=%s\n" % _hote_chrome() if not root else "")
     return _wsl("-d", distribution(), "-u", "root" if root else COMPTE, "--cd", "~", "-e", "bash", "-s",
                 input=entete + script, timeout=timeout, **kw)
 
@@ -241,7 +297,7 @@ def creer(timeout=1800):
     dossier.mkdir(parents=True, exist_ok=True)
     r = _wsl("--import", distribution(), str(dossier), str(image), "--version", "2", timeout=timeout)
     if r.returncode != 0:
-        raise v.VMImpossible("import refusé par WSL : %s" % ((r.stderr or r.stdout or "").strip()[-300:]))
+        raise _refus("Windows a refusé de créer la machine virtuelle", r)
     _durcir()
     return "Machine virtuelle « %s » créée (%s)." % (distribution(), dossier)
 
@@ -251,7 +307,7 @@ def _durcir():
     v = _vm()
     r = shell(CONFIGURER % {"compte": COMPTE, "donnees": invite.DONNEES}, root=True, timeout=120)
     if r.returncode != 0:
-        raise v.VMImpossible("configuration de la VM refusée : %s" % ((r.stderr or "").strip()[-300:]))
+        raise _refus("la configuration de la machine virtuelle a échoué", r)
     if "change" in (r.stdout or ""):
         _wsl("--terminate", distribution(), timeout=60)
 
@@ -261,6 +317,7 @@ def allumer():
     from ..travailleur import jeton as jeton_vm
     v = _vm()
     _durcir()                                        # reposé à chaque démarrage (une VM modifiée est remise)
+    garder_allumee()                                 # après _durcir, qui peut arrêter la distribution
     source = str(Path(jeton_vm.partage()).resolve()).replace("'", "'\\''")
     v._shell(MONTER % {"donnees": invite.DONNEES, "source": source, "compte": COMPTE}, root=True, timeout=120)
     if shell("test -e %s" % MARQUE_SYSTEME, root=True, timeout=60).returncode != 0:
@@ -277,6 +334,16 @@ def allumer():
         v._shell("rm -f /etc/piston/chrome-hote", root=True, timeout=30)
 
 
+def systeme_a_installer():
+    """Vrai si le système de la VM n'est pas (entièrement) installé : première installation interrompue.
+    Le démarrage suivant le montre alors comme l'étape « Système », qui prend 15 à 30 minutes, au lieu
+    d'un simple démarrage."""
+    try:
+        return shell("test -e %s" % MARQUE_SYSTEME, root=True, timeout=120).returncode != 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
 def copier(dossier, destination):
     """Le dossier local vers `~/destination` de la VM, en archive tar sur l'entrée standard."""
     v = _vm()
@@ -287,7 +354,7 @@ def copier(dossier, destination):
              'rm -rf "$HOME/%s" && mkdir -p "$HOME/%s" && tar -xf - -C "$HOME/%s"' % ((destination,) * 3),
              input=tampon.getvalue(), timeout=300)
     if r.returncode != 0:
-        raise v.VMImpossible("copie du code refusée : %s" % (r.stderr or "").strip()[-300:])
+        raise _refus("la copie de l'application dans la machine virtuelle a échoué", r)
 
 
 def ports_a_jour(i):
@@ -303,23 +370,36 @@ def _fichier_garde():
     return _vm().DATA / "vm" / "garde.pid"
 
 
-def garder_allumee():
-    """Une session `sleep infinity`, détachée : la distribution reste allumée après la fin de
-    `jobsearch vm demarrer`, tant que l'application ne l'arrête pas."""
+def _garde_vivante(pid):
+    try:
+        import psutil
+        return psutil.pid_exists(pid) and "wsl" in psutil.Process(pid).name().lower()
+    except Exception:
+        return False
+
+
+def garder_allumee(popen=subprocess.Popen, attente_s=3):
+    """Une session `sleep infinity`, sans fenêtre et dans son propre groupe : la distribution reste allumée
+    pendant tout le démarrage et après lui, tant que l'application ne l'arrête pas. Mêmes options que les
+    autres appels à wsl.exe (CREATE_NO_WINDOW) : DETACHED_PROCESS lui retirait toute console, et
+    CREATE_NO_WINDOW est ignoré avec lui. Une session qui s'arrête aussitôt est notée dans logs/vm.log."""
     f = _fichier_garde()
     try:
         pid = int(f.read_text())
-        import psutil
-        if psutil.pid_exists(pid) and "wsl" in psutil.Process(pid).name().lower():
+        if _garde_vivante(pid):
             return pid
-    except (OSError, ValueError, ImportError, Exception):
+    except (OSError, ValueError):
         pass
-    p = subprocess.Popen(["wsl.exe", "-d", distribution(), "-u", COMPTE, "-e", "sleep", "infinity"],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         env=_env(), close_fds=True,
-                         creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
+    p = popen(["wsl.exe", "-d", distribution(), "-u", COMPTE, "-e", "sleep", "infinity"],
+              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+              env=_env(), close_fds=True, creationflags=CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(str(p.pid))
+    try:
+        code = p.wait(timeout=attente_s)
+    except subprocess.TimeoutExpired:
+        return p.pid                                 # elle tient : la distribution reste allumée
+    _vm().journal_vm("WSL : la session qui garde la distribution allumée s'est arrêtée aussitôt (code %s)" % code)
     return p.pid
 
 
@@ -355,8 +435,19 @@ def _guillemets(s):
 
 
 def interactif(script):
-    """Un script dans la VM sur l'entrée et la sortie de ce processus (la connexion d'un moteur) ; son code."""
-    return subprocess.call(["wsl.exe", "-d", distribution(), "-u", COMPTE, "--cd", "~", "-e", "bash", "-lc", script],
+    """Un script dans la VM sur l'entrée et la sortie de ce processus (la connexion d'un moteur) ; son code.
+
+    Les trois poignées sont passées à wsl.exe explicitement : sans elles, CREATE_NO_WINDOW lui donne sa
+    propre console (invisible) pour entrée et sortie. L'adresse de connexion s'y affichait sans que la
+    page la lise jamais, et le moteur y attendait un code que personne ne pouvait coller : la modale
+    restait sur « Préparation de la connexion… »."""
+    import sys
+    for flux in (sys.stdout, sys.stderr):
+        if flux is not None:
+            flux.flush()
+    return subprocess.call(["wsl.exe", "-d", distribution(), "-u", COMPTE, "--cd", "~", "-e", "bash", "-lc",
+                            SANS_BUREAU.replace("\n", "; ") + script],
+                           stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
                            env=_env(), creationflags=CREATE_NO_WINDOW)
 
 
@@ -367,3 +458,118 @@ def supprimer():
     _wsl("--unregister", distribution(), timeout=300)
     import shutil
     shutil.rmtree(v.DATA / "wsl" / distribution(), ignore_errors=True)
+
+
+# --- Préparer Windows, une fois : activer WSL, puis redémarrer -----------------------------------
+#
+# La personne n'a rien à taper : l'écran de démarrage lance `wsl.exe --install --no-distribution` avec les
+# droits d'administrateur (Windows demande son accord), puis redémarre le PC et Piston se rouvre à la
+# session suivante. L'état est noté dans `vm/preparation.json`, avec l'heure de démarrage du PC : un
+# redémarrage le rend caduc.
+
+PREPARER = ("--install", "--no-distribution")
+MEME_SESSION_S = 120          # écart toléré sur l'heure de démarrage du PC (horloge ajustée)
+
+
+def _hote():
+    from ..hote import windows
+    return windows
+
+
+def _fichier_preparation():
+    return _vm().DATA / "vm" / "preparation.json"
+
+
+def _demarrage_pc():
+    import psutil
+    return psutil.boot_time()
+
+
+def _vivant(pid):
+    import psutil
+    try:
+        return bool(pid) and psutil.pid_exists(pid)
+    except psutil.Error:
+        return False
+
+
+def _ecrire_preparation(**etat):
+    import json
+    import time
+    f = _fichier_preparation()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    etat.setdefault("quand", time.time())
+    etat.setdefault("demarrage_pc", _demarrage_pc())
+    f.write_text(json.dumps(etat, ensure_ascii=False), encoding="utf-8")
+
+
+def _lire_preparation():
+    import json
+    try:
+        return json.loads(_fichier_preparation().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def preparation(besoin):
+    """{"besoin", "etat", "detail", "deja"} : `etat` vaut a_faire, en_cours (Windows attend l'accord ou active
+    WSL), refusee (la personne a dit non), echec, a_redemarrer ; `deja` : WSL a été activé et le PC
+    redémarré, mais Windows ne fait toujours pas tourner la VM."""
+    e = _lire_preparation()
+    meme_session = bool(e) and abs((e.get("demarrage_pc") or 0) - _demarrage_pc()) < MEME_SESSION_S
+    etat = e.get("etat") if meme_session else None
+    if etat == "en_cours" and not _vivant(e.get("pid")):
+        etat = None                                  # l'application a été fermée pendant l'activation
+    if besoin == "virtualisation" and etat != "en_cours" and _redemarrage_attendu():
+        # WSL est là mais ne tourne pas encore : Windows attend un redémarrage pour finir de l'activer. Demandé à
+        # Windows, pas à notre note, que l'effacement des données (ou une activation hors de Piston) fait perdre.
+        etat = "a_redemarrer"
+    return {"besoin": besoin, "etat": etat or "a_faire", "detail": e.get("detail") if etat else None,
+            "deja": bool(e) and not meme_session and e.get("etat") == "a_redemarrer"}
+
+
+def preparer():
+    """Lance l'activation de WSL en arrière-plan ; faux si elle est déjà en cours."""
+    import threading
+    if preparation(None)["etat"] == "en_cours":
+        return False
+    _ecrire_preparation(etat="en_cours", pid=os.getpid())
+    _vm().journal_vm("préparation de Windows : activation de WSL demandée")
+    threading.Thread(target=_activer, name="activer-wsl", daemon=True).start()
+    return True
+
+
+def _activer():
+    v = _vm()
+    try:
+        code = _hote().en_administrateur("wsl.exe", " ".join(PREPARER))
+    except Exception as ex:
+        _ecrire_preparation(etat="echec", detail=str(ex) or type(ex).__name__)
+        v.journal_vm("préparation de Windows : échec (%s)" % ex)
+        return
+    if code is None:
+        _ecrire_preparation(etat="refusee")
+        v.journal_vm("préparation de Windows : accord refusé")
+    elif code == 0:
+        _ecrire_preparation(etat="a_redemarrer")
+        v.journal_vm("préparation de Windows : WSL activé, redémarrage du PC à faire")
+    else:
+        _ecrire_preparation(etat="echec", detail="Windows a répondu par le code %d" % code)
+        v.journal_vm("préparation de Windows : échec, code %d" % code)
+
+
+def _redemarrage_attendu():
+    try:
+        return bool(_hote().redemarrage_en_attente())
+    except Exception:
+        return False
+
+
+def redemarrer_ordinateur():
+    """Redémarre le PC si l'activation l'attend ; Piston se rouvre à la session suivante (l'enveloppe donne
+    son chemin dans PISTON_APPLICATION)."""
+    if preparation(None)["etat"] != "a_redemarrer" and not _redemarrage_attendu():
+        return False
+    _vm().journal_vm("préparation de Windows : redémarrage du PC")
+    _hote().redemarrer(rouvrir=os.environ.get("PISTON_APPLICATION"))
+    return True

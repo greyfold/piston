@@ -49,6 +49,10 @@ pub fn lancer(app: &AppHandle) {
     for v in RETIREES {
         cmd.env_remove(v);
     }
+    // Pour rouvrir Piston après le redémarrage qui finit l'activation de WSL (vm/wsl.py, `redemarrer_ordinateur`).
+    if let Ok(exe) = std::env::current_exe() {
+        cmd.env("PISTON_APPLICATION", exe);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -133,7 +137,11 @@ fn recevoir(app: &AppHandle, ev: Value) {
         "tableau" => {
             if ev.get("pret").and_then(Value::as_bool) == Some(true) {
                 e.tableau_pret.store(true, Ordering::SeqCst);
-                let adresse = texte(&ev, "entree").unwrap_or_else(|| e.base());
+                let mut adresse = texte(&ev, "entree").unwrap_or_else(|| e.base());
+                // Lancée par un clic sur une notification : sa page plutôt que l'accueil, une fois le cookie posé.
+                if let Some(page) = e.page_en_attente.lock().unwrap().take() {
+                    adresse = navigation::entree_vers(&adresse, &page);
+                }
                 navigation::aller(app, &adresse);
             } else {
                 e.tableau_pret.store(false, Ordering::SeqCst);

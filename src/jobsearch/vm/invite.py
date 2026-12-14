@@ -20,6 +20,9 @@ PORT_VNC = 5901                                # l'écran, sur 127.0.0.1 dans la
 PROVISION_SYSTEME = """#!/bin/bash
 set -eux
 export DEBIAN_FRONTEND=noninteractive
+# Un démarrage relancé peut trouver apt encore pris par le précédent : attendre qu'il finisse (10 min)
+# plutôt qu'échouer aussitôt sur le verrou de dpkg.
+echo 'DPkg::Lock::Timeout "600";' > /etc/apt/apt.conf.d/99piston-attente
 ARCH=$(dpkg --print-architecture)              # arm64 ou amd64
 apt-get update
 apt-get install -y --no-install-recommends python3 python3-venv curl ca-certificates git xz-utils bubblewrap \\
@@ -74,6 +77,8 @@ POLITIQUE
 
 # Lancement du travailleur dans la VM : l'environnement de la VM, les données montées, le code en
 # lecture seule. Le jeton est lu dans /donnees (fichier du seul compte). Sans sudo.
+# Tout ce qui doit durer part dans sa propre session (`setsid -f`, entrée sur /dev/null) : sous WSL, un
+# `nohup … &` meurt avec la session `wsl.exe` qui l'a lancé (vm/wsl.py, microsoft/WSL#5143).
 LANCER = """set -e
 export PATH="$HOME/.local/bin:/opt/node/bin:$PATH" JOBSEARCH_DATA=%(donnees)s JOBSEARCH_HOME="$HOME/%(code)s" JOBSEARCH_VM=1
 mkdir -p %(donnees)s/logs
@@ -82,22 +87,52 @@ mkdir -p %(donnees)s/logs
 export DISPLAY=:1
 mkdir -p "$HOME/.vnc" && chmod 700 "$HOME/.vnc"
 vncpasswd -f < %(donnees)s/ecran.motdepasse > "$HOME/.vnc/passwd" && chmod 600 "$HOME/.vnc/passwd"
-pgrep -x Xvnc >/dev/null || { nohup Xvnc :1 -geometry 1440x900 -depth 24 -localhost yes -rfbport %(vnc)d \\
-  -SecurityTypes VncAuth -rfbauth "$HOME/.vnc/passwd" >> %(donnees)s/logs/ecran.log 2>&1 & sleep 2; }
-pgrep -x openbox >/dev/null || { nohup openbox >> %(donnees)s/logs/ecran.log 2>&1 & }
+pgrep -x Xvnc >/dev/null || { setsid -f Xvnc :1 -geometry 1440x900 -depth 24 -localhost yes -rfbport %(vnc)d \\
+  -SecurityTypes VncAuth -rfbauth "$HOME/.vnc/passwd" >> %(donnees)s/logs/ecran.log 2>&1 < /dev/null; sleep 2; }
+pgrep -x openbox >/dev/null || { setsid -f openbox >> %(donnees)s/logs/ecran.log 2>&1 < /dev/null; }
 # Par nom exact (-x) : la ligne de commande de ce script contient elle-même ces mots.
-pgrep -x chrome >/dev/null || { nohup google-chrome --remote-debugging-port=%(devtools)d \\
+pgrep -x chrome >/dev/null || { setsid -f google-chrome --remote-debugging-port=%(devtools)d \\
   --remote-debugging-address=127.0.0.1 --user-data-dir="$HOME/chrome-profil" --no-first-run \\
-  --no-default-browser-check --hide-crash-restore-bubble --start-maximized --lang=fr-CH about:blank >> %(donnees)s/logs/chrome.log 2>&1 & }
+  --no-default-browser-check --hide-crash-restore-bubble --start-maximized --lang=fr-CH about:blank >> %(donnees)s/logs/chrome.log 2>&1 < /dev/null; }
 pkill -x websockify || true
 # L'écran est sur la boucle locale de la VM, ou dans l'espace isolé de Chrome sous WSL (vm/wsl.py).
-nohup websockify --web /usr/share/novnc 127.0.0.1:%(ecran)d "${JOBSEARCH_CHROME_HOTE:-127.0.0.1}":%(vnc)d >> %(donnees)s/logs/ecran.log 2>&1 &
+setsid -f websockify --web /usr/share/novnc 127.0.0.1:%(ecran)d "${JOBSEARCH_CHROME_HOTE:-127.0.0.1}":%(vnc)d >> %(donnees)s/logs/ecran.log 2>&1 < /dev/null
 pkill -f "[v]env/bin/jobsearch travailleur" || true    # code réinstallé : on repart ([v] : pas ce script lui-même)
 # Un travailleur pris dans une longue tâche met du temps à s'arrêter : sans attendre, le nouveau ne
 # trouve pas son port libre et s'arrête aussitôt (constaté le 25.11.2026). 10 s, puis arrêt forcé.
 for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "[v]env/bin/jobsearch travailleur" >/dev/null || break; sleep 1; done
 pkill -9 -f "[v]env/bin/jobsearch travailleur" || true
-nohup "$HOME/venv/bin/jobsearch" travailleur --hote 127.0.0.1 --port %(port)d >> %(donnees)s/logs/travailleur.log 2>&1 &
+setsid -f "$HOME/venv/bin/jobsearch" travailleur --hote 127.0.0.1 --port %(port)d >> %(donnees)s/logs/travailleur.log 2>&1 < /dev/null
+"""
+
+# Le travailleur ne répond pas à l'hôte : ce qu'en voit la VM, pour distinguer un processus qui s'est arrêté,
+# un processus vivant qui n'écoute pas, et un service qui répond dans la VM mais pas depuis l'hôte (relais des
+# ports). La requête part sans le jeton : un 401 prouve que le serveur répond, sans rien révéler. Puis la fin
+# de son journal (vm/__init__.py la nettoie avant de la noter dans logs/vm.log).
+SONDER_TRAVAILLEUR = """P=$(pgrep -f "[v]env/bin/jobsearch travailleur" | head -n 1)
+echo "processus=${P:-aucun}"
+"$HOME/venv/bin/python" - %(port)d <<'PY' 2>/dev/null || echo "sonde=impossible"
+import socket, sys, urllib.error, urllib.request
+port = int(sys.argv[1])
+s = socket.socket()
+s.settimeout(3)
+try:
+    s.connect(("127.0.0.1", port))
+    print("ecoute=oui")
+except OSError as e:
+    print("ecoute=non")
+finally:
+    s.close()
+try:
+    urllib.request.urlopen("http://127.0.0.1:%%d/etat" %% port, timeout=10)
+    print("http=200")
+except urllib.error.HTTPError as e:
+    print("http=%%d" %% e.code)
+except Exception as e:
+    print("http=aucune")
+PY
+echo "--- journal"
+tail -n 20 %(donnees)s/logs/travailleur.log 2>/dev/null || echo "(journal absent)"
 """
 
 INSTALLER = """set -e

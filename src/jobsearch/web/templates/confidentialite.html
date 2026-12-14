@@ -61,6 +61,25 @@
     couper cette vérification dans le menu de {{ ordi.barre }}, « Vérifier les mises à jour chaque jour ».</p>
 </div>
 
+{% if signalement and signalement.relais %}
+<h2 id="signalements">Les signalements</h2>
+<div class="carte">
+  <p>Quand tu signales une erreur ou une idée (« Signaler »), l'application joint à ton texte la page ouverte, l'élément
+    montré, une capture redessinée de la page (textes de contenu en barres, champs vides), les messages d'erreur, sa
+    version et ton système, après avoir remplacé ton nom, tes coordonnées, ta ville, tes
+    postes, les employeurs et les annonces de ton registre par des balises. Avant d'envoyer, tu vois ce qui part ; le serveur du
+    projet le publie ensuite dans son suivi public sur GitHub, sans compte.</p>
+  {% if accord_signalements %}
+  <form method="post" action="/signalement/accord/retirer" class="boutons">
+    <span class="petit muet">Accord donné le {{ accord_signalements.le | date_fr }}.</span>
+    <button class="lien-neutre petit">Retirer mon accord</button>
+  </form>
+  {% else %}
+  <p class="petit muet">Tu n'as pas donné ton accord : l'application te le demandera avant ton premier signalement.</p>
+  {% endif %}
+</div>
+{% endif %}
+
 <h2>Ton réglage chez {{ ia.editeur }}</h2>
 <div class="carte">
   <p>{{ ia.entrainement }} Ce réglage vaut aussi pour l'application, qui passe par ton compte :

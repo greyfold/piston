@@ -970,10 +970,10 @@ QUESTION_AJOUT = "Qu'ajoutes-tu à ta base ?"
 QUESTION_SANS_CV = ("Pas de CV : on construit ta base ensemble, une expérience après l'autre. Par quoi commences-tu ? "
                     "Ton poste actuel ou le dernier est un bon départ.")
 QUESTIONS_CHAMPS = {
-    "poste": "L'essentiel du poste : l'intitulé, l'employeur, les dates. Ensuite, quelques questions pour faire "
-             "ressortir ce que tu y as accompli.",
-    "engagement": "L'essentiel de l'engagement : ton rôle, l'organisation, les dates. Ensuite, quelques questions "
-                  "pour faire ressortir ce que tu y as fait.",
+    "poste": "L'essentiel du poste : l'intitulé, l'employeur, les dates. Ensuite, si tu veux, quelques questions "
+             "pour faire ressortir ce que tu y as accompli.",
+    "engagement": "L'essentiel de l'engagement : ton rôle, l'organisation, les dates. Ensuite, si tu veux, quelques "
+                  "questions pour faire ressortir ce que tu y as fait.",
     "formation": "La formation en une ligne : le diplôme, l'école, les dates.",
     "certification": "La certification : son nom, l'organisme, la date.",
     "projet": "Le projet : son nom, ce qu'il visait, et le poste ou l'engagement sous lequel le ranger.",
@@ -1001,7 +1001,10 @@ def champs_ajout(genre):
             out.append({"nom": "fin", "libelle": "Fin", "exemple": "vide : en cours" if genre in CADRES else "MM.AAAA"})
     if genre == "langue":
         out.append({"nom": "detail", "libelle": "Niveau", "exemple": "C1, courant, langue maternelle…"})
-    elif genre not in CADRES + ("formation",):
+    elif genre in CADRES:
+        out.append({"nom": "detail", "libelle": "Description", "long": True,
+                    "exemple": "Facultatif : tes missions, ce que tu y as accompli"})
+    elif genre != "formation":
         out.append({"nom": "detail", "libelle": "Description", "long": True})
     if genre == "realisation":
         out.append({"nom": "resultat", "libelle": "Résultat", "long": True})
@@ -1015,13 +1018,17 @@ def resume(e):
     return " · ".join(v for v in (GENRES[e["genre"]], e["titre"], e["organisation"], e["lieu"], dates) if v)
 
 
-def ajouter_en_entretien(reg, genre, titre, parent=None, **champs):
+def ajouter_en_entretien(reg, genre, titre, parent=None, entretien=True, **champs):
     """Ajoute un élément saisi dans la salle de l'entretien. Un poste ou un engagement y garde l'ajout comme
     premier échange et reçoit aussitôt sa question de départ : il devient l'élément en entretien. Dans une base
-    vide (sans CV), ce premier échange garde la question de départ sans CV."""
+    vide (sans CV), ce premier échange garde la question de départ sans CV. Sans `entretien`, il est saisi à la
+    main en entier et compté comme fait, comme un élément passé : « Reprendre l'entretien » l'ouvre plus tard."""
     question = QUESTION_SANS_CV if vide(reg) else QUESTION_AJOUT
     ident = ajouter(reg, genre, titre, parent=parent, origine="saisie", citation=titre, **champs)
-    if genre in CADRES:
+    if genre in CADRES and not entretien:
+        reg.cx.execute("UPDATE parcours SET approfondi=1 WHERE id=?", (ident,))
+        reg.commit()
+    elif genre in CADRES:
         e = element(reg, ident)
         _poser_question(reg, SUJET_PARCOURS, ident, question,
                         dict(appui_fixe("Question écrite d'avance : ce que tu ajoutes à ta base, en quelques champs."),

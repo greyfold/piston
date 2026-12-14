@@ -117,6 +117,59 @@ fn nom_libre(dossier: &Path, nom: &Path) -> PathBuf {
     cible
 }
 
+/// La page d'un lien de notification (`piston://ouvrir?page=%2Fdossier%2Fx`) : un chemin du tableau de bord,
+/// sinon rien (la fenêtre s'ouvre alors sur sa page du moment).
+pub fn page_du_lien(lien: &Url) -> Option<String> {
+    if lien.scheme() != "piston" {
+        return None;
+    }
+    let page = lien.query_pairs().find(|(k, _)| k == "page").map(|(_, v)| v.into_owned())?;
+    page_locale(&page)
+}
+
+/// Un chemin du tableau de bord (« /dossier/x#retouches ») ; jamais une adresse, un autre hôte ni un schéma.
+pub fn page_locale(page: &str) -> Option<String> {
+    let ok = page.starts_with('/') && !page.starts_with("//") && !page.contains('\\')
+        && !page.chars().any(char::is_control) && page.len() <= 500;
+    ok.then(|| page.to_owned())
+}
+
+/// L'adresse d'une page du tableau de bord, si elle y reste (localhost et son port).
+pub fn adresse_page(base: &str, page: &str, port: u16) -> Option<Url> {
+    let u = Url::parse(base).ok()?.join(page).ok()?;
+    (interne(&u, port) && u.scheme() == "http").then_some(u)
+}
+
+/// L'adresse d'entrée (`/entree?code=…&suivant=/`, qui pose le cookie du jeton) menant à `page` plutôt qu'à
+/// l'accueil : au lancement par un clic sur une notification, la page vient une fois le cookie posé.
+pub fn entree_vers(entree: &str, page: &str) -> String {
+    let Ok(mut u) = Url::parse(entree) else { return entree.to_owned() };
+    if u.path() != "/entree" {
+        return entree.to_owned();
+    }
+    let paires: Vec<(String, String)> = u.query_pairs()
+        .filter(|(k, _)| k != "suivant")
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    u.query_pairs_mut().clear().extend_pairs(paires).append_pair("suivant", page);
+    u.to_string()
+}
+
+/// Un clic sur une notification (ou son bouton) : la fenêtre se montre, à la page désignée. Tableau de bord
+/// pas encore prêt (application lancée par le clic) : la page attend son ouverture (superviseur.rs).
+pub fn ouvrir_page(app: &AppHandle, page: Option<String>) {
+    crate::montrer(app);
+    let Some(page) = page else { return };
+    let e = app.state::<Enveloppe>();
+    if e.tableau_pret.load(std::sync::atomic::Ordering::SeqCst) {
+        if let Some(u) = adresse_page(&e.base(), &page, e.chemins.port) {
+            aller(app, u.as_str());
+        }
+    } else {
+        *e.page_en_attente.lock().unwrap() = Some(page);
+    }
+}
+
 pub fn aller(app: &AppHandle, adresse: &str) {
     if let (Some(f), Ok(url)) = (app.get_webview_window(FENETRE), Url::parse(adresse)) {
         let _ = f.navigate(url);
@@ -170,6 +223,26 @@ mod tests {
         assert!(interne(&u("http://tauri.localhost/index.html"), 8775));
         assert!(externe(&u("https://www.jobup.ch/fr/emplois/")) && externe(&u("mailto:rh@exemple.ch")));
         assert!(!externe(&u("file:///C:/Users/x/secret.txt")) && !externe(&u("javascript:alert(1)")));
+    }
+
+    #[test]
+    fn liens_de_notification() {
+        let u = |s: &str| Url::parse(s).unwrap();
+        assert_eq!(page_du_lien(&u("piston://ouvrir?page=%2Fdossier%2Fab%23retouches")).as_deref(),
+                   Some("/dossier/ab#retouches"));
+        assert_eq!(page_du_lien(&u("piston://ouvrir")), None);
+        for mauvais in ["piston://ouvrir?page=https%3A%2F%2Fexemple.ch", "piston://ouvrir?page=%2F%2Fexemple.ch",
+                        "piston://ouvrir?page=javascript%3Aalert(1)", "piston://ouvrir?page=%2Fa%5Cb",
+                        "piston://ouvrir?page=%2Fa%0Ab", "https://exemple.ch/?page=%2Fx"] {
+            assert_eq!(page_du_lien(&u(mauvais)), None, "{mauvais}");
+        }
+        let base = "http://localhost:8775/";
+        assert_eq!(adresse_page(base, "/dossier/ab#retouches", 8775).unwrap().as_str(),
+                   "http://localhost:8775/dossier/ab#retouches");
+        assert_eq!(adresse_page(base, "/navigateur", 8775).unwrap().as_str(), "http://localhost:8775/navigateur");
+        let e = entree_vers("http://localhost:8775/entree?code=abc&suivant=%2F", "/annonce/x");
+        assert_eq!(e, "http://localhost:8775/entree?code=abc&suivant=%2Fannonce%2Fx");
+        assert_eq!(entree_vers("http://localhost:8775/", "/x"), "http://localhost:8775/");
     }
 
     #[test]

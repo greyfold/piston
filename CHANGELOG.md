@@ -3,10 +3,103 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
-## Non publié
+## 0.7.3 — 2026-12-12 (version d'essai)
+
+### Corrigé
+
+- **Windows : la machine virtuelle n'était jamais « prête »** : le lancement échouait au bout d'une minute
+  (« le travailleur ne répond pas sur le port 8776 »). Deux causes : WSL arrêtait le travailleur dès la fin de la commande qui le lançait, et le dossier
+  des journaux, créé par l'administrateur de la machine virtuelle, refusait au travailleur d'y écrire son journal,
+  si bien qu'il ne démarrait même pas. Le travailleur, l'écran, Chrome et leurs relais partent maintenant dans leur
+  propre session, et les journaux appartiennent au compte qui les écrit.
+- **Windows : le travailleur semblait toujours périmé** : l'ordinateur et la machine virtuelle ne calculaient pas la
+  même empreinte du code (ordre des fichiers différent selon la casse) ; chaque tâche confiée à l'IA relançait le
+  travailleur et coupait ce qu'il faisait.
+- **Lancement du travailleur en échec** : au lieu d'un « ne répond pas » générique, le message dit ce que l'hôte a
+  reçu au dernier essai et ce qu'en voit la machine virtuelle (travailleur arrêté, vivant sans écoute, joignable
+  dans la VM mais pas depuis l'ordinateur, réponse en erreur). Le détail et la fin du journal du travailleur,
+  nettoyée, vont dans `logs/vm.log`. Le message indique le vrai journal, `partage-vm/logs/travailleur.log`.
+- **Journal de connexion à l'IA** : seuls les noms de paramètres OAuth connus sont écrits ; les autres sont
+  comptés, jamais recopiés.
+
+## 0.7.2 — 2026-12-11 (version d'essai)
 
 ### Ajouté
 
+- **Windows : préparer le PC depuis l'application** : quand WSL manque, l'écran de démarrage propose « Préparer
+  ton PC » au lieu d'une relance vouée à l'échec. Windows demande l'accord de la personne, active WSL, puis
+  « Redémarrer maintenant » redémarre le PC et Piston se rouvre seul. Plus aucune commande à taper. Un
+  redémarrage déjà attendu par Windows est reconnu, et la virtualisation coupée dans le BIOS est expliquée.
+
+### Modifié
+
+- **Signaler** : le signalement s'ouvre dans une fenêtre au centre, sur un fond assombri, au lieu d'un volet à
+  droite. « Signaler le problème », sous une erreur du système (démarrage de la machine virtuelle en échec), ne
+  demande plus qu'une note, facultative, puis « Envoyer » : le titre vient de l'erreur et le diagnostic part
+  avec, anonymisé.
+
+### Corrigé
+
+- **Windows : erreurs de WSL** : l'écran ne montre plus la sortie brute de `wsl.exe` (code d'erreur, lien
+  GitHub de Microsoft), qui débordait de son cadre et commençait au milieu d'un mot : une phrase simple, et le
+  détail dans `logs/vm.log`. Le texte d'une erreur reste dans sa carte.
+- **Conditions d'utilisation** : elles ne sont plus redemandées juste après avoir été acceptées sous Windows
+  (profil momentanément illisible pendant son remplacement), et elles passent avant toute page, pas seulement
+  avant « Aujourd'hui » : l'accueil ne se fait plus avant elles.
+- **Démarrage de la machine virtuelle** (retours des premiers testeurs sous Windows) : la barre ne se fige plus
+  à 95 % quand une étape dure plus que prévu ; l'écran le dit (« prend plus de temps que prévu »), puis propose
+  « Arrêter et relancer » si l'étape semble bloquée. Un échec nomme l'étape en cause et propose « Relancer le
+  démarrage », sur l'écran de démarrage comme dans le bandeau des pages : le profil, la base et les dossiers
+  restent, et ce qui est déjà installé n'est pas refait. Une première installation interrompue reprend à
+  l'étape « Système ». `logs/vm.log` note chaque étape et sa durée.
+- **Windows** : la distribution WSL est gardée allumée dès l'allumage, pendant tout le démarrage : il ne faut
+  plus garder de terminal ouvert pour que le premier démarrage aboutisse. Un premier démarrage long (PC ou
+  réseau lents) n'est plus coupé au bout d'une heure, et un démarrage relancé attend qu'apt se libère au lieu
+  d'échouer.
+- **Signaler** : le diagnostic joint dit la version du système et, pour la machine virtuelle, l'hyperviseur,
+  l'étape, les durées et l'erreur du dernier démarrage, anonymisés et montrés avant l'envoi.
+- **Windows : installateur** : la publication vérifie la signature Authenticode (une signature absente ou
+  invalide l'arrête quand la signature est configurée) et publie la somme SHA-256 à côté de l'installateur.
+- **Connexion à l'IA** : « Réessayer » ouvre une vraie nouvelle tentative, avec un lien et un champ vides. Une
+  réponse en retard ou la fin d'un essai annulé n'écrase plus l'essai suivant, et un code collé ne part que
+  vers la tentative pour laquelle il a été obtenu. L'adresse de connexion ne s'affiche qu'une fois reçue en
+  entier. Un code refusé, une connexion arrêtée avant le code et un code non transmis donnent chacun leur
+  message. `logs/connexion.log` note les étapes de chaque tentative (versions de Piston et de Claude Code,
+  forme de l'adresse et du code), sans jamais le code, un jeton ni l'adresse complète.
+
+## 0.7.1 — 2026-12-11 (version d'essai)
+
+### Corrigé
+
+- **Premier lancement** : après avoir accepté les conditions d'utilisation, l'application ouvrait directement
+  « Aujourd'hui », sans l'assistant de bienvenue ni la préparation de la machine virtuelle. L'assistant revient.
+- **Windows : connexion à l'IA** : la modale restait sur « Préparation de la connexion… » ; l'adresse de
+  connexion n'arrivait jamais, et le code collé n'atteignait pas le moteur. Le Chrome de la machine virtuelle ne
+  s'ouvre plus non plus en fenêtre sur le bureau.
+- **Windows** : un installateur construit sans la clé de signature des mises à jour ne démarrait pas.
+
+## 0.7.0 — 2026-12-10 (version d'essai)
+
+### Ajouté
+
+- **Un nouveau modèle de CV s'applique aux dossiers déjà écrits** : choisir un autre modèle (ou importer le
+  tien) remet en page, en arrière-plan, le Word et le PDF de tous les dossiers dont la candidature n'est pas
+  partie. Sans IA : le texte ne change pas. Les contrôles sont refaits (un modèle plus aéré peut faire passer
+  le CV à trois pages : le dossier passe « à revoir »), et une notification dit quand c'est fait. Un CV envoyé
+  reste celui qui est parti.
+- **Signaler une erreur ou une idée**, de n'importe quelle page (« Signaler », en bas du menu ; un bouton rond
+  dans les écrans sans menu) : une erreur, une amélioration ou une question, sur toute la page ou sur un élément
+  précis, choisi d'un clic sur la page. L'application y joint la page ouverte, les messages d'erreur relevés
+  pendant la session et sa version, anonymise le tout sur l'ordinateur (nom, coordonnées, ville, postes,
+  employeurs et annonces deviennent des balises), te montre ce qui part (« Voir ce qui part »), puis l'envoie : le
+  serveur du projet le publie dans son suivi public sur GitHub, sans que tu aies besoin d'un compte, et te donne son
+  lien. Une capture de la page, redessinée et anonymisée (textes de contenu en barres, champs vides, l'élément
+  encadré), s'affiche dans le formulaire et part avec le signalement si tu la joins. L'accord est demandé une fois,
+  et se retire sur la page Confidentialité.
+- **Relais des signalements** (`services/relais-signalements`, PHP) : à déposer sur le site du projet, avec un
+  jeton GitHub limité aux issues du dépôt ; il vérifie la capture, neutralise les mentions et limite les envois.
+  Une action GitHub (`signalements.yml`) pose l'étiquette selon le genre du signalement.
+- **Conditions d'utilisation** : nouveau point 7, « Signalements » ; elles sont à accepter de nouveau.
 - **Ton propre modèle de CV** (Réglages › Personnalisation du CV) : l'un des cinq modèles s'exporte en Word,
   rempli d'un CV d'exemple qui montre chaque style ; retouché dans Word, il s'importe et devient un sixième
   choix, « Ton modèle ». Le Word des CV garde ses styles, ses marges, son en-tête et son pied de page ; le PDF
@@ -30,9 +123,41 @@ l'application est en essai et peut changer d'une version à l'autre.
 - **Intitulés accordés** : le titre du CV et les postes occupés s'écrivent au féminin, au masculin ou en forme
   neutre selon la civilité du profil, désormais demandée à l'accueil (« Cheffe de projet », « Projektleiterin ») ;
   la lettre s'accorde de même. Sans civilité, rien ne change.
+- **Consommation de l'IA** (Réglages › Services connectés) : les jetons que l'IA a lus et écrits pour toi,
+  aujourd'hui, sur 7 et sur 30 jours, puis par tâche (évaluation, dossiers, retouches…) et par modèle. Chaque
+  appel réussi est noté dans la base, sans le message ni la réponse.
+
+### Modifié
+
+- **Typographie des modèles plus petite** : les cinq modèles de CV et la lettre perdent deux points partout
+  (texte, nom, titres de section et de poste), dans le Word comme dans le PDF. Le texte courant va de 7,5
+  (Compact) à 8,5 points.
+- **Notifications de Piston** : sur Mac, ce sont maintenant de vraies notifications de macOS, au nom et à
+  l'icône de Piston (autorisation demandée au premier lancement). Sur Mac comme sous Windows, un clic ouvre
+  l'application à la bonne page (le dossier prêt, l'annonce, « Navigateur »…), même si elle était fermée. La fenêtre « Plus tard / Ouvrir l'application » disparaît :
+  ce qui demande une action (te connecter, relire un formulaire) arrive en une seule notification, avec son
+  bouton.
+- **Onglet Analyse de l'annonce**, entre Adéquation et Sources : les contrôles du dossier et ses pièces écrites
+  (analyse de l'annonce, CV, lettre, envoi) y passent, et l'onglet Dossier garde les documents, les retouches
+  et les mots-clés. Un dossier « à revoir » mène aux contrôles d'un clic.
+- **Langue des conditions d'utilisation** : une liste déroulante qui montre la langue lue, à gauche du bouton
+  « Signaler » avant l'acceptation, à droite du titre ensuite ; elle remplace les trois onglets.
 
 ### Corrigé
 
+- **« Refaire » met à jour le dossier sans le réécrire** : un dossier refait repartait de zéro, avec un autre
+  contenu, et perdait ce que tu avais demandé sur son CV ou sa lettre. Il part maintenant de la version
+  d'avant : l'IA garde ses choix, ses formulations et ses puces, et ne change que ce que les règles actuelles
+  exigent (format, longueur, puces manquantes) ; le Word et le PDF prennent le modèle de CV choisi. La version
+  d'avant reste dans le dossier (`CV.avant-refaire.md`…).
+- **Les retouches ne se perdent plus** : celles du dossier (gardées, ou encore à valider) sont redonnées à
+  l'IA à chaque nouvelle écriture : dossier refait, CV raccourci, mots-clés ajoutés ; les faits que tu y as
+  apportés comptent comme vrais. Les retouches encore à valider deviennent gardées, puisque la nouvelle
+  version les reprend ; une retouche annulée ne revient pas.
+- **CV plus étoffé** : chaque poste récent, et tout poste qui sert l'annonce, porte trois à quatre
+  réalisations quand ton parcours en a autant. Pour tenir sur deux pages, la place se gagne d'abord sur les
+  postes anciens ou menés en parallèle, jamais en vidant les postes récents ; le second raccourci ne coupe
+  plus le double de ce qui dépasse (un CV de trois pages pouvait finir sur une et demie).
 - **Un dossier en préparation reprend à la réouverture** : quitter l'application pendant qu'un dossier se
   prépare ne le laisse plus « interrompu ». À la réouverture, il attend que l'IA soit prête (la machine
   virtuelle redémarre) puis repart là où il s'était arrêté : les pièces déjà écrites sont gardées, seules les

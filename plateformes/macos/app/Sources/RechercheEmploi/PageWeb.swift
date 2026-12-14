@@ -24,15 +24,25 @@ struct PageWeb: NSViewRepresentable {
         vue.allowsBackForwardNavigationGestures = true
         // Le tableau de bord exige son jeton : posé en cookie avant le premier chargement. `ouverture=1` :
         // la fenêtre s'ouvre, ce qui reste à trancher passe d'abord (le tri), même si la vue a gardé son cookie.
+        // Une page demandée (clic sur une notification, « Navigateur ») passe avant : elle est chargée d'emblée.
         var adresse = URLComponents(url: url, resolvingAgainstBaseURL: false)
         adresse?.queryItems = [URLQueryItem(name: "ouverture", value: "1")]
-        let requete = URLRequest(url: adresse?.url ?? url)
-        if let jeton = etat.jeton, let hote = url.host {
-            PageWeb.poserJeton(jeton, hote: hote, dans: config.websiteDataStore.httpCookieStore) {
-                vue.load(requete)
+        let ouverture = adresse?.url ?? url
+        let coordinateur = context.coordinator
+        let etat = etat, base = url
+        let charger: @MainActor () -> Void = {
+            coordinateur.charge = true
+            if let page = etat.pageDemandee {
+                etat.pageDemandee = nil
+                vue.load(URLRequest(url: PageWeb.adresse(page, base: base)))
+            } else {
+                vue.load(URLRequest(url: ouverture))
             }
+        }
+        if let jeton = etat.jeton, let hote = url.host {
+            PageWeb.poserJeton(jeton, hote: hote, dans: config.websiteDataStore.httpCookieStore, ensuite: charger)
         } else {
-            vue.load(requete)
+            DispatchQueue.main.async { MainActor.assumeIsolated(charger) }   // hors de la création de la vue
         }
         return vue
     }
@@ -50,13 +60,23 @@ struct PageWeb: NSViewRepresentable {
         magasin.setCookie(cookie) { ensuite() }
     }
 
+    /// L'adresse d'une page du tableau de bord (« navigateur », « /dossier/x#retouches ») ; ce qui sortirait
+    /// du tableau de bord (autre hôte, autre port, autre schéma) mène à l'accueil.
+    static func adresse(_ page: String, base: URL) -> URL {
+        guard let u = URL(string: page, relativeTo: base)?.absoluteURL,
+              u.scheme == base.scheme, u.host == base.host, u.port == base.port else { return base }
+        return u
+    }
+
     func updateNSView(_ vue: WKWebView, context: Context) {
         // Hors de la mise à jour de la vue : changer un @Published ici est interdit.
         if etat.connexionDemandee, !vue.isLoading { DispatchQueue.main.async { context.coordinator.ouvrirConnexion(vue) } }
-        if let page = etat.pageDemandee {
+        // Avant le premier chargement, la page demandée attend : `charger` (makeNSView) la prend.
+        if etat.pageDemandee != nil, context.coordinator.charge {
             DispatchQueue.main.async {
+                guard let page = etat.pageDemandee else { return }
                 etat.pageDemandee = nil
-                vue.load(URLRequest(url: url.appendingPathComponent(page)))
+                vue.load(URLRequest(url: PageWeb.adresse(page, base: url)))
             }
         }
         if etat.rechargerAccueil {
@@ -71,6 +91,8 @@ struct PageWeb: NSViewRepresentable {
         let base: URL
         let etat: Etat
         let dictee = Dictee()
+        /// Le premier chargement est parti (jeton posé) : une page demandée peut alors être chargée.
+        var charge = false
         init(base: URL, etat: Etat) { self.base = base; self.etat = etat }
 
         /// La modale de connexion à l'IA du tableau de bord (_connexion_ia.html).

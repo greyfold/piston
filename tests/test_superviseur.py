@@ -239,3 +239,14 @@ def test_entree_ne_mene_qu_au_site():
 def test_commande_superviseur_dans_la_cli():
     from jobsearch import cli
     assert Path(cli.__file__).read_text(encoding="utf-8").count('"superviseur"') == 1
+
+
+def test_demarrage_de_la_vm_garde_plus_longue_que_ses_etapes(tmp_path, monkeypatch):
+    """La garde du démarrage couvre la somme des étapes bornées du premier démarrage (essai Windows : une
+    heure coupait l'installation en route)."""
+    b = Banc(tmp_path, sorties={"vm": "{}\n"})
+    gardes = []
+    monkeypatch.setattr(b.s, "garde", lambda proc, secondes: gardes.append(secondes))
+    fini = threading.Event()
+    assert b.s.demarrer_vm(ensuite=fini.set) and fini.wait(3)
+    assert gardes == [sup.DELAI_DEMARRAGE_VM] and sup.DELAI_DEMARRAGE_VM >= 3600 + 1800 + 2 * 900 + 1800

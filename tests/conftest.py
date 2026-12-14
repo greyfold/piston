@@ -39,7 +39,7 @@ def jamais_de_vraie_notification(monkeypatch, tmp_path):
     """Aucun test n'envoie de notification à Camille ni n'écrit dans ses journaux."""
     from jobsearch import agent_claude
     monkeypatch.setattr("jobsearch.notify.notifier", lambda *a, **k: [])
-    monkeypatch.setattr("jobsearch.notify.alerte_action", lambda *a, **k: True)
+    monkeypatch.delenv("JOBSEARCH_NOTIFICATIONS", raising=False)       # jamais le dossier de l'application
     monkeypatch.setattr(agent_claude, "DATA", tmp_path)
 
 
@@ -150,6 +150,13 @@ def jamais_le_vrai_registre_du_commerce(monkeypatch):
     monkeypatch.setattr(adresses, "zefix", lambda nom, ville="", client=None: vrai(nom, ville, client) if client else None)
     monkeypatch.setattr(adresses, "_texte_rendu", lambda url: "")              # ni Chrome ni réseau
     monkeypatch.setattr(adresses, "_client", lambda: httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(404))))
+
+
+@pytest.fixture(autouse=True)
+def jamais_le_vrai_relais_des_signalements(monkeypatch):
+    """Aucun test ne joint le relais des signalements : sans client fourni, il répond « 503 »."""
+    from jobsearch import signalement
+    monkeypatch.setattr(signalement, "_client", lambda: httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(503))))
 
 
 @pytest.fixture(autouse=True)

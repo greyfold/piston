@@ -10,6 +10,9 @@ et les comportements globaux de `base.html`) ainsi que les parcours interactifs 
 from __future__ import annotations
 
 import json
+import re
+
+import httpx
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -258,24 +261,35 @@ def test_liste_recherche_et_lignes_repetables(navigateur, reg, tmp_path, monkeyp
 
             # Choisir une valeur dans la liste avec recherche (sans accent -> trouve l'option)
             derniere = lignes.last
-            combo = derniere.locator('.liste-recherche input[role="combobox"]')
+            combo = derniere.locator('.liste-recherche:not(.sans-recherche) input[role="combobox"]')
             if combo.count():
                 combo.click()
                 combo.fill("espagn")
-                panneau = derniere.locator(".panneau-liste")
+                panneau = derniere.locator(".liste-recherche:not(.sans-recherche) .panneau-liste")
                 expect(panneau).to_be_visible()
                 page.keyboard.press("Enter")
                 expect(panneau).to_be_hidden()
-                val_choisie = derniere.locator(".liste-recherche select").input_value()
+                val_choisie = derniere.locator(".liste-recherche:not(.sans-recherche) select").input_value()
                 assert val_choisie
+
+                # La colonne « Niveau » (liste sans recherche) : un clic ouvre le panneau, une lettre ne s'écrit pas
+                niveau = derniere.locator(".liste-recherche.sans-recherche")
+                if niveau.count():
+                    combo_niveau = niveau.locator('input[role="combobox"]')
+                    combo_niveau.click()
+                    expect(niveau.locator("ul.panneau-liste")).to_be_visible()
+                    combo_niveau.press("z")
+                    assert combo_niveau.input_value() in ("", niveau.locator("option:checked").text_content())
+                    niveau.locator('[role="option"]').nth(1).click()
+                    assert niveau.locator("select").input_value() and combo_niveau.input_value()
 
                 # Cliquer « Ajouter » ouvre une nouvelle ligne vide où la valeur déjà prise n'est plus proposée
                 bloc.locator("[data-ajouter-ligne]").click()
                 assert lignes.count() == nb_initial + 1
-                nouveau_combo = lignes.last.locator('.liste-recherche input[role="combobox"]')
+                nouveau_combo = lignes.last.locator('.liste-recherche:not(.sans-recherche) input[role="combobox"]')
                 nouveau_combo.click()
                 nouveau_combo.fill(val_choisie)
-                assert lignes.last.locator('.panneau-liste [role="option"]').count() == 0
+                assert lignes.last.locator('.liste-recherche:not(.sans-recherche) .panneau-liste [role="option"]').count() == 0
                 page.keyboard.press("Escape")
 
                 # Retirer la dernière ligne
@@ -296,9 +310,23 @@ def test_filtres_offres_et_etats_vides(navigateur, reg, tmp_path, monkeypatch):
             # Par défaut les annonces C sont masquées
             assert "Hors Perimetre SA" not in page.content()
 
+            # La liste déroulante native est remplacée par la liste HTML, sans saisie libre
+            statut = page.locator("form[data-filtre-auto] .liste-recherche").filter(has=page.locator('select[name="statut"]'))
+            combo = statut.locator('input[role="combobox"]')
+            expect(statut.locator("select")).to_be_hidden()
+            assert "sans-recherche" in statut.get_attribute("class")
+            combo.click()
+            expect(statut.locator(".panneau-liste")).to_be_visible()
+            combo.press("a")                                  # une lettre ne s'écrit pas : elle va à l'option
+            assert combo.input_value() == ""
+            # Le choix vide (« À suivre ») reste proposé ; le rechoisir n'envoie rien
+            statut.locator('[role="option"]').first.click()
+            assert "statut=" not in page.url
+
             # Sélection « Tous les statuts » soumet automatiquement le formulaire
+            combo.click()
             with page.expect_navigation():
-                page.locator('form[data-filtre-auto] select[name="statut"]').select_option("tous")
+                statut.locator('[role="option"]', has_text="Tous les statuts").click()
             assert "statut=tous" in page.url
             assert "Hors Perimetre SA" in page.content()
 
@@ -430,6 +458,13 @@ def test_tableau_de_bord_detail_et_onglets_annonce(navigateur, reg, tmp_path, mo
                 onglets.filter(has_text="Sources").click()
             assert "onglet=sources" in page.url
             expect(page.locator("nav.onglets-annonce a", has_text="Sources")).to_have_attribute("aria-current", "page")
+            # L'onglet Analyse (contrôles et pièces écrites du dossier) vient entre Adéquation et Sources
+            libelles = [t.strip() for t in page.locator("nav.onglets-annonce a").all_inner_texts()]
+            assert libelles.index("Adéquation") < libelles.index("Analyse") < libelles.index("Sources")
+            with page.expect_navigation():
+                page.locator("nav.onglets-annonce a", has_text="Analyse").click()
+            assert "onglet=analyse" in page.url
+            expect(page.locator("nav.onglets-annonce a", has_text="Analyse")).to_have_attribute("aria-current", "page")
             # Revenir au dossier ramène l'adresse par défaut, sans paramètre
             with page.expect_navigation():
                 page.locator("nav.onglets-annonce a", has_text="Dossier").click()
@@ -727,5 +762,273 @@ def test_commenter_un_passage_selectionne_dans_l_apercu(navigateur, reg, tmp_pat
             expect(page.locator("#modale-commentaire [data-commentaire-citation]")).to_have_text("Directrice Produit")
             assert page.locator("#modale-commentaire [data-commentaire-piece]").input_value() == "cv"
             assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"], erreurs
+        finally:
+            context.close()
+
+
+def test_signaler_accord_element_apercu_et_envoi(navigateur, reg, tmp_path, monkeypatch):
+    """Le volet « Signaler » : l'accord une seule fois ; le choix, toute la page ou un élément (le volet se ferme le
+    temps du clic, Échap revient au choix) ; la capture anonymisée montrée dans le formulaire ; l'aperçu de ce qui
+    part ; l'envoi au relais (simulé), avec la capture, puis le lien de l'issue publiée."""
+    import base64
+    import json as json_mod
+    from jobsearch import signalement
+    recues = []
+
+    def relais(requete):
+        recues.append(json_mod.loads(requete.content))
+        return httpx.Response(201, json={"numero": 42, "url": "https://github.com/exemple/projet/issues/42"})
+    monkeypatch.setattr(signalement, "_client", lambda: httpx.Client(transport=httpx.MockTransport(relais)))
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        # GitHub n'est jamais contacté : la page de l'issue, si elle s'ouvrait, est servie vide.
+        context.route("https://github.com/**", lambda r: r.fulfill(status=200, content_type="text/html", body="<p>GitHub</p>"))
+        anonymisations = []
+        page.on("request", lambda r: anonymisations.append(r.post_data_json) if r.url.endswith("/signalement/anonymiser") else None)
+        try:
+            page.goto(f"{srv.url}/offres", wait_until="networkidle")
+            # Une requête en échec, relevée pour le signalement (sans être une erreur de la page).
+            page.evaluate("() => fetch('/api/nexiste-pas').catch(() => {})")
+            page.locator(".pied-menu [data-ouvrir-signalement]").click()
+            volet = page.locator("dialog#signalement")
+            expect(volet).to_be_visible()
+            accord = volet.locator('[data-etape="accord"]')
+            expect(accord).to_be_visible()
+            expect(accord).to_contain_text("Tu vas nous transmettre des informations, anonymisées.")
+            accord.locator("button.go").click()
+
+            # Le choix : un élément précis. Le volet se ferme, la consigne dit quoi faire ; Échap revient au choix.
+            choix = volet.locator('[data-etape="choix"]')
+            expect(choix).to_be_visible()
+            expect(choix.locator("input[value=page]")).to_be_checked()
+            choix.locator("label.carte-choix", has_text="Un élément précis").click()
+            expect(choix.locator("button.go")).to_have_text("Choisir l'élément sur la page")
+            choix.locator("button.go").click()
+            expect(volet).to_be_hidden()
+            expect(page.locator(".bandeaux-page .bandeau.info")).to_contain_text("le cadre vert montre l'élément")
+            page.keyboard.press("Escape")
+            expect(choix).to_be_visible()
+            choix.locator("button.go").click()
+            expect(volet).to_be_hidden()
+            page.locator("main h1").first.hover()
+            expect(page.locator(".reperage-signalement")).to_be_visible()
+            page.locator("main h1").first.click()
+            saisie = volet.locator('[data-etape="saisie"]')
+            expect(saisie).to_be_visible()
+            assert "/offres" in page.url
+            expect(saisie.locator("[data-element-choisi]")).to_contain_text("Élément : titre « ")
+            expect(page.locator(".reperage-signalement")).to_have_count(0)
+            expect(saisie.locator("[data-resume-erreurs]")).to_contain_text("relevé")
+
+            # La capture : dessinée, montrée, gardée par le serveur jusqu'à l'envoi.
+            image = saisie.locator("[data-capture-image]")
+            expect(image).to_be_visible()
+            assert image.evaluate("i => i.complete && i.naturalWidth") >= 1280
+            expect(saisie.locator("[data-capture-attente]")).to_be_hidden()
+            expect(saisie.locator("[data-capture-legende]")).to_contain_text("anonymisée")
+            assert anonymisations and "textes" in anonymisations[-1]
+            assert not any("nexiste" in t for t in anonymisations[-1]["textes"])
+            saisie.locator('input[name="titre"]').fill("Trier plus vite")
+            saisie.locator('textarea[name="description"]').fill("Écrire à camille@example.ch pour en parler.")
+            saisie.locator("label.puce-canton", has_text="Une amélioration").click()
+
+            # « Voir ce qui part » : le texte anonymisé, suivi tant que le repli est ouvert.
+            saisie.locator("[data-apercu] summary").click()
+            corps = saisie.locator("[data-apercu-corps]")
+            expect(corps).to_have_value(re.compile("Élément montré"))
+            texte = corps.input_value()
+            assert "camille@example.ch" not in texte and "{EMAIL}" in texte
+            assert "`/offres`" in texte and "/api/nexiste-pas" not in texte and "Requêtes en échec" in texte
+            assert "### Capture" in texte and "sans compte" in texte
+            expect(saisie.locator("[data-apercu-titre]")).to_have_value("Amélioration : Trier plus vite")
+            saisie.locator('input[name="titre"]').fill("Trier encore plus vite")
+            expect(saisie.locator("[data-apercu-titre]")).to_have_value("Amélioration : Trier encore plus vite")
+
+            # « Changer » : toute la page, une nouvelle capture ; sans capture jointe, pas de section.
+            saisie.locator("[data-changer-portee]").click()
+            choix.locator("label.carte-choix", has_text="Toute la page").click()
+            expect(choix.locator("button.go")).to_have_text("Continuer")
+            choix.locator("button.go").click()
+            expect(saisie.locator("[data-element-choisi]")).to_have_text("Toute la page")
+            expect(image).to_be_visible()
+            saisie.locator("[data-capture-choix] label").click()
+            expect(saisie.locator('input[name="capture"]')).not_to_be_checked()
+            expect(corps).not_to_have_value(re.compile("### Capture"))
+            expect(corps).to_have_value(re.compile("Portée : toute la page"))
+            saisie.locator("[data-capture-choix] label").click()
+            expect(corps).to_have_value(re.compile("### Capture"))
+
+            # « Envoyer » : le relais reçoit le signalement anonymisé et la capture ; le lien de l'issue s'affiche.
+            saisie.locator("button.go").click()
+            envoye = volet.locator('[data-etape="envoye"]')
+            expect(envoye).to_be_visible()
+            lien = envoye.locator("[data-lien-issue]")
+            expect(lien).to_have_text("voir le signalement n°\u00a042 sur GitHub")
+            assert lien.get_attribute("href") == "https://github.com/exemple/projet/issues/42"
+            assert lien.get_attribute("target") == "_blank"
+            assert len(recues) == 1
+            charge = recues[0]
+            assert charge["titre"] == "Amélioration : Trier encore plus vite" and charge["etiquette"] == "enhancement"
+            assert base64.b64decode(charge["capture"]).startswith(b"\x89PNG") and "camille@example.ch" not in charge["corps"]
+
+            # Fermer puis rouvrir : plus d'accord à donner, on repart du choix, formulaire vide.
+            envoye.locator("button.go").click()
+            expect(volet).to_be_hidden()
+            page.reload(wait_until="networkidle")
+            page.locator(".pied-menu [data-ouvrir-signalement]").click()
+            expect(volet.locator('[data-etape="choix"]')).to_be_visible()
+            # Seule erreur de la console : le 404 provoqué plus haut.
+            assert all("404" in m for m in erreurs["console"]) and not erreurs["page"]
+        finally:
+            context.close()
+
+
+def test_signaler_probleme_systeme_note_facultative(navigateur, reg, tmp_path, monkeypatch):
+    """« Signaler le problème » d'un démarrage en échec : la modale (fond assombri), après l'accord, ne demande
+    qu'une note facultative ; ni choix, ni titre, ni genre, ni capture. Le titre vient de l'erreur ; envoyé sans
+    note. Rouverte depuis le menu, la modale reprend le signalement libre, au choix."""
+    import json as json_mod
+    from jobsearch import signalement
+    from jobsearch.web import app as appmod
+    recues = []
+
+    def relais(requete):
+        recues.append(json_mod.loads(requete.content))
+        return httpx.Response(201, json={"numero": 7, "url": "https://github.com/exemple/projet/issues/7"})
+    monkeypatch.setattr(signalement, "_client", lambda: httpx.Client(transport=httpx.MockTransport(relais)))
+    a = {"en_cours": False, "premiere": False, "fini": False, "erreur": "import refusé par WSL : HCS_E_SERVICE_NOT_AVAILABLE",
+         "etape_echouee": "Téléchargement d'Ubuntu et création de la machine virtuelle", "pourcentage": 10,
+         "reste_min": 0, "detail": None, "ecoule_min": 0, "depasse": False, "bloquee": False, "etapes": []}
+    monkeypatch.setattr(appmod, "_demarrage_vm", lambda: a)
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/demarrage", wait_until="networkidle")
+            page.locator("main button", has_text="Signaler le problème").click()
+            modale = page.locator("dialog#signalement")
+            expect(modale).to_be_visible()
+            assert "modale" in modale.get_attribute("class") and "volet" not in modale.get_attribute("class")
+            expect(modale.locator("#signalement-titre")).to_have_text("Signaler le problème", use_inner_text=True)
+            modale.locator('[data-etape="accord"] button.go').click()
+
+            saisie = modale.locator('[data-etape="saisie"]')
+            expect(saisie).to_be_visible()
+            expect(modale.locator('[data-etape="choix"]')).to_be_hidden()
+            for cache in ('input[name="titre"]', 'input[name="genre"]', "[data-capture-image]", "[data-capture-attente]",
+                          'input[name="capture"]', "[data-changer-portee]"):
+                expect(saisie.locator(cache).first).to_be_hidden()
+            note = saisie.locator('textarea[name="description"]')
+            expect(note).to_be_focused()
+            expect(saisie.locator('label[for="signalement-champ-description"]')).to_have_text("Une note (facultatif)", use_inner_text=True)
+
+            saisie.locator("[data-apercu] summary").click()
+            titre = "Erreur : La machine virtuelle n'a pas démarré (téléchargement d'Ubuntu et création de la machine virtuelle)"
+            expect(saisie.locator("[data-apercu-titre]")).to_have_value(titre)
+            expect(saisie.locator("[data-apercu-corps]")).not_to_have_value(re.compile("### Capture"))
+
+            saisie.locator("button.go").click()                       # sans note
+            expect(modale.locator('[data-etape="envoye"]')).to_be_visible()
+            assert len(recues) == 1 and recues[0]["titre"] == titre and recues[0]["etiquette"] == "bug"
+            assert recues[0]["capture"] is None and "_(aucune)_" in recues[0]["corps"]
+
+            # Le menu rouvre le signalement libre : le choix, le titre de la modale d'origine.
+            modale.locator('[data-etape="envoye"] button.go').click()
+            expect(modale).to_be_hidden()
+            page.goto(f"{srv.url}/offres", wait_until="networkidle")
+            page.locator(".pied-menu [data-ouvrir-signalement]").click()
+            expect(modale.locator('[data-etape="choix"]')).to_be_visible()
+            expect(modale.locator("#signalement-titre")).to_have_text("Signaler", use_inner_text=True)
+            assert not erreurs["page"]
+        finally:
+            context.close()
+
+
+def test_connexion_ia_tentatives_annulation_et_reessayer(navigateur, reg, tmp_path, monkeypatch):
+    """Modale de connexion (`_connexion_ia.html`) : une relance juste après « Annuler » attend la fin de
+    l'annulation, une réponse tardive de l'essai annulé n'écrase pas le nouveau lien, le code part avec
+    sa tentative, et « Réessayer » demande une nouvelle tentative avec un lien et un champ vides."""
+    lien_a, lien_b = "https://exemple.invalid/essai-a", "https://exemple.invalid/essai-b"
+    vus, retenues, etat = [], {"etat": [], "annuler": []}, {"v": {}, "retenir": False}
+    reponses = iter([{"etat": "attente_code", "tentative": "t1", "url": lien_a},
+                     {"etat": "attente_code", "tentative": "t2", "url": lien_b},
+                     {"etat": "preparation", "tentative": "t3"}])
+
+    def json_(route, corps):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(corps))
+
+    def demarrer(route):
+        vus.append("demarrer" + (" nouvelle" if "nouvelle=1" in route.request.url else ""))
+        etat["v"] = next(reponses)
+        json_(route, etat["v"])
+
+    def suivi(route):
+        if etat["retenir"]:
+            retenues["etat"].append(route)
+        else:
+            json_(route, etat["v"])
+
+    def annuler(route):
+        vus.append("annuler " + ("t1" if "t1" in (route.request.post_data or "") else "?"))
+        retenues["annuler"].append(route)
+
+    def code(route):
+        donnees = route.request.post_data or ""
+        vus.append("code " + ("t2" if "t2" in donnees else "?") + (" nouveau" if "nouveau-code" in donnees else ""))
+        etat["v"] = {"etat": "echec", "tentative": "t2", "cause": "code_refuse",
+                     "message": "Claude a refusé ce code. Clique « Réessayer ».", "detail": "OAuth error: Invalid code"}
+        json_(route, dict(etat["v"], accepte=True))
+
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.route("**/ia/connexion/*/demarrer*", demarrer)
+            page.route("**/ia/connexion/etat", suivi)
+            page.route("**/ia/connexion/annuler", annuler)
+            page.route("**/ia/connexion/code", code)
+            page.goto(f"{srv.url}/ia", wait_until="networkidle")
+            modale = page.locator("dialog#modale-ia")
+            lien = modale.locator("[data-pour=attente_code] [data-lien-connexion]")
+            champ = modale.locator("#code-ia")
+
+            page.evaluate("() => window.ouvrirConnexionIA('claude', 'Claude')")
+            expect(lien).to_have_attribute("href", lien_a)
+            champ.fill("vieux-code")
+            etat["retenir"] = True                       # un suivi de l'essai A restera en route
+            for _ in range(40):
+                if retenues["etat"]:
+                    break
+                page.wait_for_timeout(100)
+            assert retenues["etat"], "aucun suivi de l'essai A"
+
+            modale.locator("[data-annuler]").click()
+            expect(modale).to_be_hidden()
+            page.evaluate("() => window.ouvrirConnexionIA('claude', 'Claude')")      # relance immédiate
+            expect(modale).to_be_visible()
+            page.wait_for_timeout(300)
+            assert vus == ["demarrer", "annuler t1"]     # la relance attend la fin de l'annulation
+            assert champ.input_value() == "" and lien.get_attribute("href") == "#"
+            retenues["annuler"].pop().fulfill(status=200, content_type="application/json",
+                                              body=json.dumps({"etat": "annulee", "tentative": "t1"}))
+            expect(lien).to_have_attribute("href", lien_b)
+            assert vus == ["demarrer", "annuler t1", "demarrer"]
+
+            etat["retenir"] = False                      # la réponse tardive de l'essai A arrive
+            for r in retenues["etat"]:
+                json_(r, {"etat": "attente_code", "tentative": "t1", "url": lien_a})
+            page.wait_for_timeout(300)
+            expect(lien).to_have_attribute("href", lien_b)
+
+            champ.fill("nouveau-code")
+            modale.locator("[data-form-code] button[type=submit]").click()
+            expect(modale.locator("[data-message-echec]")).to_have_text("Claude a refusé ce code. Clique « Réessayer ».")
+            expect(modale.locator("[data-detail-echec]")).to_have_text("Message reçu : OAuth error: Invalid code")
+            assert "code t2 nouveau" in vus
+
+            modale.locator("[data-reessayer]").click()
+            expect(modale.locator("[data-pour=preparation]")).to_be_visible()
+            assert vus[-1] == "demarrer nouvelle" and vus.count("code t2 nouveau") == 1
+            assert champ.input_value() == "" and lien.get_attribute("href") == "#"
+            assert not modale.locator("[data-detail-echec]").inner_text()
+            assert not erreurs["console"] and not erreurs["page"], erreurs
         finally:
             context.close()

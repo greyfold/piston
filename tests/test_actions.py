@@ -185,3 +185,37 @@ def test_paire_dite_differente_libere_le_go(reg):
     doublons.differentes(reg, a, b)
     appliquer(reg, b, "go")
     assert reg.get(b)["statut"] == "retenue"
+
+
+def test_reporter_relance_sans_la_compter(reg):
+    from jobsearch.db import aujourdhui, plus_jours
+    e = annonce(reg, statut="candidature", postulee_le="2026-10-01", relance_le="2026-10-11", echeance="2026-10-11")
+    msg = appliquer(reg, e, "reporter", {"jours": "14"})
+    f = reg.get(e)
+    assert f["echeance"] == f["relance_le"] == plus_jours(aujourdhui(), 14)
+    assert "Relance reportée au" in msg
+    # Reportée n'est pas faite : la relance qui suit reste la première.
+    appliquer(reg, e, "relance_faite")
+    assert reg.get(e)["prochaine_action"].startswith("Seconde relance")
+
+
+def test_reporter_une_semaine_par_defaut(reg):
+    from jobsearch.db import aujourdhui, plus_jours
+    e = annonce(reg, statut="candidature", postulee_le="2026-10-01")
+    appliquer(reg, e, "reporter")
+    assert reg.get(e)["echeance"] == plus_jours(aujourdhui(), 7)
+
+
+@pytest.mark.parametrize("jours", ["0", "61", "-3", "deux", "7.5"])
+def test_reporter_jours_hors_limites_refuse(reg, jours):
+    e = annonce(reg, statut="candidature", postulee_le="2026-10-01", echeance="2026-10-11")
+    with pytest.raises(ActionRefusee):
+        appliquer(reg, e, "reporter", {"jours": jours})
+    assert reg.get(e)["echeance"] == "2026-10-11"
+
+
+@pytest.mark.parametrize("statut", ["A", "B", "C", "refus"])
+def test_reporter_refuse_hors_candidature_en_cours(reg, statut):
+    e = annonce(reg, statut=statut)
+    with pytest.raises(ActionRefusee):
+        appliquer(reg, e, "reporter", {"jours": "7"})

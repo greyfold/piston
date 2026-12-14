@@ -35,6 +35,8 @@ pub struct Enveloppe {
     pub mode: Mutex<String>,
     pub vm_statut: Mutex<Option<String>>,
     pub occupe: Mutex<Option<String>>,
+    /// La page d'une notification cliquée avant que le tableau de bord soit prêt : montrée à son ouverture.
+    pub page_en_attente: Mutex<Option<String>>,
 }
 
 impl Enveloppe {
@@ -70,8 +72,8 @@ pub fn montrer(app: &AppHandle) {
 
 fn main() {
     let mut constructeur = tauri::Builder::default()
-        // Une seule instance : un deuxième lancement (ou un clic sur une notification, piston://ouvrir)
-        // ramène la fenêtre de la première.
+        // Une seule instance : un deuxième lancement (ou un clic sur une notification, piston://ouvrir?page=…)
+        // ramène la fenêtre de la première ; le lien lui-même arrive par `on_open_url` (deep-link).
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| montrer(app)))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_autostart::init(
@@ -97,6 +99,7 @@ fn main() {
                 mode: Mutex::new("local".into()),
                 vm_statut: Mutex::new(None),
                 occupe: Mutex::new(None),
+                page_en_attente: Mutex::new(None),
             });
             #[cfg(windows)]
             {
@@ -104,9 +107,17 @@ fn main() {
                 let _ = app.deep_link().register_all();
             }
             {
+                // Un clic sur une notification : la fenêtre, à la page désignée (navigation.rs). Lancée par ce
+                // clic, l'application garde la page pour l'ouverture du tableau de bord.
                 use tauri_plugin_deep_link::DeepLinkExt;
                 let h = app.handle().clone();
-                app.deep_link().on_open_url(move |_| montrer(&h));
+                app.deep_link().on_open_url(move |ev| {
+                    navigation::ouvrir_page(&h, ev.urls().iter().find_map(navigation::page_du_lien));
+                });
+                if let Ok(Some(liens)) = app.deep_link().get_current() {
+                    let page = liens.iter().find_map(navigation::page_du_lien);
+                    *app.state::<Enveloppe>().page_en_attente.lock().unwrap() = page;
+                }
             }
             // Ouverte à la connexion de session (« --cache ») : seulement l'icône, comme sur Mac.
             let cache = std::env::args().any(|a| a == "--cache");

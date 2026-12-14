@@ -11,6 +11,7 @@ import stat
 import subprocess
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 from .commun import code_pays, echapper_xml, region_env
 
@@ -27,7 +28,9 @@ APPLICATION = "app.rechercheemploi.piston"
 """L'AppUserModelID de l'application : l'identifiant de l'enveloppe (plateformes/windows/app/tauri.conf.json),
 posé sur son raccourci par l'installateur ; une notification toast s'affiche à son nom."""
 SCHEMA = "piston"
-"""Le schéma d'adresse de l'application (piston://ouvrir) : un clic sur une notification la ramène."""
+"""Le schéma d'adresse de l'application (piston://ouvrir?page=/dossier/x) : un clic sur une notification la
+ramène, à la page du tableau de bord qu'elle désigne (plateformes/windows/app/src/navigation.rs)."""
+PREFIXE = "Piston · "             # inutile sous le nom de l'application, qui coiffe la notification
 
 CREATE_NO_WINDOW = 0x08000000
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -182,11 +185,21 @@ $x.LoadXml(@'
 """
 
 
-def xml_toast(titre, texte, urgent=False, bouton=None):
+def lien_ouvrir(lien="/"):
+    """piston://ouvrir, avec la page à montrer (un chemin du tableau de bord, filtré par notify.lien_local)."""
+    if not lien or lien == "/":
+        return "%s://ouvrir" % SCHEMA
+    return "%s://ouvrir?page=%s" % (SCHEMA, quote(lien, safe=""))
+
+
+def xml_toast(titre, texte, urgent=False, bouton=None, lien="/"):
     """Le contenu d'une notification toast. Échappé en XML : ni le titre ni le texte ne peuvent fermer la
     chaîne PowerShell qui le porte (`'@` devient `&apos;@`). Un clic sur la notification, ou sur son
-    bouton, ouvre l'application (piston://ouvrir) ; jamais Chrome, jamais une adresse web."""
-    ouvrir = "%s://ouvrir" % SCHEMA
+    bouton, ouvre l'application à la page `lien` (piston://ouvrir?page=…) ; jamais Chrome, jamais une
+    adresse web."""
+    if titre.startswith(PREFIXE):
+        titre = titre[len(PREFIXE):]
+    ouvrir = echapper_xml(lien_ouvrir(lien))
     attributs = ' launch="%s" activationType="protocol"' % ouvrir
     if bouton:
         attributs += ' scenario="reminder"'                   # reste affichée jusqu'à ce qu'on réponde
@@ -218,12 +231,12 @@ def _toast(xml, attendre):
         return False
 
 
-def notifier(titre, texte, urgent=False):
-    return _toast(xml_toast(titre, texte[:900], urgent), attendre=True)
-
-
-def alerte_action(titre, texte, bouton):
-    return _toast(xml_toast(titre, texte[:400], bouton=bouton), attendre=False)
+def notifier(titre, texte, urgent=False, lien="/", bouton=None):
+    """Un clic ramène l'application à la page `lien`. Avec `bouton`, la notification reste jusqu'à ce qu'on
+    réponde et n'est pas attendue."""
+    if bouton:
+        return _toast(xml_toast(titre, texte[:400], urgent, bouton=bouton, lien=lien), attendre=False)
+    return _toast(xml_toast(titre, texte[:900], urgent, lien=lien), attendre=True)
 
 
 # --- Région, réseau --------------------------------------------------------------------
@@ -367,3 +380,84 @@ def proteger_dossier(chemin, executer=None):
         return r.returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+def version_systeme():
+    import platform
+    return platform.version()
+
+
+# --- Préparer Windows pour la machine virtuelle (vm/wsl.py) ---------------------------------------
+
+ERREUR_ANNULEE = 1223             # ERROR_CANCELLED : la personne a répondu « Non » à Windows
+
+
+def en_administrateur(programme, parametres=""):
+    """Lance `programme` avec les droits d'administrateur et attend sa fin : Windows demande d'abord l'accord
+    de la personne (contrôle de compte d'utilisateur). Rend le code de sortie, ou None si elle a refusé.
+    La demande est rattachée à la fenêtre au premier plan (celle de Piston, où l'on vient de cliquer) :
+    sinon Windows la laisse clignoter dans la barre des tâches. Le programme tourne sans fenêtre."""
+    import ctypes
+    from ctypes import wintypes
+
+    class SHELLEXECUTEINFOW(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("fMask", ctypes.c_ulong), ("hwnd", wintypes.HWND),
+                    ("lpVerb", wintypes.LPCWSTR), ("lpFile", wintypes.LPCWSTR),
+                    ("lpParameters", wintypes.LPCWSTR), ("lpDirectory", wintypes.LPCWSTR),
+                    ("nShow", ctypes.c_int), ("hInstApp", wintypes.HINSTANCE), ("lpIDList", ctypes.c_void_p),
+                    ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY), ("dwHotKey", wintypes.DWORD),
+                    ("hIconOrMonitor", wintypes.HANDLE), ("hProcess", wintypes.HANDLE)]
+
+    SEE_MASK_NOCLOSEPROCESS, SEE_MASK_FLAG_NO_UI, SW_HIDE, INFINI = 0x40, 0x400, 0, 0xFFFFFFFF
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(SHELLEXECUTEINFOW)]
+    shell32.ShellExecuteExW.restype = wintypes.BOOL
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    user32.GetForegroundWindow.restype = wintypes.HWND
+
+    info = SHELLEXECUTEINFOW()
+    info.cbSize = ctypes.sizeof(info)
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI
+    info.hwnd = user32.GetForegroundWindow()
+    info.lpVerb, info.lpFile, info.lpParameters, info.nShow = "runas", programme, parametres, SW_HIDE
+    if not shell32.ShellExecuteExW(ctypes.byref(info)):
+        erreur = ctypes.get_last_error()
+        if erreur == ERREUR_ANNULEE:
+            return None
+        raise ctypes.WinError(erreur)
+    try:
+        kernel32.WaitForSingleObject(info.hProcess, INFINI)
+        code = wintypes.DWORD()
+        kernel32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
+        return ctypes.c_int32(code.value).value            # wsl.exe rend aussi des codes négatifs
+    finally:
+        kernel32.CloseHandle(info.hProcess)
+
+
+def redemarrage_en_attente():
+    """Vrai si Windows attend un redémarrage pour finir d'installer ou d'activer une fonction (servicing :
+    clé RebootPending, lisible sans droits d'administrateur)."""
+    import winreg
+    try:
+        winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                       r"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending").Close()
+        return True
+    except OSError:
+        return False
+
+
+def redemarrer(rouvrir=None, executer=None):
+    """Redémarre le PC. `rouvrir` : le programme à lancer une fois, à la session suivante (RunOnce du compte,
+    sans droits d'administrateur). Sans délai, donc sans forcer : une application qui a du travail non
+    enregistré le dit, comme pour un redémarrage depuis le menu Démarrer."""
+    if rouvrir:
+        import winreg
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER,
+                              r"Software\Microsoft\Windows\CurrentVersion\RunOnce") as cle:
+            winreg.SetValueEx(cle, "Piston", 0, winreg.REG_SZ, '"%s"' % rouvrir)
+    (executer or subprocess.run)(["shutdown.exe", "/r", "/t", "0"], check=True, timeout=60,
+                                 creationflags=CREATE_NO_WINDOW)

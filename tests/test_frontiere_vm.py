@@ -10,7 +10,7 @@ import pytest
 
 from conftest import annonce
 from jobsearch import agent_claude, vm
-from jobsearch.notify import alerte_action as ALERTE, notifier as NOTIFIER      # les vraies, avant conftest
+from jobsearch.notify import notifier as NOTIFIER      # la vraie, avant conftest
 
 pytestmark = pytest.mark.usefixtures("jobroom_en_service")   # code des preuves Job-Room, coupé en version 1
 
@@ -135,20 +135,56 @@ def test_balayage_des_dossiers_restes(reg, monkeypatch):
     assert not agent_claude.dossier_tache(t).exists()
 
 
-def test_alertes_ouvrent_l_application_jamais_chrome(monkeypatch):
-    """Sur Mac : osascript seulement, et le bouton active l'application (jamais Chrome, jamais une adresse)."""
+def test_notification_mac_deposee_pour_l_application(monkeypatch, tmp_path):
+    """Sur Mac, dans l'application : la notification est déposée pour elle (elle la poste à son nom), avec la
+    page à ouvrir et le bouton ; jamais osascript, jamais Chrome, jamais une adresse."""
     from jobsearch import hote
     from jobsearch.hote import macos
-    scripts, commandes = [], []
-    monkeypatch.setattr(macos.subprocess, "Popen", lambda cmd, **kw: scripts.append(cmd[-1]))
+    lances = []
+    monkeypatch.setattr(macos.subprocess, "run", lambda cmd, **kw: lances.append(cmd))
+    monkeypatch.setattr(hote, "_impl", macos)
+    monkeypatch.setenv("JOBSEARCH_NOTIFICATIONS", str(tmp_path / "notifications"))
+    assert NOTIFIER("Piston · Formulaire rempli", "Relis", lien="/navigateur", telephone=False,
+                    bouton="Relire le formulaire") == [hote.SYSTEME]
+    assert NOTIFIER("Titre", "Texte", lien="http://localhost:8775/x", telephone=False)
+    fichiers = sorted((tmp_path / "notifications").iterdir())
+    assert [f.suffix for f in fichiers] == [".json", ".json"] and lances == []
+    n = json.loads(fichiers[0].read_text(encoding="utf-8"))
+    assert n == {"titre": "Formulaire rempli", "texte": "Relis", "urgent": False, "lien": "/navigateur",
+                 "bouton": "Relire le formulaire"}                   # « Piston · » : déjà le nom de l'application
+    assert json.loads(fichiers[1].read_text(encoding="utf-8"))["lien"] == "/"     # une adresse : l'accueil
+
+
+def test_notification_mac_sans_application_par_osascript(monkeypatch):
+    """Tableau de bord lancé à la main (développement) : une notification simple, par osascript seulement."""
+    from jobsearch import hote
+    from jobsearch.hote import macos
+    commandes = []
     monkeypatch.setattr(macos.subprocess, "run",
                         lambda cmd, **kw: commandes.append(cmd) or subprocess.CompletedProcess(cmd, 0))
     monkeypatch.setattr(hote, "_impl", macos)
-    assert ALERTE("Titre", "Texte")
-    assert 'application id "app.rechercheemploi.mac"' in scripts[0] and "Ouvrir l'application" in scripts[0]
-    assert "Chrome" not in scripts[0] and "localhost" not in scripts[0] and "do shell script" not in scripts[0]
-    NOTIFIER("Titre", "Texte", telephone=False)
-    assert [c[0] for c in commandes] == ["osascript"]                  # rien d'extérieur à macOS
+    NOTIFIER('Titre "x"', "Texte", telephone=False, bouton="Ouvrir")
+    assert [c[0] for c in commandes] == ["osascript"] and '\\"x\\"' in commandes[0][-1]
+    assert "Chrome" not in commandes[0][-1] and "do shell script" not in commandes[0][-1]
+
+
+def test_bouton_passe_meme_notifications_coupees(monkeypatch):
+    from jobsearch import hote, notify
+    vus = []
+    monkeypatch.setattr(notify, "reglages", lambda: {"notifications": {"macos": False}})
+    monkeypatch.setattr(hote, "notifier", lambda *a, **k: vus.append((a, k)) or True)
+    assert NOTIFIER("Info", "x", telephone=False) == []
+    assert NOTIFIER("Agir", "x", telephone=False, bouton="Ouvrir") == [hote.SYSTEME]
+    assert [a[0] for a, k in vus] == ["Agir"]
+
+
+@pytest.mark.parametrize("lien, attendu", [
+    ("/dossier/ab#retouches", "/dossier/ab#retouches"), (None, "/"), ("", "/"), ("navigateur", "/"),
+    ("//exemple.ch/x", "/"), ("http://localhost/", "/"), ("javascript:alert(1)", "/"), ("/a\\b", "/"),
+    ("/a\nb", "/"), ("/" + "x" * 600, "/" + "x" * 499)])
+def test_lien_local(lien, attendu):
+    from jobsearch.notify import lien_local
+    assert lien_local(lien) == attendu
 
 
 def test_alertes_windows_ouvrent_l_application_jamais_chrome(monkeypatch):
@@ -171,20 +207,23 @@ def test_alertes_windows_ouvrent_l_application_jamais_chrome(monkeypatch):
             pass
     monkeypatch.setattr(windows.subprocess, "Popen", Faux)
     monkeypatch.setattr(hote, "_impl", windows)
-    assert ALERTE("Titre", "Texte '@ <b>piège</b>")
+    assert NOTIFIER("Titre", "Texte '@ <b>piège</b>", telephone=False, bouton="Ouvrir l'application")
     p = lances[0]
     assert p.cmd[0] == "powershell.exe" and p.cmd[-1] == "-" and "Texte" not in " ".join(p.cmd)
     assert "piston://ouvrir" in p.recu and "Ouvrir l&apos;application" in p.recu and "app.rechercheemploi.piston" in p.recu
     assert "&apos;@" in p.recu and "<b>" not in p.recu and "Chrome" not in p.recu and "http" not in p.recu
 
 
-def test_noter_n_ouvre_ni_chrome_ni_adresse(reg, monkeypatch):
+def test_noter_une_seule_notification_sans_chrome_ni_adresse(reg, monkeypatch):
     vues = []
-    monkeypatch.setattr("jobsearch.notify.alerte_action", lambda *a, **k: vues.append((a, k)))
+    monkeypatch.setattr("jobsearch.notify.notifier", lambda *a, **k: vues.append((a, k)))
     monkeypatch.setattr("jobsearch.preremplissage.employeur", lambda reg, emp: ("https://exemple.ch/p", {}, {}))
-    t = agent_claude.lancer(reg, "formulaire", annonce(reg, statut="retenue"))
+    e = annonce(reg, statut="retenue")
+    t = agent_claude.lancer(reg, "formulaire", e)
     agent_claude.noter(reg, t, "arret", "panne")
-    assert vues and all(len(a) == 2 and not k for a, k in vues)
+    (a, k), = vues
+    assert k["lien"] == "/annonce/%s" % e and k["bouton"] and k["urgent"]
+    assert "Chrome" not in " ".join(map(str, a))
 
 
 def test_politique_chrome_sans_pages_locales():

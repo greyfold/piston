@@ -55,8 +55,12 @@ final class Etat: ObservableObject {
 
     /// « Se connecter à Claude… » du menu : la page ouvre sa modale de connexion dès qu'elle est prête.
     @Published var connexionDemandee = false
-    /// Une page du tableau de bord à montrer dans la fenêtre (« navigateur » : l'écran de la VM).
+    /// Une page du tableau de bord à montrer dans la fenêtre (« navigateur » : l'écran de la VM ; un chemin
+    /// « /dossier/x » au clic sur une notification).
     @Published var pageDemandee: String?
+    /// Ouvre la fenêtre du tableau de bord (l'action `openWindow` de SwiftUI, posée par l'icône de la barre
+    /// des menus, toujours affichée) : une notification la rouvre même fermée.
+    var ouvrirFenetre: (() -> Void)?
     /// Au lancement, la machine virtuelle démarre pendant que l'accueil s'affiche : une fois qu'elle
     /// répond, l'accueil se recharge pour dire si l'IA est connectée (bandeau de l'accueil).
     @Published var rechargerAccueil = false
@@ -113,6 +117,20 @@ final class Etat: ObservableObject {
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: donnees)
     }
 
+    /// Où Python dépose les notifications que l'application poste (Notifications.swift).
+    var dossierNotifications: String { donnees + "/notifications" }
+
+    /// Montre la fenêtre à cette page du tableau de bord (clic sur une notification).
+    func montrer(page: String) {
+        pageDemandee = page
+        if let ouvrirFenetre {
+            ouvrirFenetre()
+        } else if let f = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("tableau") == true }) {
+            f.makeKeyAndOrderFront(nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     private var environnement: [String: String] {
         var env = ProcessInfo.processInfo.environment
         // Ce que l'application embarque, puis le système : rien de Homebrew ni de ~/.local/bin
@@ -124,6 +142,7 @@ final class Etat: ObservableObject {
         env["JOBSEARCH_DATA"] = donnees
         env["JOBSEARCH_PORT"] = String(port)
         env["JOBSEARCH_LIMACTL"] = limactl                     // Claude Code et Chrome : dans la VM
+        env["JOBSEARCH_NOTIFICATIONS"] = dossierNotifications  // postées par l'application (Notifications.swift)
         env["PYTHONNOUSERSITE"] = "1"                          // rien du Python de l'utilisateur
         env["PYTHONDONTWRITEBYTECODE"] = "1"                   // l'application signée reste intacte
         env["PYTHONUNBUFFERED"] = "1"                          // les événements arrivent sans attendre

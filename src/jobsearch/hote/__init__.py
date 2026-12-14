@@ -10,10 +10,11 @@ Ce qu'une implémentation fournit :
 - `prendre(fichier, attendre)` / `lacher(fichier)` : un verrou exclusif sur un fichier ouvert, que
   le système libère à la mort du processus (un passage tué ne garde pas son verrou) ;
 - `Coffre` : le coffre à clés du système (trousseau, gestionnaire d'identification, Secret Service) ;
-- `notifier(titre, texte, urgent)` et `alerte_action(titre, texte, bouton)` ;
+- `notifier(titre, texte, urgent, lien, bouton)` : une notification du système, à son nom ;
 - `region()` : le code du pays des réglages de région (« CH ») ;
 - `nom_reseau()` : le nom de l'ordinateur sur le réseau local, d'où le téléphone le joint ;
 - `options_groupe()` / `terminer_groupe(proc)` : un processus et ce qu'il lance, arrêtés ensemble ;
+- `version_systeme()` : la version du système, pour un diagnostic ;
 - `LIBELLES` : les mots de l'interface qui nomment l'ordinateur et ses réglages.
 
 La machine virtuelle a son propre module (`vm/`), avec un hyperviseur par système.
@@ -52,6 +53,14 @@ local : « Apple Mail », « Outlook », ou vide), barre (« la barre des menus 
 
 def libelle(cle):
     return LIBELLES[cle]
+
+
+def version_systeme():
+    """La version du système, pour un diagnostic : « 15.6 » (macOS), « 10.0.26100 » (build de Windows)."""
+    try:
+        return _impl.version_systeme() or "?"
+    except Exception:
+        return "?"
 
 
 def dossier_application():
@@ -104,14 +113,11 @@ def coffre():
     return _impl.Coffre()
 
 
-def notifier(titre, texte, urgent=False):
-    """Une notification du système ; vrai si elle est partie."""
-    return _impl.notifier(titre, texte, urgent)
-
-
-def alerte_action(titre, texte, bouton):
-    """Une alerte dont le bouton ouvre l'application. Lancée à part : l'appelant ne l'attend pas."""
-    return _impl.alerte_action(titre, texte, bouton)
+def notifier(titre, texte, urgent=False, lien="/", bouton=None):
+    """Une notification du système, au nom de Piston ; vrai si elle est partie. Un clic ramène
+    l'application (sur Mac, à la page `lien` du tableau de bord) ; `bouton` : un bouton qui fait de même,
+    pour ce qui demande une action. Jamais Chrome, jamais une adresse web."""
+    return _impl.notifier(titre, texte, urgent, lien=lien, bouton=bouton)
 
 
 def region(env=None):

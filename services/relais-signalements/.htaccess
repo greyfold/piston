@@ -1,0 +1,10 @@
+# Relais des signalements : seul index.php répond ; la configuration, la documentation et les limites restent fermées.
+Options -Indexes
+DirectoryIndex index.php
+<FilesMatch "^(config.*\.php|README\.md)$">
+  Require all denied
+</FilesMatch>
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^donnees(/|$) - [F,L]
+</IfModule>

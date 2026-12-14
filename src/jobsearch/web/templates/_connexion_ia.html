@@ -1,7 +1,9 @@
 {# Connexion à l'IA dans une modale (Nexus Modal) : s'ouvre depuis un bouton [data-connexion-ia],
    depuis l'adresse (?connexion=claude) ou depuis l'app Mac (window.ouvrirConnexionIA), et se ferme
    seule une fois connecté. Le tableau de bord pilote la connexion (jobsearch connexion). Deux façons,
-   selon le fournisseur : un code à coller ici (Claude, Antigravity), ou un code à taper chez lui (Codex, Grok). #}
+   selon le fournisseur : un code à coller ici (Claude, Antigravity), ou un code à taper chez lui (Codex, Grok).
+   Chaque ouverture et chaque « Réessayer » est une nouvelle tentative (son identifiant vient du serveur) : le
+   lien et le champ sont vidés, et une réponse qui arrive d'une tentative précédente est ignorée. #}
 {% from "_macros.html" import icone %}
 <dialog class="modale" id="modale-ia" aria-labelledby="modale-ia-titre">
   <div class="modale-tete">
@@ -49,7 +51,7 @@
   </div>
 
   <div data-pour="echec">
-    <div class="etat-tache erreur"><div><p class="fort">La connexion n'a pas abouti</p><p data-message-echec></p></div></div>
+    <div class="etat-tache erreur"><div><p class="fort">La connexion n'a pas abouti</p><p data-message-echec></p><p class="petit muet" data-detail-echec></p></div></div>
     <div class="actions-modale"><button type="button" class="go" data-reessayer>Réessayer</button></div>
   </div>
 
@@ -61,15 +63,23 @@
   var modale = document.getElementById("modale-ia");
   if (!modale || !modale.showModal) return;
   var fournisseur = {{ ia_active().id | tojson }}, minuterie = null;
+  // generation : change à chaque ouverture et à chaque annulation (une réponse d'avant est ignorée) ;
+  // tentative : l'identifiant que le serveur a donné à la connexion en cours ;
+  // annulation : la dernière annulation envoyée, qu'une relance attend avant de démarrer.
+  var generation = 0, tentative = null, annulation = Promise.resolve();
   var noms = {{ noms_ia() | tojson }};
   var poster = function (url, corps) {
     return fetch(url, {method: "POST", credentials: "same-origin", body: corps || null}).then(function (r) { return r.json(); });
   };
   function montrer(e) {
+    if (e.etat === "annulee") e = {etat: "echec", message: "Cette connexion a été arrêtée. Clique « Réessayer » pour en ouvrir une nouvelle."};
     modale.querySelectorAll("[data-pour]").forEach(function (b) { b.hidden = b.dataset.pour !== e.etat; });
     if (e.url) modale.querySelectorAll("[data-lien-connexion]").forEach(function (a) { a.href = e.url; });
     if (e.code) modale.querySelector("[data-code-appareil]").textContent = e.code;
-    if (e.etat === "echec") modale.querySelector("[data-message-echec]").textContent = e.message || "";
+    if (e.etat === "echec") {
+      modale.querySelector("[data-message-echec]").textContent = e.message || "";
+      modale.querySelector("[data-detail-echec]").textContent = e.detail ? "Message reçu : " + e.detail : "";
+    }
     if (e.etat === "attente_code" && !modale.dataset.codeFocus) { modale.dataset.codeFocus = "1"; }
     if (e.etat === "connecte") {
       arreter();
@@ -79,23 +89,54 @@
         if (apres) location.href = apres.dataset.apresConnexion; else location.reload();
       }, 1200);
     }
-    if (e.etat === "echec" || e.etat === "annulee") arreter();
+    if (e.etat === "echec") arreter();
   }
-  function suivre() {
+  // Une réponse ne vaut que pour la génération qui l'a demandée et la tentative en cours ; une autre
+  // tentative à la place de la nôtre (autre fenêtre) : celle-ci est finie, sans prendre son état.
+  function recevoir(g, e) {
+    if (g !== generation) return;
+    if (tentative && e.tentative && e.tentative !== tentative) {
+      e = {etat: "echec", message: "Une autre connexion a pris la place de celle-ci. Clique « Réessayer »."};
+    }
+    montrer(e);
+  }
+  function suivre(g) {
     arreter();
     minuterie = setInterval(function () {
-      fetch("/ia/connexion/etat", {credentials: "same-origin"}).then(function (r) { return r.json(); }).then(montrer).catch(function () {});
+      fetch("/ia/connexion/etat", {credentials: "same-origin"}).then(function (r) { return r.json(); })
+        .then(function (e) { recevoir(g, e); }).catch(function () {});
     }, 1000);
   }
   function arreter() { if (minuterie) clearInterval(minuterie); minuterie = null; }
-  function ouvrir(id, nom) {
-    fournisseur = id || fournisseur;
-    modale.querySelectorAll("[data-nom-fournisseur]").forEach(function (s) { s.textContent = nom || noms[fournisseur] || fournisseur; });
-    delete modale.dataset.codeFocus;
+  function vider() {
+    modale.querySelectorAll("[data-lien-connexion]").forEach(function (a) { a.href = "#"; });
+    modale.querySelector("[data-code-appareil]").textContent = "";
+    modale.querySelector("[data-message-echec]").textContent = "";
+    modale.querySelector("[data-detail-echec]").textContent = "";
     modale.querySelector("#code-ia").value = "";
+    delete modale.dataset.codeFocus;
+  }
+  // nouvelle : « Réessayer », qui arrête la connexion en cours côté serveur et en lance une autre.
+  function ouvrir(id, nom, nouvelle) {
+    fournisseur = id || fournisseur;
+    arreter();
+    var g = ++generation;
+    tentative = null;
+    modale.querySelectorAll("[data-nom-fournisseur]").forEach(function (s) { s.textContent = nom || noms[fournisseur] || fournisseur; });
+    vider();
     montrer({etat: "preparation"});
     if (!modale.open) modale.showModal();
-    poster("/ia/connexion/" + fournisseur + "/demarrer").then(function (e) { montrer(e); suivre(); });
+    annulation.then(function () {
+      if (g !== generation) return null;
+      return poster("/ia/connexion/" + fournisseur + "/demarrer" + (nouvelle ? "?nouvelle=1" : ""));
+    }).then(function (e) {
+      if (!e || g !== generation) return;
+      tentative = e.tentative || null;
+      montrer(e);
+      if (tentative && e.etat !== "echec") suivre(g);
+    }).catch(function () {
+      if (g === generation) montrer({etat: "echec", message: "L'application ne répond pas. Clique « Réessayer »."});
+    });
   }
   window.ouvrirConnexionIA = ouvrir;
   document.querySelectorAll("[data-connexion-ia]").forEach(function (b) {
@@ -106,12 +147,24 @@
   });
   modale.querySelector("[data-form-code]").addEventListener("submit", function (ev) {
     ev.preventDefault();
-    var corps = new FormData(ev.target);
+    if (!tentative) return;
+    var corps = new FormData(ev.target), g = generation;
+    corps.append("tentative", tentative);
     montrer({etat: "verification"});
-    poster("/ia/connexion/code", corps).then(montrer);
+    poster("/ia/connexion/code", corps).then(function (e) { recevoir(g, e); }).catch(function () {
+      if (g === generation) montrer({etat: "echec", message: "Le code n'a pas pu être transmis : l'application ne répond pas. Clique « Réessayer »."});
+    });
   });
-  modale.querySelector("[data-reessayer]").addEventListener("click", function () { ouvrir(fournisseur, noms[fournisseur]); });
-  function annuler() { arreter(); poster("/ia/connexion/annuler"); if (modale.open) modale.close(); }
+  modale.querySelector("[data-reessayer]").addEventListener("click", function () { ouvrir(fournisseur, noms[fournisseur], true); });
+  function annuler() {
+    arreter();
+    generation++;
+    var corps = new FormData();
+    if (tentative) corps.append("tentative", tentative);
+    tentative = null;
+    annulation = poster("/ia/connexion/annuler", corps).catch(function () {});
+    if (modale.open) modale.close();
+  }
   modale.querySelector("[data-annuler]").addEventListener("click", annuler);
   modale.addEventListener("cancel", function (ev) { ev.preventDefault(); annuler(); });   // Échap
   var demande = new URLSearchParams(location.search).get("connexion");

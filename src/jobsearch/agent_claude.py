@@ -535,7 +535,7 @@ def _journaliser_etat(reg, t, etat, message):
 
 def noter(reg, tache, etat, message=None):
     from . import comptes
-    from .notify import alerte_action, notifier
+    from .notify import notifier
     _schema(reg)
     if etat not in ETATS:
         raise ValueError("état inconnu : %s" % etat)
@@ -545,27 +545,27 @@ def noter(reg, tache, etat, message=None):
     _journaliser_etat(reg, t, etat, message)
     reg.cx.execute("UPDATE taches_claude SET etat=?, maj=?, message=? WHERE id=?", (etat, maintenant(), message, tache))
     reg.commit()
+    # Une seule notification par étape : son bouton ouvre l'application là où agir (« Navigateur » pour
+    # le Chrome de la VM, l'annonce sinon). L'ordinateur ne lance jamais Chrome.
     sujet = "Job-Room" if t["type"] == "jobroom" else "Formulaire"
+    annonce = "/annonce/%s" % t["empreinte"] if t["empreinte"] else "/"
+    postuler = "/postuler/%s" % t["empreinte"] if t["empreinte"] else "/navigateur"
     if etat == "connexion":
         texte = "L'IA attend ta connexion%s : ouvre « Navigateur » dans l'application." % (" à " + message if message else "")
-        notifier("%s : connecte-toi" % sujet, texte, urgent=True)
-        alerte_action("%s : connecte-toi" % sujet, texte)
+        notifier("%s : connecte-toi" % sujet, texte, urgent=True, lien="/navigateur", bouton="Ouvrir le navigateur")
     elif etat == "action_requise":
         texte = ("Action requise pour reprendre la postulation : %s" % message
                  if message else "Une action est requise dans l'application pour poursuivre la postulation.")
-        notifier("%s : action requise" % sujet, texte, urgent=True)
-        alerte_action("%s : action requise" % sujet, texte)
+        notifier("%s : action requise" % sujet, texte, urgent=True, lien=postuler, bouton="Voir l'action")
     elif etat == "a_envoyer":
         texte = "Le formulaire est rempli dans l'application : vérifie les informations et clique sur Envoyer. %s" % (message or "")
-        notifier("Formulaire rempli", texte)
-        alerte_action("Formulaire rempli", texte)
+        notifier("Formulaire rempli", texte.strip(), lien=postuler, bouton="Relire le formulaire")
     elif etat == "envoi_a_confirmer":
         texte = message or "La page semble confirmer l'envoi : vérifie, puis « Marquer envoyée »."
-        notifier("Candidature envoyée ?", texte)
-        alerte_action("Candidature envoyée ?", texte)
+        notifier("Candidature envoyée ?", texte, lien=annonce, bouton="Vérifier")
     elif etat == "arret":
-        notifier("%s : arrêté" % sujet, message or "Voir le tableau de bord.", urgent=True)
-        alerte_action("%s : arrêté" % sujet, message or "Voir le tableau de bord.")
+        notifier("%s : arrêté" % sujet, message or "Voir le tableau de bord.", urgent=True, lien=annonce,
+                 bouton="Voir")
     if etat in TERMINAUX:
         comptes.oublier_tache(tache)
         suivante(reg)

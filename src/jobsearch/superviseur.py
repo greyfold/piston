@@ -43,7 +43,11 @@ import httpx
 from . import hote
 
 DELAI_PASSAGE = 6 * 3600        # une douzaine d'étapes bornées à 900 s, plus un appel à l'IA : au pire ~6 h
-DELAI_COMMANDE = 3600            # la VM se crée (image à télécharger) en moins d'une heure
+DELAI_COMMANDE = 3600
+# Le premier démarrage enchaîne des étapes bornées chacune (vm/wsl.py, vm/__init__.py) : import, système
+# (3600 s), compte (1800 s), application et moteurs (2 × 900 s). Une heure ne suffisait pas sur un PC
+# lent : la garde arrêtait le démarrage en pleine installation, sans dire à quelle étape.
+DELAI_DEMARRAGE_VM = 3 * 3600
 DELAI_ARRET_VM = 240             # arrêt propre (120 s) puis forcé (60 s)
 INTERVALLE_ETAT = 30
 INTERVALLE_ECHEANCES = 300
@@ -412,7 +416,8 @@ class Superviseur:
         return True
 
     def demarrer_vm(self, ensuite=None):
-        return self.executer(["vm", "demarrer"], "Démarrage de la machine virtuelle", apres=ensuite, etapes=True)
+        return self.executer(["vm", "demarrer"], "Démarrage de la machine virtuelle", apres=ensuite, etapes=True,
+                             delai=DELAI_DEMARRAGE_VM)
 
     # --- Cycle de vie -------------------------------------------------------------------
 

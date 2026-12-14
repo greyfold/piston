@@ -363,6 +363,7 @@ class Moteur:
 class Protege:
     """Un moteur dont les tâches ne voient jamais les coordonnées de la personne : consigne,
     contexte et message partent masqués (balises), la réponse revient démasquée puis validée.
+    Les jetons de chaque appel sont notés dans la base (consommation.py).
     Le masque se construit à chaque tâche, sur ce Mac : la machine virtuelle ne reçoit que
     des balises. Le reste (connecteurs, Gmail, sources du travailleur) passe tel quel."""
 
@@ -375,6 +376,12 @@ class Protege:
         return getattr(self.interne, nom)
 
     def executer(self, tache, message):
+        r = self._executer(tache, message)
+        from .. import consommation          # les jetons de l'appel, pour Réglages › Consommation de l'IA
+        consommation.noter(tache, r, tache.fournisseur or getattr(self.interne, "fournisseur", None) or fournisseur_actif())
+        return r
+
+    def _executer(self, tache, message):
         if not tache.masquer:
             return self.interne.executer(tache, message)
         from .. import confidentialite

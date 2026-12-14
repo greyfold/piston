@@ -250,7 +250,9 @@ class Claude(Fournisseur):
         return _moteur().etat_claude(executer)
 
     def connexion(self):
+        # « version-cli: » : la version de Claude Code, que la page note dans logs/connexion.log.
         return ('export PATH="$HOME/.local/bin:$PATH"; pkill -f "^claude.auth.login" || true; '
+                'echo "version-cli: $(claude --version 2>/dev/null | head -n 1)"; '
                 'exec claude auth login --claudeai')
 
     def deconnexion(self):

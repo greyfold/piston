@@ -20,7 +20,8 @@ import copy
 import datetime as dt
 import os
 import re
-from functools import lru_cache
+import threading
+import time
 
 import yaml
 
@@ -274,7 +275,7 @@ def terminer_accueil():
 
 # Conditions d'utilisation (web/templates/conditions.html) : la version acceptée, et quand. Une nouvelle version
 # (texte modifié) se fait accepter de nouveau à l'ouverture d'Aujourd'hui.
-VERSION_CONDITIONS = "2026-11-26"
+VERSION_CONDITIONS = "2026-12-10"     # 2026-12-10 : les signalements (point 7)
 CONDITIONS = "conditions_acceptees"
 
 
@@ -285,6 +286,8 @@ def conditions_a_accepter(p=None):
 
 def accepter_conditions():
     p = copy.deepcopy(charger())
+    if not existe():                    # première écriture du profil : l'assistant reste à faire (en_accueil)
+        p[ACCUEIL] = "en_cours"
     p[CONDITIONS] = {"version": VERSION_CONDITIONS, "le": dt.date.today().isoformat()}
     ecrire(p)
 
@@ -894,7 +897,34 @@ def masquer_premiers_pas():
 
 
 def existe():
-    return config.chemin_profil().exists()
+    return _present(config.chemin_profil())
+
+
+# Un fichier qu'on vient de remplacer peut rester un instant inaccessible : un antivirus l'examine, un autre
+# processus (les échéances) le lit. Path.exists() répond alors « absent » (os.path.exists avale toute erreur) :
+# le profil passait pour vide, les conditions pour jamais acceptées, et l'assistant de bienvenue à refaire. Seul
+# « introuvable » dit qu'il manque ; un refus d'accès se réessaie un moment.
+REESSAIS, PAUSE_REESSAI = 20, 0.1
+
+
+def _present(chemin):
+    try:
+        chemin.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True                      # là, mais occupé
+    return True
+
+
+def _insister(action):
+    for essai in range(REESSAIS):
+        try:
+            return action()
+        except PermissionError:
+            if essai == REESSAIS - 1:
+                raise
+            time.sleep(PAUSE_REESSAI)
 
 
 # Clés qui ne s'appliquent plus : ignorées à la lecture, donc retirées du fichier au prochain enregistrement.
@@ -902,12 +932,29 @@ def existe():
 OBSOLETES = ["dossier.regles", "dossier.pages_cv", "interface.objectifs"]
 
 
-@lru_cache
+# Le profil lu, gardé jusqu'à la prochaine écriture. Le verrou empêche une lecture commencée avant une écriture
+# (une autre requête, la première recherche) de remettre l'ancien contenu en cache après elle.
+_VERROU = threading.RLock()
+_LU = {}
+
+
 def charger():
+    with _VERROU:
+        if "profil" not in _LU:
+            _LU["profil"] = _lire()
+        return _LU["profil"]
+
+
+charger.cache_clear = _LU.clear          # comme les autres caches (oublier)
+
+
+def _lire():
     p = config.chemin_profil()
-    if not p.exists():
+    try:
+        texte = _insister(lambda: p.read_text(encoding="utf-8"))
+    except (FileNotFoundError, NotADirectoryError):
         return {}
-    d = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    d = yaml.safe_load(texte) or {}
     for cle in OBSOLETES:
         _retirer(d, cle)
     return d
@@ -1660,10 +1707,11 @@ def ecrire(p):
     chemin = config.chemin_profil()
     chemin.parent.mkdir(parents=True, exist_ok=True)
     tmp = chemin.with_suffix(".tmp")
-    tmp.write_text(ENTETE + yaml.safe_dump(p, allow_unicode=True, sort_keys=False, width=1000), encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    tmp.replace(chemin)
-    oublier()
+    with _VERROU:
+        tmp.write_text(ENTETE + yaml.safe_dump(p, allow_unicode=True, sort_keys=False, width=1000), encoding="utf-8")
+        os.chmod(tmp, 0o600)
+        _insister(lambda: tmp.replace(chemin))      # le fichier remplacé est peut-être encore lu ailleurs
+        oublier()
 
 
 def oublier():
