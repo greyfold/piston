@@ -22,6 +22,16 @@ l'application est en essai et peut changer d'une version à l'autre.
   et plus rien n'est écrit ensuite. Un SIGTERM pendant la fermeture en attend la fin, et une enveloppe morte (sortie
   qui n'est plus lue) ne fait plus échouer la sortie (code 120).
 
+## 0.7.4 — 2026-12-14 (version d'essai)
+
+### Corrigé
+
+- **Connexion à l'IA : « Ouvrir la page de connexion » sans effet sur certains Mac** : le lien partait bien vers
+  macOS, mais aucune page ne s'affichait. La modale de connexion a maintenant « Copier le lien » : l'adresse se
+  colle à la main dans le navigateur, sur Mac comme sur Windows. Sur Mac, chaque lien ouvert hors de
+  l'application est noté dans `logs/liens.log` (le site seul, jamais l'adresse entière) avec l'application qui
+  l'a reçu, ou l'erreur, pour comprendre un lien qui « ne fait rien ».
+
 ## 0.7.3 — 2026-12-12 (version d'essai)
 
 ### Corrigé

@@ -126,6 +126,35 @@ struct PageWeb: NSViewRepresentable {
         /// Ce qui part vers le navigateur ou la messagerie de l'utilisateur ; tout autre schéma est refusé.
         private func externe(_ url: URL) -> Bool { ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") }
 
+        /// Une adresse externe, dans l'application que macOS lui associe (le navigateur, en principe). Ce que macOS
+        /// en a fait va dans logs/liens.log : l'hôte seul (jamais le chemin ni les paramètres, où passent les
+        /// jetons d'une connexion), l'application qui l'a reçue ou l'erreur. Un lien qui « ne fait rien » (une
+        /// application web installée qui prend l'adresse, une fenêtre ouverte derrière) se comprend ainsi.
+        private func ouvrirDehors(_ url: URL) {
+            let hote = url.scheme?.lowercased() == "mailto" ? "mailto" : (url.host ?? "?")
+            let journal = etat.donnees + "/logs/liens.log"
+            NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration()) { app, erreur in
+                let issue: String
+                if let erreur { issue = "échec : \(erreur.localizedDescription)" }
+                else { issue = "ouvert dans \(app?.bundleURL?.lastPathComponent ?? app?.bundleIdentifier ?? "?")" }
+                Coordinateur.noter("\(hote) · \(issue)", dans: journal)
+            }
+        }
+
+        private static func noter(_ texte: String, dans chemin: String) {
+            let date = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withInternetDateTime])
+            guard let ligne = "\(date) · \(texte)\n".data(using: .utf8) else { return }
+            try? FileManager.default.createDirectory(atPath: (chemin as NSString).deletingLastPathComponent,
+                                                     withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: chemin) {
+                FileManager.default.createFile(atPath: chemin, contents: nil, attributes: [.posixPermissions: 0o600])
+            }
+            guard let h = FileHandle(forWritingAtPath: chemin) else { return }
+            defer { try? h.close() }
+            _ = try? h.seekToEnd()
+            try? h.write(contentsOf: ligne)
+        }
+
         // Liens vers les annonces, les employeurs… : dans le navigateur de l'utilisateur.
         func webView(_ vue: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
@@ -139,7 +168,7 @@ struct PageWeb: NSViewRepresentable {
                 return decisionHandler(permis ? .allow : .cancel)
             }
             if interne(url) || url.absoluteString == "about:blank" { return decisionHandler(.allow) }
-            if externe(url) { NSWorkspace.shared.open(url) }
+            if externe(url) { ouvrirDehors(url) }
             // file:, javascript:, schémas d'autres applications… : ni dans la vue, ni ailleurs.
             decisionHandler(.cancel)
         }
@@ -148,7 +177,7 @@ struct PageWeb: NSViewRepresentable {
         func webView(_ vue: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             if let url = action.request.url {
-                if interne(url) { vue.load(URLRequest(url: url)) } else if externe(url) { NSWorkspace.shared.open(url) }
+                if interne(url) { vue.load(URLRequest(url: url)) } else if externe(url) { ouvrirDehors(url) }
             }
             return nil
         }
