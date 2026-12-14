@@ -215,6 +215,27 @@ Pour chaque version :
 
 Sans GitHub : `plateformes\windows\construire.ps1 -Publier`, avec les mêmes variables, puis l'étape 3.
 
+### Par le Microsoft Store
+
+Le Store distribue un paquet MSIX qu'il signe lui-même : ni SmartScreen ni l'antivirus de Windows n'avertissent,
+sans certificat à acheter. Le produit « Piston Emploi » (Store ID `9PH0G8W0TB5W`, compte développeur individuel,
+éditeur affiché « Greyfold ») est dans Partner Center ; son identité est écrite dans `construire.ps1`.
+
+- `plateformes\windows\construire.ps1 -Store` construit `dist\windows\Piston-<version>.msix`
+  (`store/AppxManifest.xml`). La CI (`windows.yml`, tâche `store`) le construit, le signe pour essai, l'installe
+  et lance Piston par son alias pour vérifier que le tableau de bord répond : l'artefact `piston-windows-store`.
+- Dans le paquet, l'application ne cherche pas ses mises à jour (le Store s'en charge) ; ses notifications
+  portent l'identité du paquet ; `piston://` est déclaré par le manifeste ; la réouverture après le redémarrage
+  de WSL et « Ouvrir à la connexion » passent par l'alias `piston-emploi.exe` (`app/src/paquet.rs`), car le
+  chemin du programme change à chaque mise à jour du Store.
+- Les écritures ne sont pas virtualisées (`unvirtualizedResources`) : les données restent dans
+  `%LOCALAPPDATA%\Recherche emploi`, où la VM WSL lit `partage-vm`.
+- Pour chaque version : Partner Center › Piston Emploi › nouvelle soumission › Packages, déposer
+  `Piston-<version>.msix` de l'artefact (pas la copie `-essai`, signée pour essai), puis soumettre. La soumission ne se publie
+  qu'au clic sur « Publish now » (options de soumission).
+- Le téléchargement direct (installateur NSIS) reste possible ; le site peut renvoyer vers
+  `https://apps.microsoft.com/detail/9PH0G8W0TB5W`.
+
 ## Désinstaller
 
 Quitter Piston (la VM s'éteint), puis Paramètres › Applications › Piston › Désinstaller. Les données restent dans

@@ -7,9 +7,10 @@
 #                                                   dist\windows\Piston-<version>.msix, que le Store signe
 #                                                   (store\AppxManifest.xml) ; ses mises à jour passent par le
 #                                                   Store, l'application n'en cherche pas elle-même
-#   ... -Store -SignerPourEssai                     le même, signé par un certificat d'essai créé pour
-#                                                   l'occasion (Piston-essai.cer à côté) : pour l'installer
-#                                                   hors du Store, sur un PC de test ou dans la CI
+#   ... -Store -SignerPourEssai                     en plus, Piston-<version>-essai.msix, signé par un
+#                                                   certificat d'essai créé pour l'occasion (Piston-essai.cer
+#                                                   à côté) : pour l'installer hors du Store, sur un PC de test
+#                                                   ou dans la CI
 #
 # Comme l'application Mac (plateformes/macos/construire.sh), elle est autoportante : son Python (celui de
 # python.org, signé par la Python Software Foundation), les dépendances aux versions et sommes de uv.lock, et le
@@ -115,8 +116,11 @@ Set-Content -Path (Join-Path $Site "jobsearch.pth") -Value "..\..\..\racine\src"
 & $Py -c "import jobsearch.cli, jobsearch.web.app, jobsearch.hote, winrt.windows.ui.notifications, winrt.windows.data.xml.dom; assert jobsearch.hote.SYSTEME == 'windows'"
 if ($LASTEXITCODE -ne 0) { throw "Le code embarqué ne se charge pas." }
 & $Py -m compileall -q (Join-Path $Res "racine\src") $Site | Out-Null
-# Ce qui ne sert qu'à construire ou à installer des modules : pip (uv l'a remplacé), les en-têtes et les .lib.
+# Ce qui ne sert qu'à construire ou à installer des modules : pip (uv l'a remplacé), les en-têtes et les .lib ;
+# et les sources du modèle Word de python-docx (default-docx-template, d'où vient default.docx, seul lu) : son
+# [Content_Types].xml est un nom interdit dans un paquet MSIX.
 Remove-Item -Recurse -Force (Join-Path $Site "pip"), (Join-Path $Site "pip-*.dist-info"), `
+  (Join-Path $Site "docx\templates\default-docx-template"), `
   (Join-Path $Res "python\include"), (Join-Path $Res "python\libs") -ErrorAction SilentlyContinue
 
 # 4. Les icônes, tirées de l'icône maîtresse commune (ressources\icone.png).
@@ -168,6 +172,13 @@ if ($Store) {
   if ($manifeste -match '\{[A-Z_]+\}') { throw "AppxManifest.xml : $($Matches[0]) n'est pas rempli" }
   Set-Content -Path (Join-Path $Disposition "AppxManifest.xml") -Value $manifeste -Encoding utf8
 
+  # Les noms qu'un paquet MSIX refuse (MakeAppx : 0x8007007b) : crochets et autres caractères réservés,
+  # noms de périphérique (CON, NUL…), point ou espace final.
+  $interdits = Get-ChildItem -Recurse $Disposition | Where-Object {
+    $_.Name -match '[\[\]#%{}^`<>|"?]' -or $_.Name -match '^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$' -or $_.Name -match '[. ]$'
+  }
+  if ($interdits) { $interdits.FullName | Write-Host; throw "Des noms de fichiers sont refusés dans un paquet MSIX (ci-dessus)." }
+
   $Kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
   $outils = Get-ChildItem $Kits -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
     Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName "x64" } |
@@ -185,7 +196,10 @@ if ($Store) {
     $mdp = [guid]::NewGuid().ToString()
     Export-PfxCertificate -Cert $cert -FilePath $pfx -Password (ConvertTo-SecureString $mdp -AsPlainText -Force) | Out-Null
     Export-Certificate -Cert $cert -FilePath (Join-Path $Sortie "Piston-essai.cer") | Out-Null
-    & (Join-Path $outils "signtool.exe") sign /q /fd SHA256 /f $pfx /p $mdp $msix
+    # Le paquet pour Partner Center reste tel quel (le Store le signe) ; la copie d'essai est signée.
+    $essai = Join-Path $Sortie "Piston-$Version-essai.msix"
+    Copy-Item $msix $essai -Force
+    & (Join-Path $outils "signtool.exe") sign /q /fd SHA256 /f $pfx /p $mdp $essai
     if ($LASTEXITCODE -ne 0) { throw "signature d'essai en échec" }
     Remove-Item $pfx -Force
     Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force

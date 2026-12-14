@@ -73,7 +73,7 @@ jobs:
       - name: Installer le paquet et lancer Piston
         shell: pwsh
         run: |
-          $msix = Get-ChildItem dist\windows -Filter *.msix | Select-Object -First 1
+          $msix = Get-ChildItem dist\windows -Filter *-essai.msix | Select-Object -First 1
           Import-Certificate -FilePath dist\windows\Piston-essai.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           Add-AppxPackage -Path $msix.FullName
           $p = Get-AppxPackage -Name Greyfold.PistonEmploi
@@ -103,7 +103,7 @@ jobs:
         run: |
           $appcert = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\App Certification Kit\appcert.exe"
           if (-not (Test-Path $appcert)) { Write-Warning "Kit de certification absent du runner"; exit 0 }
-          $msix = (Get-ChildItem dist\windows -Filter *.msix | Select-Object -First 1).FullName
+          $msix = (Get-ChildItem dist\windows -Filter *-essai.msix | Select-Object -First 1).FullName
           & $appcert reset
           & $appcert test -appxpackagepath $msix -reportoutputpath "$PWD\dist\windows\certification.xml"
       - uses: actions/upload-artifact@v4

@@ -5,6 +5,11 @@ l'application est en essai et peut changer d'une version à l'autre.
 
 ## Prochaine version
 
+### Ajouté
+
+- **Windows : Piston dans le Microsoft Store** (Suisse). Le Store signe l'application : Windows l'installe
+  sans avertissement, et ses mises à jour passent par le Store.
+
 ### Corrigé
 
 - **Windows : l'antivirus signalait Piston comme un virus après l'installation** (fausse alerte). L'application
