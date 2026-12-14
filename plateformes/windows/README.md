@@ -22,8 +22,9 @@ La même application que sur Mac, sur Windows 11 (x64 d'abord, ARM64 ensuite). T
   qui reste : une faille du noyau Linux donnerait accès au compte Windows.
 - **WSL s'active une fois, depuis l'application** : rien à taper. Si WSL manque, l'écran de démarrage
   l'explique et propose « Préparer mon PC ». Piston lance alors `wsl.exe --install --no-distribution` avec les
-  droits d'administrateur, et Windows demande son accord (contrôle de compte d'utilisateur). Un bouton
-  redémarre ensuite le PC (`shutdown /r /t 0`, sans forcer), et Piston se rouvre à la session suivante (clé
+  droits d'administrateur, et Windows demande son accord (contrôle de compte d'utilisateur) ; `wsl.exe` tourne
+  sans fenêtre, sinon un terminal noir s'ouvrirait. Un bouton redémarre ensuite le PC (API `ExitWindowsEx`,
+  sans forcer, comme « Redémarrer » du menu Démarrer ; aucun programme lancé), et Piston se rouvre à la session suivante (clé
   `RunOnce` du compte, chemin donné par l'enveloppe dans `PISTON_APPLICATION`). Si la virtualisation est
   coupée dans le PC, l'écran le dit en clair. Voir `vm/wsl.py` (`preparer`) et `hote/windows.py`.
 - **Processeurs et mémoire** de la VM : WSL les règle pour toutes les distributions à la fois
@@ -32,7 +33,8 @@ La même application que sur Mac, sur Windows 11 (x64 d'abord, ARM64 ensuite). T
   empreinte vérifiée). La reconnaissance de Windows enverrait la voix à Microsoft.
 - **Courrier** : Outlook (classique) en lecture seule à la place d'Apple Mail ; Gmail par le connecteur Claude.
 - **Coffre à clés** : le gestionnaire d'identification de Windows (jeton Apify).
-- **Notifications** : toasts Windows, au nom de Piston ; un clic ramène l'application à la page de la notification
+- **Notifications** : toasts Windows, au nom de Piston, par l'API de Windows (WinRT, paquets `winrt-*`) dans le
+  processus Python : aucun PowerShell n'est lancé (l'antivirus de Windows le soupçonnait) ; un clic ramène l'application à la page de la notification
   (`piston://ouvrir?page=/dossier/…`, lu par `navigation.rs` ; seul un chemin du tableau de bord est suivi).
 
 ## Construire (développeur)
@@ -124,7 +126,10 @@ plateformes\windows\construire.ps1
 ```
 
 Le script repart de zéro à chaque fois (`plateformes\windows\app\ressources` est effacé) :
-1. installe le Python de `requires-python` (python-build-standalone, par uv) et le copie dans les ressources ;
+1. télécharge le Python de python.org (paquet NuGet `python`, ou `pythonarm64`), à la version et à la somme
+   SHA-256 épinglées dans le script, vérifie que `python.exe` et ses DLL sont signés par la Python Software
+   Foundation, et le copie dans les ressources. Un Python signé par un éditeur connu est ce que l'antivirus de
+   Windows soupçonne le moins ; celui de python-build-standalone, utilisé jusqu'à la 0.7.3, ne l'est pas ;
 2. copie `pyproject.toml`, `uv.lock`, `src` et `config` ;
 3. installe les dépendances aux versions et sommes de `uv.lock`, relie le code par un `.pth` relatif, et
    vérifie que `jobsearch` se charge avec `hote.SYSTEME == "windows"` ;

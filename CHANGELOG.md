@@ -3,6 +3,16 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
+## Prochaine version
+
+### Corrigé
+
+- **Windows : l'antivirus signalait Piston comme un virus après l'installation** (fausse alerte). L'application
+  embarque maintenant le Python de python.org, signé par la Python Software Foundation, au lieu d'un Python non
+  signé ; les notifications passent par l'API de Windows au lieu d'un PowerShell caché ; le redémarrage qui finit
+  l'activation de WSL passe par l'API de Windows au lieu de `shutdown.exe`. Rien ne change à l'usage : aucune
+  fenêtre de terminal ne s'ouvre, les notifications et le redémarrage se présentent comme avant.
+
 ## 0.7.3 — 2026-12-12 (version d'essai)
 
 ### Corrigé

@@ -4,9 +4,9 @@
 #                                                   PISTON_SIGNATURE est réglé), avec son flux de mises à jour
 #                                                   (latest.json, signé par la clé de publication)
 #
-# Comme l'application Mac (plateformes/macos/construire.sh), elle est autoportante : son Python
-# (python-build-standalone, installé par uv), les dépendances aux versions et sommes de uv.lock, et le code
-# (src, config, pyproject.toml) sont dans ses ressources, trouvés par un .pth relatif. La machine virtuelle
+# Comme l'application Mac (plateformes/macos/construire.sh), elle est autoportante : son Python (celui de
+# python.org, signé par la Python Software Foundation), les dépendances aux versions et sommes de uv.lock, et le
+# code (src, config, pyproject.toml) sont dans ses ressources, trouvés par un .pth relatif. La machine virtuelle
 # est une distribution WSL2 créée au premier lancement (src/jobsearch/vm/wsl.py) : rien d'autre à installer.
 #
 # Il faut : uv, Rust (stable, MSVC), Node.js (pour l'outil de Tauri), CMake et LLVM (pour whisper.cpp, la
@@ -44,11 +44,39 @@ if ($Publier) {
 if (Test-Path $Res) { Remove-Item -Recurse -Force $Res }
 New-Item -ItemType Directory -Force (Join-Path $Res "racine") | Out-Null
 
-# 1. Python autonome (relocalisable).
-uv python install $VersionPy --managed-python | Out-Null
-$PySrc = (uv python find --managed-python $VersionPy).Trim()
-Copy-Item -Recurse (Split-Path $PySrc) (Join-Path $Res "python")
-Remove-Item -ErrorAction SilentlyContinue (Join-Path $Res "python\Lib\EXTERNALLY-MANAGED")
+# 1. Python autonome : le paquet NuGet de python.org, à la version et aux sommes épinglées ici. Ses programmes,
+#    ses DLL et ses modules sont signés par la Python Software Foundation, que l'antivirus de Windows connaît ;
+#    le Python de python-build-standalone (jusqu'à la 0.7.3) ne l'est pas, et Defender le soupçonnait. Le paquet
+#    est relocalisable et n'a pas de fichier ._pth : site-packages et le .pth de l'étape 3 marchent comme avant.
+#    Pour changer de version : la somme SHA-256 de
+#    https://api.nuget.org/v3-flatcontainer/<paquet>/<version>/<paquet>.<version>.nupkg, pour les deux paquets.
+$PythonOrg = @{
+  Version = "3.14.11"
+  X64 = @{ Paquet = "python"; Sha256 = "8a4fa1ea5416120d30b6488ac4757cd0ccca3f132e3b7da22d696ccad30090ae" }
+  Arm64 = @{ Paquet = "pythonarm64"; Sha256 = "489926ee800e40f04a1f1193c781747cc6d19e226a97c7ad41f1fd1d247676f4" }
+}
+if (-not $PythonOrg.Version.StartsWith("$VersionPy.")) {
+  throw "Python $($PythonOrg.Version) épinglé dans construire.ps1, mais pyproject.toml demande $VersionPy"
+}
+$Arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+$PyPaquet = $PythonOrg[$Arch]
+if (-not $PyPaquet) { throw "Pas de Python de python.org prévu pour l'architecture $Arch" }
+$nom = "$($PyPaquet.Paquet).$($PythonOrg.Version)"
+$nupkg = Join-Path $env:TEMP "$nom.zip"                    # un .nupkg est une archive zip
+Invoke-WebRequest -UseBasicParsing -OutFile $nupkg `
+  -Uri "https://api.nuget.org/v3-flatcontainer/$($PyPaquet.Paquet)/$($PythonOrg.Version)/$nom.nupkg"
+$somme = (Get-FileHash -Algorithm SHA256 $nupkg).Hash.ToLower()
+if ($somme -ne $PyPaquet.Sha256) { throw "Python de python.org ($nom) : somme inattendue $somme" }
+$PyExtrait = Join-Path $env:TEMP "piston-$nom"
+if (Test-Path $PyExtrait) { Remove-Item -Recurse -Force $PyExtrait }
+Expand-Archive -Path $nupkg -DestinationPath $PyExtrait
+Copy-Item -Recurse (Join-Path $PyExtrait "tools") (Join-Path $Res "python")
+foreach ($f in "python.exe", "pythonw.exe", "python3.dll", "python$($VersionPy.Replace('.', '')).dll") {
+  $s = Get-AuthenticodeSignature (Join-Path $Res "python\$f")
+  if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'Python Software Foundation') {
+    throw "$f : la signature de la Python Software Foundation manque ($($s.Status))"
+  }
+}
 $Py = Join-Path $Res "python\python.exe"
 $Site = (& $Py -c "import sysconfig; print(sysconfig.get_path('purelib'))").Trim()
 
@@ -66,9 +94,12 @@ $Deps = Join-Path $env:TEMP "piston-dependances.txt"
 uv export --project $Racine --frozen --no-dev --no-emit-project -q -o $Deps
 uv pip install --python $Py --no-config --require-hashes -q -r $Deps
 Set-Content -Path (Join-Path $Site "jobsearch.pth") -Value "..\..\..\racine\src" -Encoding ascii
-& $Py -c "import jobsearch.cli, jobsearch.web.app, jobsearch.hote; assert jobsearch.hote.SYSTEME == 'windows'"
+& $Py -c "import jobsearch.cli, jobsearch.web.app, jobsearch.hote, winrt.windows.ui.notifications, winrt.windows.data.xml.dom; assert jobsearch.hote.SYSTEME == 'windows'"
 if ($LASTEXITCODE -ne 0) { throw "Le code embarqué ne se charge pas." }
 & $Py -m compileall -q (Join-Path $Res "racine\src") $Site | Out-Null
+# Ce qui ne sert qu'à construire ou à installer des modules : pip (uv l'a remplacé), les en-têtes et les .lib.
+Remove-Item -Recurse -Force (Join-Path $Site "pip"), (Join-Path $Site "pip-*.dist-info"), `
+  (Join-Path $Res "python\include"), (Join-Path $Res "python\libs") -ErrorAction SilentlyContinue
 
 # 4. Les icônes, tirées de l'icône maîtresse commune (ressources\icone.png).
 Push-Location $App
