@@ -122,6 +122,11 @@ if ($LASTEXITCODE -ne 0) { throw "Le code embarqué ne se charge pas." }
 Remove-Item -Recurse -Force (Join-Path $Site "pip"), (Join-Path $Site "pip-*.dist-info"), `
   (Join-Path $Site "docx\templates\default-docx-template"), `
   (Join-Path $Res "python\include"), (Join-Path $Res "python\libs") -ErrorAction SilentlyContinue
+# Les lanceurs .exe des commandes des modules (python\Scripts) et ceux de venv : Piston lance tout par
+# `python -m`, et ces petits programmes non signés, qui lancent un processus, sont ce que l'antivirus et le kit de
+# certification du Store relèvent.
+Get-ChildItem (Join-Path $Res "python\Scripts") -Filter *.exe -ErrorAction SilentlyContinue | Remove-Item -Force
+Remove-Item -Force (Join-Path $Res "python\Lib\venv\scripts\nt\*.exe") -ErrorAction SilentlyContinue
 
 # 4. Les icônes, tirées de l'icône maîtresse commune (ressources\icone.png).
 Push-Location $App
