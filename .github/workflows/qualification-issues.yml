@@ -1,0 +1,170 @@
+# Chaque nouvelle issue est qualifiée puis placée au backlog, sans intervention :
+#   garde           l'issue à qualifier, et pas plus de LIMITE_JOUR issues par jour (le dépôt est public)
+#   product-owner   agent (lecture seule) : doublon, déjà corrigé, en cours, infos manquantes, hors périmètre,
+#                   indésirable ou à faire — .github/agents/product-owner.md
+#   appliquer       script : étiquettes, commentaire, fermeture si l'agent en est sûr
+#   product-manager agent (lecture seule) : priorité, effort, version visée, prochaine étape, tâches —
+#                   .github/agents/product-manager.md
+#   backlog         script : l'issue et ses tâches dans le projet « Piston — Backlog »
+#
+# Les agents ne font que lire et rendre une décision JSON (sortie structurée) ; seuls les scripts
+# (.github/scripts/issues_agents.py) écrivent, dans des bornes fixes. Le texte d'une issue n'entre jamais dans un
+# script ni dans une consigne : les agents le lisent eux-mêmes, comme une donnée. Le jeton du projet
+# (PISTON_PROJET_JETON) ne sert qu'aux étapes de script, jamais à un agent.
+#
+# Secrets : CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`, abonnement Claude), PISTON_PROJET_JETON (jeton GitHub
+# « classic », droit `project` seulement). Relancer une issue : Actions › qualification-issues › Run workflow.
+# Une issue rouverte n'est pas requalifiée : la rouvrir, c'est contredire l'agent.
+name: qualification-issues
+
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      numero:
+        description: Numéro de l'issue à qualifier
+        required: true
+
+# Une issue à la fois : chacune voit les précédentes (doublons) et le backlog à jour.
+concurrency:
+  group: qualification-issues
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  LIMITE_JOUR: "20"
+
+jobs:
+  garde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      numero: ${{ steps.garde.outputs.numero }}
+      suite: ${{ steps.garde.outputs.suite }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - id: garde
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMERO: ${{ github.event.issue.number || inputs.numero }}
+          MANUEL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: python3 .github/scripts/issues_agents.py garde
+
+  product-owner:
+    needs: garde
+    if: needs.garde.outputs.suite == 'oui'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      qualification: ${{ steps.agent.outputs.structured_output }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: schema
+        run: echo "json=$(jq -c . .github/agents/product-owner.schema.json)" >> "$GITHUB_OUTPUT"
+      - id: agent
+        uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_non_write_users: "*"
+          prompt: |
+            Suis la consigne de .github/agents/product-owner.md.
+            Issue à qualifier : #${{ needs.garde.outputs.numero }} du dépôt ${{ github.repository }}.
+          claude_args: |
+            --model sonnet
+            --max-turns 40
+            --allowedTools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search issues:*),Bash(gh pr list:*),Bash(git log:*),Bash(git branch:*)"
+            --json-schema '${{ steps.schema.outputs.json }}'
+
+  appliquer:
+    needs: [garde, product-owner]
+    if: always() && needs.garde.outputs.suite == 'oui'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      verdict: ${{ steps.qualifier.outputs.verdict }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - id: qualifier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMERO: ${{ needs.garde.outputs.numero }}
+          QUALIFICATION: ${{ needs.product-owner.outputs.qualification }}
+        run: python3 .github/scripts/issues_agents.py qualifier
+
+  product-manager:
+    needs: [garde, product-owner, appliquer]
+    if: needs.appliquer.outputs.verdict == 'qualifie' || needs.appliquer.outputs.verdict == 'en_cours'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      plan: ${{ steps.agent.outputs.structured_output }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Backlog actuel
+        env:
+          GH_TOKEN: ${{ secrets.PISTON_PROJET_JETON }}
+          NUMERO: ${{ needs.garde.outputs.numero }}
+          QUALIFICATION: ${{ needs.product-owner.outputs.qualification }}
+        run: python3 .github/scripts/issues_agents.py instantane --dossier .pm
+      - id: schema
+        run: echo "json=$(jq -c . .github/agents/product-manager.schema.json)" >> "$GITHUB_OUTPUT"
+      - id: agent
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_non_write_users: "*"
+          prompt: |
+            Suis la consigne de .github/agents/product-manager.md.
+            Issue à placer au backlog : #${{ needs.garde.outputs.numero }} du dépôt ${{ github.repository }}.
+          claude_args: |
+            --model sonnet
+            --max-turns 25
+            --allowedTools "Read,Grep,Glob"
+            --json-schema '${{ steps.schema.outputs.json }}'
+
+  backlog:
+    needs: [garde, product-owner, product-manager]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - env:
+          GH_TOKEN: ${{ secrets.PISTON_PROJET_JETON }}
+          NUMERO: ${{ needs.garde.outputs.numero }}
+          QUALIFICATION: ${{ needs.product-owner.outputs.qualification }}
+          PLAN: ${{ needs.product-manager.outputs.plan }}
+        run: python3 .github/scripts/issues_agents.py planifier

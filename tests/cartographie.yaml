@@ -847,6 +847,31 @@ fonctionnalites:
       - Modale centrée sur fond assombri, aux quatre étapes (accord, choix, saisie avec capture et aperçu repliable, envoyé avec le lien de l'issue), cadre vert de l'élément survolé, consigne en bandeau ; mode problème système réduit à la note
       - Capture redessinée fidèle à la page en clair, en sombre et sur mobile, élément encadré et reste estompé
 
+  qualification_des_issues:
+    nom: Qualification des issues et backlog (agents product owner et product manager dans GitHub Actions)
+    domaine: transverse
+    description: Chaque nouvelle issue du dépôt (signalement de l'application ou issue écrite à la main) est qualifiée par un agent product owner (doublon, déjà corrigé, en cours, infos manquantes, hors périmètre, indésirable ou à faire), puis placée par un agent product manager dans le projet GitHub « Piston — Backlog » (priorité, effort, version visée, prochaine étape, tâches). Les agents ne font que lire et rendre une décision JSON ; un script l'applique dans des bornes fixes.
+    fichiers:
+      - .github/workflows/qualification-issues.yml
+      - .github/scripts/issues_agents.py
+      - .github/agents/product-owner.md
+      - .github/agents/product-owner.schema.json
+      - .github/agents/product-manager.md
+      - .github/agents/product-manager.schema.json
+    dependances:
+      - signalements
+    tests:
+      - tests/test_qualification_issues.py
+    cas_limites:
+      - Décision absente, illisible ou hors des verdicts permis — étiquette « à qualifier », rien d'autre
+      - Fermeture seulement si l'agent est sûr (doublon d'une autre issue, déjà corrigé, indésirable) ; jamais pour hors périmètre ni infos manquantes ; une issue rouverte n'est pas requalifiée
+      - Commentaire borné, sans mention @ ni caractère invisible ; étiquettes limitées aux sujets permis
+      - Plus de LIMITE_JOUR issues en 24 h — « à qualifier » (la relance à la main passe toujours) ; numéro d'issue invalide refusé
+      - Backlog — priorité ou effort inconnus refusés sans rien écrire ; 5 tâches au plus ; repriorisation limitée aux éléments existants ; champ ou option absents ignorés
+      - Workflow — agents en lecture seule (outils et permissions), jamais le jeton du projet, jamais le texte de l'issue dans un script ; schémas sans apostrophe (passés entre apostrophes)
+    hors_automate:
+      - "Premier passage réel : Actions › qualification-issues › Run workflow sur une issue existante"
+
   outillage_tests:
     nom: Cartographie des fonctionnalités et exécuteur intelligent de tests
     domaine: transverse

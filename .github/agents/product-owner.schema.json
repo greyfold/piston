@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "sur", "issue_liee", "type", "etiquettes", "resume", "correction", "commentaire"],
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": ["qualifie", "en_cours", "doublon", "deja_corrige", "infos_manquantes", "hors_perimetre", "indesirable"]
+    },
+    "sur": {"type": "boolean", "description": "Vrai seulement avec une preuve explicite (voir la consigne)"},
+    "issue_liee": {"type": ["integer", "null"], "description": "Issue originale (doublon) ou issue proche, sinon null"},
+    "type": {"type": "string", "enum": ["erreur", "amelioration", "question"]},
+    "etiquettes": {
+      "type": "array",
+      "items": {"type": "string", "enum": ["bug", "enhancement", "question", "documentation", "accessibility"]},
+      "maxItems": 3
+    },
+    "resume": {"type": "string", "maxLength": 600, "description": "Le besoin reformule et les criteres d acceptation"},
+    "correction": {"type": "string", "maxLength": 300, "description": "Version, commit ou branche de la correction, sinon vide"},
+    "commentaire": {"type": "string", "maxLength": 2500, "description": "Commentaire public en francais, vide pour ne rien publier"}
+  }
+}
