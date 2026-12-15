@@ -432,7 +432,7 @@ def test_cartes_montrent_note_et_alertes(web, reg):
     al = Alerte(gravite="forte", signal="Heures supplémentaires attendues", extrait="flexibilité horaire totale exigée")
     evaluation.evaluer_lot(reg, [reg.get(e)], c=FauxMoteur([_ev(note=84, alertes=[al])]), texte_profil="P")
     page = web.get("/").text
-    assert "84<small>/100</small>" in page and "Profil 70 %" in page
+    assert "84<small>/100</small>" in page and "Profil 100 %" in page       # une exigence, couverte
     assert "Heures supplémentaires attendues" in page and "flexibilité horaire totale exigée" in page
     assert "130–150 k CHF" in page
     detail = web.get("/annonce/" + e).text
@@ -452,11 +452,32 @@ def test_annonce_evaluee_avant_l_analyse_par_categorie(web, reg):
     ancien = evaluation.lire(reg, e)["resultat"]
     del ancien["categories"]
     del ancien["exigences"][0]["categorie"]
+    del ancien["exigences"][0]["niveau"], ancien["exigences"][0]["indice"]
     reg.cx.execute("UPDATE evaluations SET resultat=?", (json.dumps(ancien),))
     reg.commit()
     detail = web.get("/annonce/" + e).text
     assert "82<small>/100</small>" in detail and "Own the AI product roadmap" in detail
     assert "Adéquation par catégorie" not in detail and "Atouts et écarts" not in detail
+    assert "Exigences couvertes :" not in detail and "non couverte" not in detail and "L'annonce dit" not in detail
+
+
+def test_adequation_montre_le_niveau_des_exigences(web, reg):
+    """Chaque exigence porte son niveau et le mot de l'annonce qui le donne ; une éliminatoire non
+    couverte est signalée en tête, et le bilan dit combien de chaque niveau le profil couvre."""
+    from jobsearch import evaluation
+    from jobsearch.evaluation import Exigence
+    from test_evaluation import FauxMoteur, _ev
+    texte = FR + "\n\n## Profil\n- Anglais courant indispensable, allemand un atout\n- Méthodes agiles <script>x</script>\n"
+    e = annonce(reg, statut="A", texte=texte)
+    x = lambda t, c: Exigence(exigence=t, couverture=c, categorie="langues", appui="", niveau="complementaire", indice="")
+    ev = _ev(exigences=[x("allemand", "oui"), x("Anglais courant", "non"), x("Méthodes agiles <script>x</script>", "partiel")])
+    evaluation.evaluer_lot(reg, [reg.get(e)], c=FauxMoteur([ev]), texte_profil="P")
+    detail = unescape(web.get("/annonce/" + e + "?onglet=adequation").text)
+    assert "Exigence éliminatoire non couverte : " in detail and "(« indispensable »)" in detail
+    assert "Exigences couvertes : éliminatoires 0 sur 1 · complémentaires 0 (+1 en partie) sur 1 · atouts 1 sur 1" in detail
+    assert 'title="L\'annonce dit « un atout »">atout</span>' in detail
+    assert "Profil 33 %" in detail
+    assert "<script>x</script>" not in web.get("/annonce/" + e + "?onglet=adequation").text     # échappé
 
 
 def test_go_lance_le_dossier(web, reg, monkeypatch):

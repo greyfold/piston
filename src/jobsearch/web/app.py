@@ -26,7 +26,7 @@ import jobsearch
 
 from .. import moteur as moteur_mod
 from .. import actions, adequation, ajout, ce_qui_compte, cles, comptes, courrier, dossier, doublons, entretiens, evaluation, followups, parcours, preremplissage, retouches
-from .. import hote, postes_proposes, signalement, spontanee
+from .. import exigences, hote, postes_proposes, signalement, spontanee
 from .. import statistiques as stats_mod
 from .. import profil as profil_mod
 from .. import repertoire as repertoire_mod
@@ -166,7 +166,8 @@ def texte_html(t):
 tpl.env.filters.update(date_fr=date_fr, jour_fr=jour_fr, repere_fr=repere_fr, il_y_a=il_y_a, texte_html=texte_html, annonce_html=annonce_html, nettoyer=nettoyer,
                        jours_restants=jours_restants, statut=lambda s: LIBELLES_STATUT.get(s, s))
 tpl.env.globals.update(TYPES=actions.TYPES, STATUTS=STATUTS, libelle_dossier=dossier.libelle,
-                       categories_adequation=adequation.lire, libelles_categories=adequation.LIBELLES)
+                       categories_adequation=adequation.lire, libelles_categories=adequation.LIBELLES,
+                       bilan_exigences=exigences.bilan, libelles_niveaux=exigences.LIBELLES)
 # La feuille de style porte sa date dans son adresse : un navigateur (ou la vue web de
 # l'application Mac) ne garde jamais une ancienne version en cache.
 tpl.env.globals["version_css"] = lambda: int(max((ICI / "static" / f).stat().st_mtime for f in ("style.css", "champs.js", "compositeur.js", "entretien.js", "tri.js", "signalement.js")))
