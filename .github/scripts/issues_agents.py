@@ -129,6 +129,38 @@ def _numero(v):
     return None
 
 
+def _commit(v):
+    """Un SHA de commit (7 à 40 caractères hexadécimaux), sinon vide."""
+    v = v.strip().lower() if isinstance(v, str) else ""
+    return v if re.fullmatch(r"[0-9a-f]{7,40}", v) else ""
+
+
+def _fichier(v):
+    """Un chemin du dépôt, avec sa ligne au besoin (« src/jobsearch/x.py:120 ») : (chemin, ligne), sinon ("", None).
+    Ni chemin absolu, ni « .. », ni autre caractère que lettres, chiffres, « _ », « - », « . » et « / »."""
+    m = re.fullmatch(r"([A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)*)(?::(\d{1,6}))?",
+                     v.strip() if isinstance(v, str) else "")
+    if not m or any(s in (".", "..") for s in m.group(1).split("/")):
+        return "", None
+    return m.group(1), int(m.group(2)) if m.group(2) else None
+
+
+def reference(q):
+    """La référence de la correction, en liens vers GitHub, pour le commentaire public : seulement pour une issue
+    déjà corrigée ou en cours, et seulement à partir d'un SHA et d'un chemin dans leurs bornes."""
+    if q["verdict"] not in ("deja_corrige", "en_cours"):
+        return ""
+    liens = []
+    if q["commit"]:
+        liens.append("commit [`%s`](https://github.com/%s/commit/%s)" % (q["commit"][:7], DEPOT, q["commit"]))
+    chemin, ligne = _fichier(q["fichier"])
+    if chemin:
+        version = q["commit"] or "develop"
+        liens.append("code [`%s`](https://github.com/%s/blob/%s/%s%s)" % (
+            q["fichier"], DEPOT, version, chemin, "#L%d" % ligne if ligne else ""))
+    return ("Référence : " + " · ".join(liens)) if liens else ""
+
+
 def lire_decision(brut):
     """La sortie structurée d'un agent (une chaîne JSON, parfois vide) : un dict, ou DecisionInvalide."""
     if isinstance(brut, dict):
@@ -152,6 +184,7 @@ def valider_qualification(d, numero):
     liee = _numero(d.get("issue_liee"))
     if liee == numero:
         liee = None
+    fichier = _fichier(d.get("fichier"))
     return {
         "verdict": verdict,
         "sur": d.get("sur") is True,
@@ -160,6 +193,8 @@ def valider_qualification(d, numero):
         "etiquettes": [e for e in SUJETS if e in (d.get("etiquettes") or [])],
         "resume": _texte(d.get("resume"), MAX_RESUME),
         "correction": _ligne(d.get("correction"), MAX_TEXTE),
+        "commit": _commit(d.get("commit")),
+        "fichier": "%s:%d" % fichier if fichier[1] else fichier[0],
         "commentaire": _sans_mention(_texte(d.get("commentaire"), MAX_COMMENTAIRE)),
     }
 
@@ -254,7 +289,12 @@ def qualifier(numero, brut):
     commentaire = q["commentaire"]
     if q["verdict"] == "doublon" and q["issue_liee"] and "#%d" % q["issue_liee"] not in commentaire:
         commentaire = (commentaire + "\n\n" if commentaire else "") + "Doublon de #%d." % q["issue_liee"]
-    fermer = q["sur"] and q["verdict"] in FERMETURE and (q["verdict"] != "doublon" or q["issue_liee"])
+    ref = reference(q)
+    if ref:
+        commentaire = (commentaire + "\n\n" if commentaire else "") + ref
+    # Fermée seulement si l'agent en est sûr, et avec sa preuve : l'issue originale (doublon), le commit (corrigé).
+    fermer = (q["sur"] and q["verdict"] in FERMETURE and (q["verdict"] != "doublon" or q["issue_liee"])
+              and (q["verdict"] != "deja_corrige" or q["commit"]))
     if commentaire:
         pied = "\n\n<sub>Qualifié automatiquement par l'agent product owner du projet%s.</sub>" % (
             " ; une erreur ? Rouvre l'issue" if fermer else "")

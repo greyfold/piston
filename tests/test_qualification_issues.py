@@ -110,7 +110,7 @@ def test_ferme_seulement_si_sur(ia, monkeypatch, verdict, raison):
     for sur, ferme in ((True, True), (False, False)):
         faux = FauxGh()
         monkeypatch.setattr(ia, "gh", faux)
-        ia.qualifier(18, _qualif(verdict=verdict, sur=sur, issue_liee=7))
+        ia.qualifier(18, _qualif(verdict=verdict, sur=sur, issue_liee=7, commit="4d506bc"))
         fermetures = faux.commandes("issue", "close")
         assert bool(fermetures) is ferme
         if ferme:
@@ -123,6 +123,65 @@ def test_doublon_sans_issue_liee_ou_de_lui_meme_reste_ouvert(ia, monkeypatch):
         monkeypatch.setattr(ia, "gh", faux)
         ia.qualifier(18, _qualif(verdict="doublon", sur=True, issue_liee=liee, commentaire=""))
         assert not faux.commandes("issue", "close")
+
+
+def test_deja_corrige_sans_commit_verifie_reste_ouvert(ia, monkeypatch):
+    for commit in ("", "zzz1234", "abc", None):
+        faux = FauxGh()
+        monkeypatch.setattr(ia, "gh", faux)
+        ia.qualifier(18, _qualif(verdict="deja_corrige", sur=True, correction="0.7.4", commit=commit))
+        assert not faux.commandes("issue", "close")
+
+
+def test_deja_corrige_cite_le_commit_et_le_code(ia, monkeypatch):
+    faux = FauxGh()
+    monkeypatch.setattr(ia, "gh", faux)
+    ia.qualifier(18, _qualif(verdict="deja_corrige", sur=True, correction="0.7.4", commit="40F2F181B78A",
+                             fichier="src/jobsearch/web/app.py:812", commentaire="Corrigé dans la 0.7.4."))
+    (_, corps), = [(a, e) for a, e in faux.appels if a[:2] == ("issue", "comment")]
+    assert corps.startswith("Corrigé dans la 0.7.4.")
+    assert "commit [`40f2f18`](https://github.com/greyfold/piston/commit/40f2f181b78a)" in corps
+    assert ("code [`src/jobsearch/web/app.py:812`](https://github.com/greyfold/piston/blob/40f2f181b78a/"
+            "src/jobsearch/web/app.py#L812)") in corps
+    assert faux.commandes("issue", "close")
+
+
+def test_en_cours_sans_commit_pointe_le_code_de_develop(ia, monkeypatch):
+    faux = FauxGh()
+    monkeypatch.setattr(ia, "gh", faux)
+    ia.qualifier(18, _qualif(verdict="en_cours", correction="feature/x", fichier="src/jobsearch/db.py"))
+    (_, corps), = [(a, e) for a, e in faux.appels if a[:2] == ("issue", "comment")]
+    assert "code [`src/jobsearch/db.py`](https://github.com/greyfold/piston/blob/develop/src/jobsearch/db.py)" in corps
+    assert "commit [" not in corps
+
+
+def test_qualifie_garde_la_reference_pour_le_backlog_sans_lien_public(ia, monkeypatch):
+    faux = FauxGh()
+    monkeypatch.setattr(ia, "gh", faux)
+    ia.qualifier(18, _qualif(commit="4d506bc", fichier="src/jobsearch/db.py:3"))
+    (_, corps), = [(a, e) for a, e in faux.appels if a[:2] == ("issue", "comment")]
+    assert "Référence" not in corps and "github.com" not in corps
+    q = ia.valider_qualification(json.loads(_qualif(fichier="src/jobsearch/db.py:3")), 18)
+    assert q["fichier"] == "src/jobsearch/db.py:3"           # le product manager la reçoit
+
+
+@pytest.mark.parametrize("commit", ["", "abc12", "g4d506bc", "4d506bc; rm -rf /", "4d506bc 1234567", 1234567, True,
+                                    "a" * 41])
+def test_commit_hors_bornes_ignore(ia, commit):
+    q = ia.valider_qualification(json.loads(_qualif(verdict="deja_corrige", commit=commit)), 18)
+    assert q["commit"] == "" and ia.reference(q) == ""
+
+
+@pytest.mark.parametrize("fichier", ["/etc/passwd", "../secret", "src/../../x", "src/x.py:12)](https://mal.example)",
+                                     "src/x.py#L3", "src/ x.py", "https://mal.example/x", "src/x.py:1234567", 42])
+def test_fichier_hors_bornes_ignore(ia, fichier):
+    q = ia.valider_qualification(json.loads(_qualif(verdict="en_cours", fichier=fichier)), 18)
+    assert q["fichier"] == "" and ia.reference(q) == ""
+
+
+def test_schema_du_product_owner_exige_la_reference():
+    s = json.loads((AGENTS / "product-owner.schema.json").read_text(encoding="utf-8"))
+    assert {"commit", "fichier"} <= set(s["required"]) and not s["additionalProperties"]
 
 
 def test_doublon_cite_l_issue_originale(ia, monkeypatch):
@@ -325,7 +384,8 @@ def test_workflow_agents_en_lecture_seule_sans_jeton_du_projet():
         outils = re.search(r'--allowedTools "([^"]+)"', args).group(1).split(",")
         for o in outils:
             assert o in ("Read", "Grep", "Glob") or re.fullmatch(
-                r"Bash\((gh issue view|gh issue list|gh search issues|gh pr list|git log|git branch):\*\)", o), o
+                r"Bash\((gh issue view|gh issue list|gh search issues|gh pr list|git log|git branch|git show|git blame|"
+                r"git grep|git describe):\*\)", o), o
         assert "--json-schema" in args
         assert "PISTON_PROJET_JETON" not in json.dumps(e)
         assert "github.event.issue.title" not in json.dumps(e) and "github.event.issue.body" not in json.dumps(e)
