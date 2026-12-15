@@ -443,6 +443,8 @@ fonctionnalites:
       - tests/test_interface_comportement.py::test_tableau_de_bord_detail_et_onglets_annonce
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
     cas_limites:
+      - "Lettre : l'adresse de la personne puis celle de l'employeur posées au-dessus de la date (jamais sur une lettre envoyée ni par-dessus ce qui y est écrit), un paragraphe par bloc ; sans adresse connue, nom et localité, complétés quand elle arrive ; les contrôles lisent la lettre depuis sa date ; au « Oui » sans dossier en préparation, l'adresse se cherche en arrière-plan"
+      - "En-tête du CV écrit sur plusieurs lignes : l'adresse en un paragraphe, téléphone, e-mail, site et LinkedIn en un autre, à lignes simples ; l'en-tête sur une ligne et la lettre inchangés"
       - Protection contre la traversée de chemin (../) sur /dossier/{emp}/fichier/{nom} et /apercu/{nom}
       - Dossier inexistant, en cours, en échec ou interrompu ; téléchargement ZIP complet
       - Mise à jour de la date des lettres et régénération PDF
@@ -789,9 +791,10 @@ fonctionnalites:
   retouches_et_preferences:
     nom: Retouches du CV et de la lettre, préférences d'écriture apprises
     domaine: candidatures
-    description: Onglet Dossier › Retouches — la personne sélectionne un passage dans l'aperçu (calque de texte du PDF, Word converti) et le commente, ou fait un commentaire général ; chaque commentaire entre dans la file du dossier, traitée un par un (chacun part de la version laissée par le précédent), le résultat remonte en tête, non lu, et la page suit la file en direct ; l'IA reprend la pièce sous les règles du dossier, l'application vérifie le format, les passages cités, l'écart réel et les contrôles avant/après ; la personne garde ou revient à la version d'avant et retient la préférence, journalisée (table retouches) et reprise dans les dossiers suivants ; Réglages › Préférences d'écriture les retient ou les écarte. Accord des intitulés de poste selon la civilité du profil, demandée à l'accueil.
+    description: "Onglet Dossier › Retouches — la personne sélectionne un passage dans l'aperçu (calque de texte du PDF, Word converti) et le commente, ou fait un commentaire général ; chaque commentaire entre dans la file du dossier, traitée un par un (chacun part de la version laissée par le précédent), le résultat remonte en tête, non lu, et la page suit la file en direct ; l'IA reprend la pièce sous les règles du dossier, l'application vérifie le format, les passages cités, l'écart réel et les contrôles avant/après ; la personne garde ou revient à la version d'avant et retient la préférence, journalisée (table retouches) et reprise dans les dossiers suivants ; Réglages › Préférences d'écriture les retient ou les écarte. Modification à la main : le CV ou la lettre s'affiche dans un seul éditeur, la pièce sur la page du Word, qui s'écrit directement (gras seul) ; tout s'enregistre au fil de l'écriture, le Word, le PDF et les contrôles suivent en différé (ou au téléchargement), une séance d'écriture est une entrée de l'historique ; on commente une sélection ou on confie un paragraphe à l'IA (« Retravailler avec l'IA »). Un onglet par document (CV, lettre de motivation) et un seul bouton « Télécharger » (PDF, Word, tout le dossier). Accord des intitulés de poste selon la civilité du profil, demandée à l'accueil."
     fichiers:
       - src/jobsearch/retouches.py
+      - src/jobsearch/web/static/edition.js
       - src/jobsearch/web/templates/reglages_preferences.html
       - src/jobsearch/web/templates/_dossier.html
       - src/jobsearch/web/templates/bienvenue.html
@@ -804,6 +807,8 @@ fonctionnalites:
       - /dossier/{emp}/retouches/suivi
       - /dossier/{emp}/commentaire
       - /dossier/{emp}/commentaire/{ident}/retirer
+      - /dossier/{emp}/edition/{piece}
+      - /dossier/{emp}/modification
       - /reglages/preferences
       - /reglages/preferences/{ident}
     tests:
@@ -814,6 +819,7 @@ fonctionnalites:
     tests_interface:
       - tests/test_interface_comportement.py::test_tableau_de_bord_detail_et_onglets_annonce
       - tests/test_interface_comportement.py::test_commenter_un_passage_selectionne_dans_l_apercu
+      - tests/test_interface_comportement.py::test_modifier_le_cv_a_la_main
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
     cas_limites:
       - Demande vide, trop longue, pièce inconnue ou montant de salaire refusés avant tout appel ; un budget reste permis
@@ -827,8 +833,13 @@ fonctionnalites:
       - Revenir sur une retouche recouverte par d'autres ne défait que ses lignes, refusé si une plus récente les a touchées ; défaire attend la fin de la retouche en cours
       - Non lu jusqu'à l'ouverture du résultat ; rechargement de la page jamais pendant une saisie, une modale ou une sélection
       - Passage sélectionné dans le PDF (traits d'union de fin de ligne, espaces perdues) retrouvé dans la pièce ; base d'avant les commentaires migrée
+      - "Modification à la main : séance regroupée (30 minutes), effacée si l'on revient au texte du début ; rien de changé (rien n'est écrit), CV sans nom ni sections, document vide ou trop long, montant de salaire, retouche en cours refusés ; note de travail de la lettre gardée ; rendu différé repoussé à chaque modification, sans erreur s'il échoue, jamais pendant une préparation"
+      - "Éditeur : paragraphes non touchés rendus tels qu'écrits, gras en « ** », collage en texte seul, paragraphe vidé retiré, Entrée et Retour arrière coupent et joignent ; texte du document échappé (XSS)"
+      - "Commentaire ou « Retravailler » pendant l'écriture : ce qui n'est pas enregistré l'est d'abord ; quitter la page envoie ce qui reste ; la page ne se recharge pas tant qu'il reste à enregistrer ; un fichier précis (doc=CV.pdf) montre son aperçu"
+      - "PDF en retard sur le Word (machine virtuelle éteinte) : l'aperçu montre le Word et « Télécharger » ne propose pas le PDF périmé"
     controles_visuels:
       - Sélection dans l'aperçu PDF et Word, bouton « Commenter » sous la sélection, modale avec le passage cité
+      - Onglets CV / Lettre de motivation, menu « Télécharger » ; éditeur avec sa barre (Gras, Retravailler avec l'IA, état de l'enregistrement) lisible en clair, sombre et mobile
       - Documents à gauche, retouches à droite au-dessus de 900 px ; cartes non lu, en cours (indicateur), en attente lisibles en clair et sombre
       - Carte de retouche à valider, tableau Avant / Après et bandeaux lisibles en clair et sombre, sans débordement sur mobile
       - Page Préférences d'écriture avec interrupteurs et états vides

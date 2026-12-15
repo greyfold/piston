@@ -731,10 +731,12 @@ def contexte_dossier(reg, f, d, choix=""):
     chemin = Path(d["chemin"])
     pieces = pieces_dossier(reg, f, d)
     fichiers = fichiers_dossier(d)
-    # Document affiché : celui demandé, sinon le CV (PDF de préférence, plus fidèle).
-    if choix not in fichiers:
-        cvs = [n for n in fichiers if "-CV-" in n]
-        choix = next((n for n in cvs if n.endswith(".pdf")), cvs[0] if cvs else (fichiers[0] if fichiers else None))
+    documents = documents_dossier(fichiers, chemin)
+    # Document affiché : celui demandé (« cv », « lettre », ou un fichier précis), sinon le CV ; chacun en PDF,
+    # plus fidèle, sauf s'il est en retard sur le Word (la machine virtuelle ne l'a pas encore refait).
+    document = next((x for x in documents if choix in (x["piece"], *x["formats"].values())), documents[0] if documents else None)
+    fichier_demande = choix in fichiers          # un fichier précis : son aperçu, pas l'éditeur
+    choix = choix if fichier_demande else (document["apercu"] if document else None)
     from ..motscles import VERSION, analyser
     motscles = None
     if (chemin / "motscles.json").exists():
@@ -761,7 +763,41 @@ def contexte_dossier(reg, f, d, choix=""):
             "texte_pages": texte_pages, "motscles": motscles, "date_lettre": date_cible(f),
             "retouches": toutes, "file_retouches": retouches.file_affichee(toutes),
             "cle_retouches": retouches.cle_suivi(toutes), "en_retouche": retouches.en_retouche(d),
-            "piece_apercu": "lettre" if choix and ("Letter" in choix or "Lettre" in choix) else "cv"}
+            "documents": documents, "document": document,
+            "piece_apercu": document["piece"] if document and document["piece"] in retouches.PIECES else "cv",
+            "modifiable": bool(document and not fichier_demande and document["piece"] in retouches.PIECES
+                               and d["etat"] not in ("en_cours", "importe")
+                               and (chemin / retouches.PIECES[document["piece"]][0]).exists())}
+
+
+def piece_du_fichier(nom):
+    """« cv » ou « lettre » d'après le nom d'un document du dossier ; None pour un autre."""
+    return "lettre" if _est_lettre(nom) else "cv" if "CV" in nom else None
+
+
+def pdf_perime(chemin, pdf, docx):
+    """Le PDF date d'avant son Word : le Word a été refait (date de la lettre, modification) et la machine
+    virtuelle n'a pas encore imprimé le PDF. Une seconde d'écart : les deux sont écrits l'un après l'autre."""
+    try:
+        return (chemin / pdf).stat().st_mtime < (chemin / docx).stat().st_mtime - 1
+    except OSError:
+        return False
+
+
+def documents_dossier(fichiers, chemin):
+    """Un onglet par document : le CV, puis la lettre, chacun avec ses formats ({"pdf": nom, "docx": nom}) et le
+    fichier à montrer (`apercu`) ; un fichier d'un autre genre (dossier repris) a son propre onglet."""
+    docs = {}
+    for nom in fichiers:
+        piece = piece_du_fichier(nom) or nom
+        x = docs.setdefault(piece, {"piece": piece, "formats": {},
+                                    "libelle": {"cv": "CV", "lettre": "Lettre de motivation"}.get(piece, nom)})
+        x["formats"].setdefault(nom.rsplit(".", 1)[1], nom)
+    for x in docs.values():
+        pdf, docx = x["formats"].get("pdf"), x["formats"].get("docx")
+        x["pdf_perime"] = bool(pdf and docx and pdf_perime(chemin, pdf, docx))
+        x["apercu"] = pdf if pdf and not x["pdf_perime"] else docx or pdf
+    return sorted(docs.values(), key=lambda x: ({"cv": 0, "lettre": 1}.get(x["piece"], 2), x["piece"]))
 
 
 def _vers(retour, defaut, msg, ok, ancre=""):
@@ -844,6 +880,7 @@ def dossier_tout(emp: str):
     import zipfile
     reg = _reg()
     try:
+        _rendu_a_jour(reg, emp)
         f = reg.get(emp)
         d = infos_dossier(reg, f) if f else None
         noms = fichiers_dossier(d) if d else []
@@ -862,11 +899,21 @@ def dossier_tout(emp: str):
                     headers={"Content-Disposition": 'attachment; filename="%s"' % nom_zip})
 
 
+def _rendu_a_jour(reg, emp):
+    """Avant de servir un Word ou un PDF : refait s'il est en retard sur une modification à la main pas encore
+    rendue (sans IA)."""
+    try:
+        dossier.rendre_si_besoin(reg, emp)
+    except Exception:
+        reg.cx.rollback()                       # rendu impossible : on sert le fichier tel qu'il est
+
+
 @app.get("/dossier/{emp}/fichier/{nom}")
 def dossier_fichier(emp: str, nom: str):
     from fastapi.responses import FileResponse
     reg = _reg()
     try:
+        _rendu_a_jour(reg, emp)
         f = reg.get(emp)
         d = infos_dossier(reg, f) if f else None
     finally:
@@ -964,21 +1011,72 @@ def _dossier_mots_cles(request, emp: str, form):
     return _vers(form.get("retour"), adresse_dossier(emp), msg, ok, "mots-cles")
 
 
+RETRAVAILLER = "Retravaille tout ce paragraphe : mêmes faits, meilleure formulation pour cette annonce."
+
+
 @app.post("/dossier/{emp}/commentaire")
 def dossier_commentaire(emp: str, piece: str = Form(""), texte: str = Form(""), passage: str = Form(""),
-                        retour: str = Form("")):
+                        retour: str = Form(""), retravailler: str = Form(""), contenu: str = Form(None),
+                        contenu_piece: str = Form("")):
     """Un commentaire sur un passage du CV ou de la lettre (ou sur la pièce entière) : il entre dans la file du
-    dossier, que l'IA traite un commentaire après l'autre."""
+    dossier, que l'IA traite un commentaire après l'autre. « Retravailler » un paragraphe de l'éditeur : sans
+    consigne, l'IA le reformule. `contenu` : ce que l'éditeur avait de pas encore enregistré, qui l'est d'abord,
+    pour que l'IA parte du texte que la personne a sous les yeux."""
     reg = _reg()
     try:
+        if retravailler and passage.strip() and not texte.strip():
+            texte = RETRAVAILLER
+        if contenu is not None and retouches.modifier(reg, emp, contenu_piece or piece, contenu):
+            dossier.rendre_plus_tard(emp)
         retouches.commenter(reg, emp, piece, texte, passage)
         retouches.lancer_file(emp)
-        msg, ok = "Commentaire envoyé : l'IA le traite après ceux d'avant.", True
+        msg, ok = ("Paragraphe confié à l'IA : elle le retravaille après les commentaires d'avant." if retravailler
+                   else "Commentaire envoyé : l'IA le traite après ceux d'avant."), True
     except retouches.RetoucheImpossible as e:
         msg, ok = "Commentaire impossible : %s." % e, False
     finally:
         reg.fermer()
     return _vers(retour, adresse_dossier(emp), msg, ok, "apercu" if passage.strip() else "retouches")
+
+
+@app.get("/dossier/{emp}/edition/{piece}")
+def dossier_edition(emp: str, piece: str):
+    """L'éditeur du CV ou de la lettre : la pièce sur la page de l'aperçu du Word, chaque paragraphe éditable
+    (piloté par edition.js depuis l'onglet Dossier)."""
+    from .. import apercu
+    reg = _reg()
+    try:
+        f = reg.get(emp)
+        d = infos_dossier(reg, f) if f else None
+    finally:
+        reg.fermer()
+    if not d or piece not in retouches.PIECES or not (Path(d["chemin"]) / retouches.PIECES[piece][0]).is_file():
+        return HTMLResponse("Document introuvable.", status_code=404)
+    chemin = Path(d["chemin"])
+    texte = (chemin / retouches.PIECES[piece][0]).read_text(encoding="utf-8")
+    docx = next((chemin / n for n in fichiers_dossier(d) if n.endswith(".docx") and piece_du_fichier(n) == piece), None)
+    return HTMLResponse(apercu.page_edition(retouches.blocs(piece, texte), docx, f.get("langue") or "fr",
+                                            "Modifier %s" % ("le CV" if piece == "cv" else "la lettre")),
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.post("/dossier/{emp}/modification")
+def dossier_modification(request: Request, emp: str, piece: str = Form(""), contenu: str = Form(""),
+                         retour: str = Form("")):
+    """Le CV ou la lettre modifié à la main dans l'éditeur, enregistré au fil de l'écriture (edition.js, en JSON) ;
+    le Word, le PDF et les contrôles suivent quelques secondes après."""
+    reg = _reg()
+    try:
+        retouches.modifier(reg, emp, piece, contenu)
+        dossier.rendre_plus_tard(emp)
+        msg, ok = "Enregistré.", True
+    except retouches.RetoucheImpossible as e:
+        msg, ok = "Pas enregistré : %s." % e, False
+    finally:
+        reg.fermer()
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"ok": ok, "message": msg}, status_code=200 if ok else 409)
+    return _vers(retour, adresse_dossier(emp, doc=piece if piece in retouches.PIECES else None), msg, ok, "apercu")
 
 
 @app.post("/dossier/{emp}/commentaire/{ident}/retirer")
@@ -3386,12 +3484,17 @@ def _action(request, form):
             from .. import agent_claude
             if agent_claude.apres_envoi(reg, emp):
                 msg += " · preuve Job-Room : %s s'en occupe (connecte-toi si Chrome le demande)" % nom_ia()
+        produit = False
         if type_ == "go" and not (reg.get(emp) or {}).get("cv_genere"):
             try:
-                dossier.produire_en_tache(emp, reg)     # le dossier démarre tout de suite
+                dossier.produire_en_tache(emp, reg)     # le dossier démarre tout de suite (et cherche l'adresse)
                 msg += " · dossier en préparation (quelques minutes, notification à la fin)"
+                produit = True
             except evaluation.EvaluationImpossible as e:
                 msg += " · dossier impossible : %s" % e        # le Go, lui, est enregistré
+        if type_ == "go" and not produit:
+            from .. import adresses
+            adresses.renseigner_en_tache(emp)           # l'adresse de l'employeur, pour la lettre
     except actions.ActionRefusee as e:
         msg, ok = "Refusé : %s" % e, False
     finally:

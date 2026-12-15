@@ -468,10 +468,27 @@ def test_go_lance_le_dossier(web, reg, monkeypatch):
     assert lances == [e] and "dossier" in r.headers["location"]
 
 
-def test_go_sans_texte_dit_que_le_dossier_est_impossible(web, reg):
+def test_go_sans_texte_dit_que_le_dossier_est_impossible(web, reg, monkeypatch):
+    from jobsearch import adresses
+    cherchees = []
+    monkeypatch.setattr(adresses, "renseigner_en_tache", cherchees.append)
     e = annonce(reg, statut="A", texte="")
     r = web.post("/action", data={"empreinte": e, "type": "go"}, follow_redirects=False)
     assert "impossible" in unquote(r.headers["location"]) and reg.get(e)["statut"] == "retenue"
+    assert cherchees == [e]                     # sans dossier en préparation, l'adresse se cherche quand même
+
+
+def test_go_avec_un_dossier_deja_la_cherche_l_adresse_de_l_employeur(web, reg, monkeypatch):
+    from jobsearch import adresses, dossier
+    lances, cherchees = [], []
+    monkeypatch.setattr(dossier, "produire_en_tache", lambda emp, reg=None: lances.append(emp))
+    monkeypatch.setattr(adresses, "renseigner_en_tache", cherchees.append)
+    e = annonce(reg, statut="A", texte=FR, cv_genere=1)
+    web.post("/action", data={"empreinte": e, "type": "go"}, follow_redirects=False)
+    assert not lances and cherchees == [e]
+    f = annonce(reg, statut="A", texte=FR, entreprise="Autre SA", titre="Autre poste")
+    web.post("/action", data={"empreinte": f, "type": "go"}, follow_redirects=False)
+    assert lances == [f] and cherchees == [e]   # le dossier cherche l'adresse lui-même
 
 
 def test_avancement_du_dossier_suivi_en_direct(web, reg, tmp_path, monkeypatch):

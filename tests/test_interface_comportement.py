@@ -796,6 +796,102 @@ def test_commenter_un_passage_selectionne_dans_l_apercu(navigateur, reg, tmp_pat
             context.close()
 
 
+def test_modifier_le_cv_a_la_main(navigateur, reg, tmp_path, monkeypatch):
+    """Un onglet par document et un seul « Télécharger » ; le CV s'affiche dans l'éditeur et s'écrit directement :
+    chaque modification s'enregistre seule (les lignes non touchées telles quelles), Entrée ajoute une puce, « Gras »
+    met en gras ; ce qui reste à enregistrer part quand on quitte la page ; « Retravailler avec l'IA » confie le
+    paragraphe à la file des retouches."""
+    import time
+    from jobsearch import dossier, retouches
+    from jobsearch.web import app as appmod
+    monkeypatch.setattr(dossier, "rendre_plus_tard", lambda emp, delai=None: None)   # Word et PDF : hors sujet ici
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            emp = srv.donnees["retenue"]
+            cv_md = tmp_path / "dossiers" / "arc-lemanique-tech" / "CV.md"
+            avant = cv_md.read_text(encoding="utf-8")
+
+            def a_la_fin(locator):                 # le curseur en fin de paragraphe (Fin ne le fait pas sur Mac)
+                locator.click()
+                locator.evaluate("""el => { const r = el.ownerDocument.createRange(); r.selectNodeContents(el);
+                  r.collapse(false); const s = el.ownerDocument.getSelection(); s.removeAllRanges(); s.addRange(r); }""")
+
+            def cv_devient(attendu):
+                for _ in range(50):
+                    if cv_md.read_text(encoding="utf-8") == attendu:
+                        return
+                    time.sleep(0.1)
+                assert cv_md.read_text(encoding="utf-8") == attendu
+
+            page.goto(f"{srv.url}/annonce/{emp}?onglet=dossier", wait_until="networkidle")
+            onglets = page.locator(".onglets-docs a")
+            expect(onglets).to_have_text(["CV", "Lettre de motivation"])
+            expect(onglets.first).to_have_attribute("aria-current", "page")
+            expect(page.get_by_text("Plein écran")).to_have_count(0)
+            telecharger = page.locator(".actions-documents .bouton-ajout")
+            expect(telecharger).to_have_text("Télécharger")
+            telecharger.click()
+            expect(page.locator("#menu-telecharger .element-menu")).to_have_text(["PDF", "Word (.docx)", "Tout le dossier (.zip)"])
+            page.keyboard.press("Escape")
+
+            # Le CV s'écrit directement, sans mode à ouvrir ; chaque modification s'enregistre seule
+            cadre = page.frame_locator("iframe[data-editeur]")
+            puce = cadre.locator("li").first
+            expect(puce).to_have_text("Piloté la stratégie produit d'une équipe de six personnes")
+            hauteur = page.locator("iframe[data-editeur]").bounding_box()["height"]
+            contenu = cadre.locator("body").evaluate("b => b.getBoundingClientRect().height")
+            assert abs(hauteur - contenu) < 2, (hauteur, contenu)      # le cadre à la hauteur de la page, sans vide
+            a_la_fin(puce)
+            page.keyboard.type(" et du design")
+            etat = page.locator("[data-etat-edition]")
+            expect(etat).to_have_text("Enregistré", timeout=8000)
+            un = avant.replace("six personnes\n", "six personnes et du design\n")
+            cv_devient(un)
+            page.keyboard.press("Enter")
+            page.keyboard.type("Lancé deux produits")
+            expect(cadre.locator("li")).to_have_count(2)
+            # Gras : le mot sélectionné
+            cadre.locator("li").last.evaluate("""li => { const r = li.ownerDocument.createRange(); const t = li.firstChild;
+              r.setStart(t, 0); r.setEnd(t, 5); const s = li.ownerDocument.getSelection(); s.removeAllRanges(); s.addRange(r); }""")
+            gras = page.locator("[data-gras]")
+            gras.click()
+            expect(gras).to_have_attribute("aria-pressed", "true")
+            expect(etat).to_have_text("Enregistré", timeout=8000)
+            deux = un.replace("et du design\n", "et du design\n- **Lancé** deux produits\n")
+            cv_devient(deux)
+            captures = dossier_captures()
+            if captures:
+                page.screenshot(path=str(captures / "editeur_cv.png"), full_page=True)
+            [manuelle] = [r for r in retouches.du_dossier(reg, emp) if r["etat"] == "manuelle"]
+            assert manuelle["resume"] == "2 lignes changées"                  # une séance, une entrée
+
+            # Quitter la page juste après avoir écrit : ce qui reste part quand même
+            a_la_fin(cadre.locator("li").last)
+            page.keyboard.type(" en 2024")
+            page.locator(".onglets-docs a", has_text="Lettre de motivation").click()
+            page.wait_for_url("**doc=lettre**")
+            cv_devient(deux.replace("deux produits\n", "deux produits en 2024\n"))
+
+            # Retravailler avec l'IA le paragraphe où l'on écrit : sans consigne, il part dans la file
+            page.goto(f"{srv.url}/annonce/{emp}?onglet=dossier", wait_until="networkidle")
+            cadre.locator("li").last.click()
+            retravailler = page.locator("[data-retravailler]")
+            expect(retravailler).to_be_enabled()
+            retravailler.click()
+            modale = page.locator("#modale-retravailler")
+            expect(modale).to_be_visible()
+            expect(modale.locator("[data-retravailler-citation]")).to_have_text("Lancé deux produits en 2024")
+            with page.expect_navigation():
+                modale.locator("button.go").click()
+            expect(page.locator("[data-flash-message]")).to_contain_text("Paragraphe confié à l'IA")
+            attente = retouches.file_affichee(retouches.du_dossier(reg, emp))["attente"]
+            assert attente[-1]["commentaires"] == [{"passage": "Lancé deux produits en 2024", "texte": appmod.RETRAVAILLER}]
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"], erreurs
+        finally:
+            context.close()
+
+
 def test_signaler_accord_element_apercu_et_envoi(navigateur, reg, tmp_path, monkeypatch):
     """Le volet « Signaler » : l'accord une seule fois ; le choix, toute la page ou un élément (le volet se ferme le
     temps du clic, Échap revient au choix) ; la capture anonymisée montrée dans le formulaire ; l'aperçu de ce qui

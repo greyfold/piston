@@ -1,8 +1,8 @@
 {# Onglet Dossier de l'annonce (annonce.html) : état du dossier, documents avec aperçu, retouches et mots-clés.
    Les contrôles et les pièces écrites (Analyse.md, CV.md…) se lisent dans l'onglet Analyse (_annonce_detail.html).
    Reçoit f, dos, fichiers, apercu, motscles, date_lettre, pieces, envoyee, retouches, file_retouches,
-   cle_retouches, en_retouche, piece_apercu, texte_pages. #}
-{% from "_macros.html" import icone, bouton_ajout, modale_ajout, champ_puces %}
+   cle_retouches, en_retouche, piece_apercu, texte_pages, documents, document, modifiable. #}
+{% from "_macros.html" import icone, bouton_ajout, modale_ajout, champ_puces, menu_libelle %}
 {% set base_annonce = (base_onglets ~ ("&" if "?" in base_onglets else "?")) if base_onglets is defined else "/annonce/" ~ f.empreinte ~ "?" %}
 {% set base_dossier = base_annonce ~ "onglet=dossier" %}
 <div class="bandeau {{ 'ok' if dos.etat in ('pret', 'importe') else 'alerte' if dos.etat in ('echec', 'interrompu') else 'attention' }} bandeau-dossier">
@@ -23,7 +23,7 @@
    data-commenter avec la pièce visée ; champs.js montre « Commenter » sous la sélection. #}
 {% set commentable = avec_retouches and (dos.etat != "en_cours" or en_retouche) %}
 {# Après un commentaire ou une décision, on revient au document qu'on regardait. #}
-{% set retour_doc = base_dossier ~ (("&doc=" ~ (apercu | urlencode)) if apercu else "") %}
+{% set retour_doc = base_dossier ~ (("&doc=" ~ ((document.piece if modifiable else apercu) | urlencode)) if document else "") %}
 {% set deux_colonnes = fichiers and avec_retouches %}
 <div{% if deux_colonnes %} class="documents-retouches"{% endif %}><div{% if deux_colonnes %} class="grille-retouches"{% endif %}>
 {% if fichiers %}
@@ -34,17 +34,62 @@
   {% if envoyee %}<span class="muet">· date d'envoi, figée</span>
   {% else %}<span class="muet">· date du jour, mise à jour jusqu'à l'envoi puis figée par « Marquer envoyée »</span>{% endif %}
 </p>{% endif %}
+{# Un onglet par document (le CV, la lettre) et un seul bouton « Télécharger » : les formats du document et le dossier
+   entier. Un document qui se modifie (`modifiable`) s'affiche dans l'éditeur, sur la page du Word : on y écrit
+   directement, tout s'enregistre au fil de l'écriture, et le Word et le PDF suivent (edition.js). Sinon (dossier en
+   préparation, retouche de l'IA en cours, pièce reprise) : l'aperçu, le PDF de préférence. #}
 <div class="docs">
+  <div class="barre-documents">
   <nav class="onglets-docs" aria-label="Documents">
-    {% for n in fichiers %}
-    <a href="{{ base_dossier }}&doc={{ n | urlencode }}#apercu" class="{{ 'actif' if n == apercu }}">
-      {{ "CV" if "-CV-" in n else "Lettre" if ("Letter" in n or "Lettre" in n) else n }}
-      <span class="format">{{ n.rsplit(".", 1)[1] | upper }}</span></a>
+    {% for x in documents %}
+    <a href="{{ base_dossier }}&doc={{ x.piece | urlencode }}#apercu"{% if x is sameas document %} class="actif" aria-current="page"{% endif %}{% if x.piece not in ("cv", "lettre") and f.langue %} lang="{{ f.langue }}"{% endif %}>{{ x.libelle }}</a>
     {% endfor %}
   </nav>
   {% if apercu %}
+  <div class="boutons actions-documents">
+    {% call menu_libelle("Télécharger", "exporter", "menu-telecharger", classe="discret petit") %}
+      {% for format, nom in document.formats | dictsort | reverse if not (format == "pdf" and document.pdf_perime and not modifiable) %}
+      <a class="element-menu" href="/dossier/{{ f.empreinte }}/fichier/{{ nom | urlencode }}" download>{{ icone("exporter") }}<span>{{ "PDF" if format == "pdf" else "Word (.docx)" if format == "docx" else format | upper }}</span></a>
+      {% endfor %}
+      {% if fichiers | length > 1 %}<a class="element-menu" href="/dossier/{{ f.empreinte }}/tout.zip" download>{{ icone("dossier") }}<span>Tout le dossier (.zip)</span></a>{% endif %}
+    {% endcall %}
+  </div>
+  {% endif %}
+  </div>
+  {% if apercu and modifiable %}
+  {# L'éditeur : la feuille entière s'écrit ; la barre met en gras, confie à l'IA le paragraphe où l'on écrit et dit
+     où en est l'enregistrement. Sélectionner un passage le commente, comme dans l'aperçu. #}
+  <div class="edition" data-edition="{{ piece_apercu }}" data-enregistrer="/dossier/{{ f.empreinte }}/modification">
+    <div class="barre-edition" role="toolbar" aria-label="Mise en forme de {{ 'ton CV' if piece_apercu == 'cv' else 'ta lettre' }}">
+      <div class="boutons">
+        <button type="button" class="discret petit avec-icone" data-gras aria-pressed="false" title="Gras (⌘B)">{{ icone("gras") }}<span>Gras</span></button>
+        <button type="button" class="discret petit avec-icone" data-retravailler disabled aria-haspopup="dialog" aria-controls="modale-retravailler">{{ icone("ia") }}<span>Retravailler avec l'IA</span></button>
+      </div>
+      <span class="petit muet etat-edition" role="status" data-etat-edition>Enregistré automatiquement</span>
+    </div>
+    <div class="apercu apercu-edition" id="apercu">
+      <iframe src="/dossier/{{ f.empreinte }}/edition/{{ piece_apercu }}" title="{{ 'Ton CV' if piece_apercu == 'cv' else 'Ta lettre' }}, à modifier" scrolling="no" data-hauteur-contenu data-editeur data-commenter="{{ piece_apercu }}"></iframe>
+    </div>
+    <p class="petit muet aide-edition">Écris directement dans le document : tout s'enregistre au fil de l'écriture, et le Word et le PDF suivent. Pour l'IA : sélectionne un passage pour le commenter, ou place-toi dans un paragraphe et « Retravailler avec l'IA ».</p>
+  </div>
+  {% call modale_ajout("modale-retravailler", "Retravailler ce paragraphe", "/dossier/" ~ f.empreinte ~ "/commentaire", libelle="Confier à l'IA",
+       texte="L'IA le reformule sans rien inventer, après les commentaires d'avant ; tu valideras le résultat.", occupe="Envoi…") %}
+    <input type="hidden" name="retour" value="{{ retour_doc }}">
+    <input type="hidden" name="piece" value="{{ piece_apercu }}">
+    <input type="hidden" name="retravailler" value="1">
+    <input type="hidden" name="passage" value="" data-retravailler-passage>
+    <blockquote class="citation-commentaire" data-retravailler-citation{% if f.langue %} lang="{{ f.langue }}"{% endif %}></blockquote>
+    <div class="grille-champs">
+      <div class="champ large">
+        <label for="retravailler-texte">Ce que tu attends</label>
+        <textarea id="retravailler-texte" name="texte" rows="3" maxlength="2000" aria-describedby="retravailler-texte-aide"></textarea>
+        <div class="aide" id="retravailler-texte-aide">Facultatif : plus court, plus concret, un autre angle… Sans consigne, l'IA le reformule pour cette annonce.</div>
+      </div>
+    </div>
+  {% endcall %}
+  {% elif apercu %}
   {# Rien ne défile dans l'aperçu : le volet ou la page défile seul. Un PDF montre une page à la fois, en image, et
-     des boutons passent de l'une à l'autre ; un Word converti prend toute sa hauteur (champs.js). #}
+     des boutons passent de l'une à l'autre ; un Word converti prend toute sa hauteur (champs.js). #}
   {% if apercu_pages %}{% set nb_pages = apercu_pages | length %}
   <div class="apercu apercu-pages" id="apercu" data-apercu-pages{% if commentable %} data-commenter="{{ piece_apercu }}"{% endif %}>
     {% for largeur, hauteur in apercu_pages %}
@@ -72,11 +117,8 @@
     <iframe src="/dossier/{{ f.empreinte }}/apercu/{{ apercu | urlencode }}" title="Aperçu de {{ apercu }}" loading="lazy"{% if apercu.endswith(".docx") %} scrolling="no" data-hauteur-contenu{% if commentable %} data-commenter="{{ piece_apercu }}"{% endif %}{% endif %}></iframe>
   </div>
   {% endif %}
-  <div class="boutons">
-    <a class="bouton avec-icone" href="/dossier/{{ f.empreinte }}/fichier/{{ apercu | urlencode }}">{{ icone("exporter") }}<span>Télécharger {{ apercu }}</span></a>
-    <a class="bouton discret avec-icone" href="/dossier/{{ f.empreinte }}/apercu/{{ apercu | urlencode }}" target="_blank" rel="noopener">{{ icone("externe") }}<span>Plein écran</span></a>
-  </div>
-  {% if apercu.endswith(".docx") %}<p class="petit muet">Aperçu du contenu et de la structure du Word ; la mise en page exacte se voit dans le PDF (produit dès que LibreOffice est installé).</p>{% endif %}
+  {% if apercu.endswith(".docx") %}<p class="petit muet note-apercu" data-note-apercu>{% if document.pdf_perime %}Le PDF se refait dès que la machine virtuelle répond : en attendant, l'aperçu du Word, fidèle au contenu.
+  {% else %}Aperçu du contenu et de la structure du Word ; la mise en page exacte se voit dans le PDF.{% endif %}</p>{% endif %}
   {% endif %}
 </div>
 </div>
@@ -92,7 +134,7 @@
 {% if dos.etat == "en_cours" and not en_retouche %}
 <p class="petit muet">Tu pourras commenter le CV et la lettre dès que le dossier sera prêt.</p>
 {% else %}
-<p class="petit muet">Sélectionne un passage dans l'aperçu pour le commenter : l'IA traite tes commentaires un par un, et retient tes préférences.</p>
+<p class="petit muet">Écris directement dans le document, ou sélectionne un passage pour le commenter : l'IA traite tes commentaires un par un, et retient tes préférences.</p>
 <div class="boutons">{{ bouton_ajout("modale-commentaire-general", "Commentaire général", classe="discret petit") }}</div>
 
 {# Commentaire sur un passage : champs.js remplit la pièce, le passage et sa citation à partir de la sélection. #}
@@ -210,7 +252,7 @@
 {% if fr.passees %}
 <details class="petit detail-retouches"><summary>Retouches précédentes ({{ fr.passees | length }}){{ icone("chevron", "icone chevron") }}</summary>
   <ul>{% for r in fr.passees %}<li><span class="puce {{ 'B' if r.etat == 'gardee' else 'retard' if r.etat == 'echec' }}">{{ r.libelle_etat }}</span>
-    {{ r.nom_piece }} · {{ r.cree_le | date_fr }} · « {{ r.demande }} »{% if r.lecon_active %} · préférence retenue : {{ r.lecon }}{% endif %}</li>{% endfor %}</ul>
+    {{ r.nom_piece }} · {{ r.cree_le | date_fr }} · {% if r.etat == "manuelle" %}{{ r.resume }}{% else %}« {{ r.demande }} »{% endif %}{% if r.lecon_active %} · préférence retenue : {{ r.lecon }}{% endif %}</li>{% endfor %}</ul>
 </details>
 {% endif %}
 </section>

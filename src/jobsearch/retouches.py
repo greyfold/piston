@@ -17,6 +17,9 @@ non (elle peut la reformuler). Tout est journalisé dans la table `retouches` : 
 changements, écart, contrôles avant et après, décision, préférence. Les préférences retenues entrent dans la
 demande de chaque pièce des dossiers suivants (`bloc_preferences`), et se gèrent dans Réglages › Préférences
 d'écriture.
+
+La personne peut aussi écrire elle-même dans la pièce (`modifier`) : le Word et le PDF sont refaits à partir du
+Markdown, et la modification entre dans l'historique des retouches, avec sa version d'avant.
 """
 
 import datetime as dt
@@ -55,11 +58,13 @@ PIECES = {"cv": ("CV.md", "CV"), "lettre": ("Lettre.md", "lettre")}
 # en_attente : dans la file du dossier ; en_cours : l'IA travaille ; a_valider : la personne tranche ; gardee /
 # annulee : tranché ; sans_effet : l'IA n'a rien changé (demande refusée ou déjà satisfaite) ; echec : rien n'a
 # changé, l'erreur est notée. Un résultat (a_valider, sans_effet, echec) est « non lu » tant que `lu_le` est vide.
-ETATS = ("en_attente", "en_cours", "a_valider", "gardee", "annulee", "sans_effet", "echec")
+# manuelle : la personne a modifié la pièce elle-même (`modifier`), rien à trancher.
+ETATS = ("en_attente", "en_cours", "a_valider", "gardee", "annulee", "sans_effet", "echec", "manuelle")
 FINIS = ("a_valider", "sans_effet", "echec")
 LIBELLES_ETAT = {"en_attente": "en attente", "en_cours": "en cours", "a_valider": "à valider", "gardee": "gardée", "annulee": "annulée",
-                 "sans_effet": "sans effet", "echec": "échec"}
+                 "sans_effet": "sans effet", "echec": "échec", "manuelle": "à la main"}
 DEMANDE_MAX, PASSAGE_MAX, POURQUOI_MAX, LECON_MAX = 2000, 2000, 1000, 300
+PIECE_MAX = 40000             # caractères d'une pièce modifiée à la main
 FILE_MAX = 15                # commentaires en attente sur un dossier
 ATTENTE_DOSSIER_S = 10        # la file attend qu'un dossier en préparation (Refaire, mots-clés) soit fini…
 ATTENTE_DOSSIER_MAX = 180     # … au plus 30 minutes
@@ -739,6 +744,157 @@ def _prevenir(reg, emp, ident, fin):
                         lien="/dossier/%s#retouches" % emp)
     except Exception:
         pass
+
+
+# --- Modification à la main ----------------------------------------------------------------
+#
+# La personne écrit elle-même dans son CV ou sa lettre : un seul éditeur, quel que soit le format affiché, qui
+# travaille sur la source (CV.md, Lettre.md) ; le Word et le PDF sont refaits à partir d'elle (`dossier.finir`).
+# L'éditeur montre la pièce bloc par bloc, comme `dossier.rendre_docx` la lit : une ligne non vide du Markdown
+# est un paragraphe (« # » le nom, « ## » une section, « ### » un poste, « - » une puce), « ** » le gras.
+
+TYPES_BLOC = (("### ", "h3"), ("## ", "h2"), ("# ", "h1"))
+_PUCE = re.compile(r"^\s*[-*] ")
+
+
+def separer_note(piece, texte):
+    """(note de travail, ce qui s'écrit dans le document) : la note de la lettre, avant « --- », ne se montre pas
+    dans l'éditeur ni dans le Word ; elle reste en tête du fichier."""
+    if piece == "lettre" and "\n---" in texte:
+        note, corps = texte.split("\n---", 1)
+        return note + "\n---\n", corps.split("\n", 1)[1] if "\n" in corps else ""
+    return "", texte
+
+
+def blocs(piece, texte):
+    """Les paragraphes de la pièce pour l'éditeur : [{"type", "source", "espace", "morceaux", "suite"}], où
+    `source` est la ligne telle qu'écrite, `espace` dit qu'une ligne vide la précède, `morceaux` est
+    [(texte, gras)] et `suite` dit que le Word en fait une ligne de plus du paragraphe d'avant (dossier.rendre_docx) :
+    un groupe de l'en-tête du CV (adresse, contact), un bloc d'adresse de la lettre."""
+    from .dossier import genre_entete
+    from .lettre import est_ligne_date
+    _, corps = separer_note(piece, texte)
+    from .lettre import _ligne_de_date
+    rendus, vide, sections, groupe = [], False, 0, None
+    avant_date = piece == "lettre" and _ligne_de_date(corps.splitlines()) is not None
+    for ligne in corps.splitlines():
+        l = ligne.rstrip()
+        if not l.strip():
+            vide = bool(rendus)
+            continue
+        genre, reste = "p", l
+        for prefixe, g in TYPES_BLOC:
+            if l.startswith(prefixe):
+                genre, reste = g, l[len(prefixe):]
+                break
+        else:
+            if _PUCE.match(l):
+                genre, reste = "li", _PUCE.sub("", l)
+        sections += genre == "h2"
+        if avant_date and est_ligne_date(l):
+            avant_date = False
+        morceaux = [(m, bool(i % 2)) for i, m in enumerate(reste.split("**")) if m]
+        g = (genre_entete(l) if piece == "cv" and genre == "p" and sections == 1
+             else "lettre" if avant_date and genre == "p" else None)
+        suite = bool(g and g == groupe and not (g == "lettre" and vide))
+        groupe = g
+        rendus.append({"type": genre, "source": l, "espace": vide, "morceaux": morceaux, "suite": suite})
+        vide = False
+    return rendus
+
+
+def verifier_modification(piece, texte):
+    """Le texte saisi dans l'éditeur, nettoyé ; lève RetoucheImpossible avec ce qu'il faut corriger."""
+    if piece not in PIECES:
+        raise RetoucheImpossible("choisis le CV ou la lettre")
+    texte = (texte or "").replace("\r\n", "\n").replace("\r", "\n")
+    texte = "\n".join(l.rstrip() for l in texte.split("\n")).strip("\n")
+    if not texte.strip():
+        raise RetoucheImpossible("le document est vide")
+    if len(texte) > PIECE_MAX:
+        raise RetoucheImpossible("le document dépasse %d caractères" % PIECE_MAX)
+    if montant_salaire(texte):
+        raise RetoucheImpossible("pas de montant de salaire dans le dossier : l'application n'en garde aucun")
+    if piece == "cv" and (not texte.startswith("# ") or not re.search(r"(?m)^## ", texte)):
+        raise RetoucheImpossible("le CV doit garder ton nom en tête et ses titres de section")
+    return texte + "\n"
+
+
+SEANCE_S = 30 * 60            # des modifications à la main à moins de 30 minutes l'une de l'autre : une seule séance
+
+
+def _seance(reg, emp, piece):
+    """La modification à la main en cours sur cette pièce : la dernière retouche du dossier, faite à la main sur
+    la même pièce il y a moins de SEANCE_S. None sinon."""
+    r = reg.cx.execute("SELECT * FROM retouches WHERE empreinte=? ORDER BY id DESC LIMIT 1", (emp,)).fetchone()
+    if not r or r["etat"] != "manuelle" or r["piece"] != piece or not r["fini_le"]:
+        return None
+    try:
+        age = (dt.datetime.now() - dt.datetime.fromisoformat(r["fini_le"])).total_seconds()
+    except ValueError:
+        return None
+    return _lue(r) if age < SEANCE_S else None
+
+
+def modifier(reg, emp, piece, texte):
+    """Enregistre la pièce modifiée à la main (le document sans la note de travail de la lettre, qui reste). Le
+    Word et le PDF se refont ensuite (`dossier.rendre_plus_tard`, ou au téléchargement). Une séance d'écriture
+    (sauvegardes successives, SEANCE_S) n'est qu'une entrée de l'historique des retouches, avec la version d'avant
+    la séance et l'écart depuis elle. Rend l'identifiant de cette entrée, ou None si rien n'a changé."""
+    from . import dossier
+    _schema(reg)
+    texte = verifier_modification(piece, texte)
+    if en_retouche(dossier.etat(reg, emp)):
+        raise RetoucheImpossible("l'IA retouche ce dossier : attends qu'elle ait fini pour écrire dedans")
+    d = _dossier_pret(reg, emp, piece)
+    chemin = Path(d["chemin"])
+    fichier = chemin / PIECES[piece][0]
+    avant = fichier.read_text(encoding="utf-8")
+    note, _ = separer_note(piece, avant)
+    nouveau = note + texte
+    lignes = lambda t: [l.rstrip() for l in t.splitlines() if l.strip()]
+    if lignes(nouveau) == lignes(avant):            # rien de changé, hors lignes vides et espaces de fin
+        return None
+    seance = _seance(reg, emp, piece)
+    base = chemin / (seance["version_avant"] or "") if seance else None
+    if not base or not base.is_file():
+        seance = None
+        horodatage = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        base = chemin / ("%s.avant-modification-%s.md" % (fichier.stem, horodatage))
+        base.write_text(avant, encoding="utf-8")
+        version_apres = "%s.apres-modification-%s.md" % (fichier.stem, horodatage)
+    else:
+        version_apres = seance["version_apres"]
+    fichier.write_text(nouveau, encoding="utf-8")
+    (chemin / version_apres).write_text(nouveau, encoding="utf-8")   # pour défaire une retouche qui suivra
+    origine = base.read_text(encoding="utf-8")
+    blocs_ecart, ampleur = ecart(origine, nouveau)
+    n = sum(max(len(b["avant"]), len(b["apres"])) for b in blocs_ecart)
+    resume = "%d ligne%s changée%s" % (n, "s" if n > 1 else "", "s" if n > 1 else "")
+    maintenant_ = maintenant()
+    if seance and not blocs_ecart:                  # revenu au texte d'avant la séance : elle s'efface
+        reg.cx.execute("DELETE FROM retouches WHERE id=?", (seance["id"],))
+        for nom in (seance["version_avant"], version_apres):
+            (chemin / nom).unlink(missing_ok=True)
+        reg.commit()
+        return None
+    if seance:
+        ident = seance["id"]
+        reg.cx.execute("UPDATE retouches SET fini_le=?, decide_le=?, empreinte_apres=?, resume=?, ecart=?, ampleur=? "
+                       "WHERE id=?", (maintenant_, maintenant_, _empreinte(nouveau), resume,
+                                      json.dumps(blocs_ecart, ensure_ascii=False), round(ampleur, 3), ident))
+    else:
+        ident = reg.cx.execute(
+            "INSERT INTO retouches (empreinte, piece, demande, commentaires, etat, cree_le, fini_le, decide_le, lu_le, "
+            "version_avant, version_apres, empreinte_apres, resume, ecart, ampleur, dossier_avant, controles_avant, "
+            "couverture_avant) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (emp, piece, "Modifié à la main", "[]", "manuelle", maintenant_, maintenant_, maintenant_, maintenant_,
+             base.name, version_apres, _empreinte(nouveau), resume, json.dumps(blocs_ecart, ensure_ascii=False),
+             round(ampleur, 3), json.dumps({k: d.get(k) for k in ("etat", "etape", "erreur")}, ensure_ascii=False),
+             json.dumps(d.get("controles") or [], ensure_ascii=False), d.get("couverture"))).lastrowid
+        reg.noter(emp, "%s modifié%s à la main" % ("CV" if piece == "cv" else "lettre", "" if piece == "cv" else "e"))
+    reg.commit()
+    return ident
 
 
 # --- Décision ------------------------------------------------------------------------------
