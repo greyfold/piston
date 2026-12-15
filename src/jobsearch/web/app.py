@@ -27,6 +27,7 @@ import jobsearch
 from .. import moteur as moteur_mod
 from .. import actions, adequation, ajout, ce_qui_compte, cles, courrier, dossier, doublons, entretiens, evaluation, followups, parcours, retouches
 from .. import hote, postes_proposes, signalement
+from .. import statistiques as stats_mod
 from .. import profil as profil_mod
 from .. import repertoire as repertoire_mod
 from ..formatage import annonce_html, nettoyer
@@ -275,6 +276,7 @@ def page(request, nom, **ctx):
     # à l'IA grisée (base.html, _connexion_ia.html). L'écran de démarrage le montre lui-même.
     ctx["etat_vm"] = None if ctx["nav"] in ("/demarrage", "/connexion", "/entree") else _etat_vm()
     ctx["notifs"] = {"liste": [], "nouvelles": 0} if ctx["accueil"] else _notifications(request)
+    ctx["stats_ouvertes"] = False if ctx["accueil"] else _stats_ouvertes()
     p = profil_mod.charger()
     ctx["premiers_pas_affiches"] = p.get(profil_mod.PREMIERS_PAS) == "affichee"
     ctx["apparence"] = profil_mod.apparence(p)
@@ -431,6 +433,18 @@ def _notifications(request):
             reg.fermer()
     except Exception:
         return {"liste": [], "nouvelles": 0, "niveau": "ok", "dernier": 0}
+
+
+def _stats_ouvertes():
+    """Pour le menu latéral : les statistiques paraissent dès SEUIL candidatures envoyées ; une base illisible les cache."""
+    try:
+        reg = _reg()
+        try:
+            return stats_mod.ouvertes(reg)
+        finally:
+            reg.fermer()
+    except Exception:
+        return False
 
 
 # --- Pages --------------------------------------------------------------------
@@ -1046,6 +1060,16 @@ def pipeline(request: Request):
         return page(request, "pipeline.html", en_cours=en_cours, refus=refus,
                     sans_reponse=followups.sans_reponse(reg), dossiers=dossiers,
                     a_classer=followups.relances(reg)["a_classer"])
+    finally:
+        reg.fermer()
+
+
+@app.get("/statistiques", response_class=HTMLResponse)
+def statistiques_page(request: Request):
+    """Les chiffres des candidatures envoyées ; avant SEUIL envois, ce qu'il manque pour les voir."""
+    reg = _reg()
+    try:
+        return page(request, "statistiques.html", etat=stats_mod.etat(reg), s=stats_mod.calculer(reg))
     finally:
         reg.fermer()
 
