@@ -646,3 +646,204 @@ def test_l_ancienne_civilite_mx_se_relit_en_neutre():
     profil.ecrire(p)
     profil.charger.cache_clear()
     assert profil.identite()["civilite"] == "Neutre" and profil.accord() == "neutre"
+
+
+# --- Modification à la main --------------------------------------------------------------------
+
+
+def test_modifier_a_la_main_une_seance_dans_l_historique_puis_le_rendu(reg, dos):
+    d = chemin(reg, dos)
+    [docx] = [p for p in d.iterdir() if p.suffix == ".docx" and "-CV-" in p.name]
+    avant_docx = docx.read_bytes()
+    texte = CV_EQUIPE.replace("- Launched e-commerce in 2 weeks\n", "")
+    ident = retouches.modifier(reg, dos, "cv", texte.replace("\n", "\r\n"))
+    assert (d / "CV.md").read_text() == texte and docx.read_bytes() == avant_docx      # le rendu vient après
+    os.utime(docx, (docx.stat().st_mtime - 10,) * 2)
+    assert dossier.rendre_si_besoin(reg, dos) and docx.read_bytes() != avant_docx
+    assert not dossier.rendre_si_besoin(reg, dos)                                       # déjà à jour
+    r = retouches.lire(reg, ident)
+    assert r["etat"] == "manuelle" and r["libelle_etat"] == "à la main" and r["resume"] == "2 lignes changées"
+    assert r["ecart"] == [{"avant": ["- Led AI adoption for 300 employees", "- Launched e-commerce in 2 weeks"],
+                           "apres": ["- Led AI adoption for 300 employees with a team of 6"]}]
+    assert (d / r["version_avant"]).read_text() == CV and (d / r["version_apres"]).read_text() == texte
+    assert not r["non_lu"] and dossier.etat(reg, dos)["etat"] in ("pret", "a_revoir")
+    # La séance continue : la même entrée, l'écart depuis le début de la séance
+    assert retouches.modifier(reg, dos, "cv", texte.replace("Skills", "Key skills")) == ident
+    r = retouches.lire(reg, ident)
+    assert r["resume"] == "3 lignes changées" and (d / r["version_apres"]).read_text().endswith("## Key skills\n- **Product :** roadmap, discovery\n")
+    file = retouches.file_affichee(retouches.du_dossier(reg, dos))
+    assert [x["id"] for x in file["passees"]] == [ident] and not file["resultats"]
+    with pytest.raises(RetoucheImpossible, match="déjà tranchée"):
+        retouches.decider(reg, ident, False)
+    assert retouches.modifier(reg, dos, "cv", texte.replace("Skills", "Key skills")) is None   # rien de changé
+    assert retouches.modifier(reg, dos, "cv", CV.replace("\n## ", "\n\n## ")) is None        # revenu au début
+    assert not retouches.du_dossier(reg, dos) and not list(d.glob("CV.*-modification-*.md"))
+    # Après la séance (30 minutes plus tard, ou une retouche entre deux), une nouvelle entrée
+    un = retouches.modifier(reg, dos, "cv", texte)
+    reg.cx.execute("UPDATE retouches SET fini_le='2026-01-01 10:00' WHERE id=?", (un,))
+    deux = retouches.modifier(reg, dos, "cv", CV_EQUIPE)
+    assert deux != un and retouches.lire(reg, deux)["ecart"] == [{"avant": [], "apres": ["- Launched e-commerce in 2 weeks"]}]
+
+
+def test_modifier_la_lettre_garde_la_note_de_travail(reg, dos):
+    d = chemin(reg, dos)
+    note, corps = retouches.separer_note("lettre", (d / "Lettre.md").read_text())
+    assert note == "Note : anecdote P-03.\n---\n" and corps.startswith("Camille Exemple\nRue d'Exemple 1\n")
+    retouches.modifier(reg, dos, "lettre", corps.replace("frame problems", "frame hard problems"))
+    texte = (d / "Lettre.md").read_text()
+    assert texte.startswith("Note : anecdote P-03.\n---\n") and "frame hard problems" in texte
+    sources = [b["source"] for b in retouches.blocs("lettre", texte)]
+    i = sources.index("Dear Hiring Team,")
+    assert sources[i + 1] == "Your AI roadmap needs a product lead who can frame hard problems."
+
+
+@pytest.mark.parametrize("piece, texte, attendu", [
+    ("photo", CV, "choisis le CV ou la lettre"),
+    ("cv", " \n\n", "vide"),
+    ("cv", "Camille Exemple\n## Experience\n", "ton nom en tête"),
+    ("cv", "# Camille Exemple\nProduct Manager\n", "titres de section"),
+    ("cv", CV + "- Salaire actuel 120 000\n", "salaire"),
+    ("cv", CV + "- " + "x" * 40000 + "\n", "dépasse"),
+])
+def test_modification_refusee(reg, dos, piece, texte, attendu):
+    with pytest.raises(RetoucheImpossible, match=attendu):
+        retouches.modifier(reg, dos, piece, texte)
+    assert (chemin(reg, dos) / "CV.md").read_text() == CV
+
+
+def test_modification_refusee_pendant_une_retouche_ou_sans_dossier(reg, dos):
+    retouches.demarrer(reg, dos, "cv", "Plus court")
+    with pytest.raises(RetoucheImpossible, match="l'IA retouche ce dossier"):
+        retouches.modifier(reg, dos, "cv", CV_EQUIPE)
+    with pytest.raises(RetoucheImpossible, match="introuvable"):
+        retouches.modifier(reg, "inconnue", "cv", CV_EQUIPE)
+
+
+def test_rendu_differe_apres_la_derniere_modification(reg, dos, monkeypatch):
+    rendus = []
+    monkeypatch.setattr(dossier, "rendre_si_besoin", lambda reg_, emp: rendus.append(emp))
+    monkeypatch.setattr(dossier, "Registre", lambda: type(reg)(reg.chemin))
+    for _ in range(3):                                           # chaque modification repousse l'échéance
+        t = dossier.rendre_plus_tard(dos, delai=0.2)
+    t.join(2)
+    import time
+    time.sleep(0.1)
+    assert rendus == [dos]
+    monkeypatch.setattr(dossier, "rendre_si_besoin", lambda reg_, emp: 1 / 0)       # un rendu qui échoue ne lève pas
+    dossier.rendre_plus_tard(dos, delai=0).join(2)
+
+
+def test_rendu_seulement_pour_un_dossier_pret(reg, dos):
+    d = chemin(reg, dos)
+    (d / "CV.md").write_text(CV_EQUIPE, encoding="utf-8")
+    retouches.demarrer(reg, dos, "cv", "Plus court")                                 # en cours : l'IA rendra
+    assert not dossier.rendre_si_besoin(reg, dos)
+    assert not dossier.rendre_si_besoin(reg, "inconnue")
+
+
+def test_blocs_de_l_editeur():
+    texte = "# Camille <b>\n## AI PM\n\n## Experience\n### PM\n**Exemple SA** | Lausanne\n  - Led **AI** adoption\n* Other\n#### Note\n"
+    b = retouches.blocs("cv", texte)
+    assert [(x["type"], x["espace"]) for x in b] == [("h1", False), ("h2", False), ("h2", True), ("h3", False), ("p", False),
+                                                     ("li", False), ("li", False), ("p", False)]
+    assert b[0]["morceaux"] == [("Camille <b>", False)] and b[5]["source"] == "  - Led **AI** adoption"
+    assert b[4]["morceaux"] == [("Exemple SA", True), (" | Lausanne", False)]
+    assert b[5]["morceaux"] == [("Led ", False), ("AI", True), (" adoption", False)] and b[7]["morceaux"] == [("#### Note", False)]
+    assert retouches.blocs("lettre", "Sans note\n\nCher\n") == [
+        {"type": "p", "source": "Sans note", "espace": False, "morceaux": [("Sans note", False)], "suite": False},
+        {"type": "p", "source": "Cher", "espace": True, "morceaux": [("Cher", False)], "suite": False}]
+    entete = retouches.blocs("cv", "# Nom\n## Poste\nRue 1\n\n1000 Ville\n\n+41 21 000 00 00\nnom@exemple.ch\n## Profil\nTexte\n")
+    assert [x["suite"] for x in entete] == [False, False, False, True, False, True, False, False]
+    lettre = retouches.blocs("lettre", "Note\n---\nA B\nRue 1\n\nEmployeur SA\n1000 Ville\n\nVille, le 3 mars 2026\n\nMadame,\nMerci\n")
+    assert [(x["source"], x["suite"]) for x in lettre] == [
+        ("A B", False), ("Rue 1", True), ("Employeur SA", False), ("1000 Ville", True), ("Ville, le 3 mars 2026", False),
+        ("Madame,", False), ("Merci", False)]
+
+
+def test_page_de_l_editeur_echappe_le_document(web, reg, dos):
+    d = chemin(reg, dos)
+    (d / "CV.md").write_text(CV.replace("Camille Exemple", 'Camille <img src=x onerror="alert(1)">'), encoding="utf-8")
+    r = web.get("/dossier/%s/edition/cv" % dos)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert "<img src=x" not in r.text and "Camille &lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in r.text
+    assert r.text.count("contenteditable") == 2 and '<main class="feuille" contenteditable="true"' in r.text  # la feuille entière
+    assert '<h1 class="titre" data-type="h1"' in r.text and '<li data-type="li" data-source="- Led AI adoption for 300 employees"' in r.text
+    assert "<strong>Product :</strong> roadmap, discovery" in r.text and 'lang="en"' in r.text
+    lettre = web.get("/dossier/%s/edition/lettre" % dos).text
+    assert "Note : anecdote" not in lettre and 'data-source="Exemple SA"' in lettre               # sans la note
+    for adresse in ("/dossier/%s/edition/analyse" % dos, "/dossier/inconnue/edition/cv", "/dossier/%s/edition/..%%2Fcv" % dos):
+        assert web.get(adresse).status_code == 404
+
+
+def test_routes_de_la_modification(web, reg, dos, monkeypatch):
+    lances, rendus = [], []
+    monkeypatch.setattr(retouches, "lancer_file", lances.append)
+    monkeypatch.setattr(dossier, "rendre_plus_tard", rendus.append)
+    retour = "/annonce/%s?onglet=dossier&doc=cv" % dos
+    json_ = {"Accept": "application/json"}
+    r = web.post("/dossier/%s/modification" % dos, data={"piece": "cv", "contenu": CV_EQUIPE}, headers=json_)
+    assert r.status_code == 200 and r.json() == {"ok": True, "message": "Enregistré."} and rendus == [dos]
+    assert "with a team of 6" in (chemin(reg, dos) / "CV.md").read_text()
+    r = web.post("/dossier/%s/modification" % dos, data={"piece": "cv", "contenu": "sans nom"}, headers=json_)
+    assert r.status_code == 409 and not r.json()["ok"] and "ton nom en tête" in r.json()["message"]
+    r = web.post("/dossier/%s/modification" % dos, data={"piece": "cv", "contenu": CV_EQUIPE, "retour": retour},
+                 follow_redirects=False)                                   # sans JavaScript : retour à la page
+    assert "ok=1" in r.headers["location"] and r.headers["location"].endswith("#apercu") and "doc=cv" in r.headers["location"]
+    r = web.post("/dossier/%s/modification" % dos, data={"piece": "cv", "contenu": CV, "retour": "https://ailleurs.example"},
+                 follow_redirects=False)
+    assert r.headers["location"].startswith("/")
+    # Télécharger rend d'abord ce qui ne l'est pas encore
+    [docx] = [p for p in chemin(reg, dos).iterdir() if p.suffix == ".docx" and "-CV-" in p.name]
+    os.utime(docx, (docx.stat().st_mtime - 10,) * 2)
+    avant = docx.stat().st_mtime
+    assert web.get("/dossier/%s/fichier/%s" % (dos, docx.name)).status_code == 200 and docx.stat().st_mtime > avant
+    # Un paragraphe confié à l'IA pendant qu'on écrit : la modification est enregistrée d'abord, puis la consigne
+    # par défaut entre dans la file avec le paragraphe.
+    r = web.post("/dossier/%s/commentaire" % dos, data={
+        "piece": "cv", "passage": "Launched e-commerce in 2 weeks quickly", "texte": "", "retravailler": "1",
+        "contenu": CV.replace("in 2 weeks", "in 2 weeks quickly"), "contenu_piece": "cv", "retour": retour},
+        follow_redirects=False)
+    assert "ok=1" in r.headers["location"] and lances == [dos]
+    assert "in 2 weeks quickly" in (chemin(reg, dos) / "CV.md").read_text()
+    [attente] = retouches.file_affichee(retouches.du_dossier(reg, dos))["attente"]
+    assert attente["commentaires"] == [{"passage": "Launched e-commerce in 2 weeks quickly", "texte": appmod().RETRAVAILLER}]
+    # Sans paragraphe, « retravailler » ne remplace pas une consigne vide ; un contenu refusé n'envoie rien
+    r = web.post("/dossier/%s/commentaire" % dos, data={"piece": "cv", "texte": "", "retravailler": "1"}, follow_redirects=False)
+    assert "ok=0" in r.headers["location"]
+    r = web.post("/dossier/%s/commentaire" % dos, data={"piece": "cv", "texte": "x", "contenu": "sans nom"}, follow_redirects=False)
+    assert "ok=0" in r.headers["location"] and len(retouches.file_affichee(retouches.du_dossier(reg, dos))["attente"]) == 1
+
+
+def appmod():
+    from jobsearch.web import app
+    return app
+
+
+def test_onglet_dossier_un_onglet_par_document_et_un_seul_telechargement(web, reg, dos):
+    d = chemin(reg, dos)
+    [cv_docx] = [p.name for p in d.iterdir() if p.suffix == ".docx" and "-CV-" in p.name]
+    page = web.get("/annonce/%s?onglet=dossier" % dos).text
+    assert '>CV</a>' in page and '>Lettre de motivation</a>' in page and 'aria-current="page"' in page
+    assert page.count("Télécharger") == 1 and "Word (.docx)" in page and "/tout.zip" in page
+    assert "Plein écran" not in page and "data-modifier" not in page and "Enregistrer" not in page
+    assert 'data-edition="cv"' in page and 'src="/dossier/%s/edition/cv"' % dos in page and "data-gras" in page
+    assert 'id="modale-retravailler"' in page and "/dossier/%s/apercu/" % dos not in page          # l'éditeur, pas l'aperçu
+    page = web.get("/annonce/%s?onglet=dossier&doc=lettre" % dos).text
+    assert 'src="/dossier/%s/edition/lettre"' % dos in page and 'name="piece" value="lettre"' in page
+    retouches.demarrer(reg, dos, "cv", "Plus court")                         # pendant une retouche : l'aperçu seul
+    page = web.get("/annonce/%s?onglet=dossier" % dos).text
+    assert "data-edition" not in page and "/dossier/%s/apercu/%s" % (dos, cv_docx) in page
+
+
+def test_documents_du_dossier_et_pdf_perime(tmp_path):
+    from jobsearch.web.app import documents_dossier
+    tmp_path = tmp_path / "dossier"
+    tmp_path.mkdir()
+    for nom in ("P-CV-A.docx", "P-CV-A.pdf", "P-Cover-Letter-A.docx", "P-Cover-Letter-A.pdf", "Autre.pdf"):
+        (tmp_path / nom).write_bytes(b"x")
+    vieux = (tmp_path / "P-Cover-Letter-A.docx").stat().st_mtime - 60
+    os.utime(tmp_path / "P-Cover-Letter-A.pdf", (vieux, vieux))               # la lettre redatée, PDF pas refait
+    docs = documents_dossier(sorted(p.name for p in tmp_path.iterdir()), tmp_path)
+    assert [(x["piece"], x["libelle"], x["apercu"], x["pdf_perime"]) for x in docs] == [
+        ("cv", "CV", "P-CV-A.pdf", False), ("lettre", "Lettre de motivation", "P-Cover-Letter-A.docx", True),
+        ("Autre.pdf", "Autre.pdf", "Autre.pdf", False)]

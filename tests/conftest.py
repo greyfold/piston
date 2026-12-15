@@ -160,6 +160,7 @@ def jamais_le_vrai_registre_du_commerce(monkeypatch):
     vrai = adresses.zefix
     monkeypatch.setattr(adresses, "zefix", lambda nom, ville="", client=None: vrai(nom, ville, client) if client else None)
     monkeypatch.setattr(adresses, "_texte_rendu", lambda url: "")              # ni Chrome ni réseau
+    monkeypatch.setattr(adresses, "renseigner_en_tache", lambda emp: None)    # pas de fil qui survit au test
     monkeypatch.setattr(adresses, "_client", lambda: httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(404))))
 
 

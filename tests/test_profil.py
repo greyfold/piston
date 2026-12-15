@@ -84,7 +84,11 @@ def test_consigne_du_dossier_ne_change_qu_aux_endroits_voulus():
               "tel poste quand le parcours en fournit davantage.")
     assert pieces["cv"].startswith(AVANT_["cv"].replace(*ordre).replace(*accord) + etoffe
                                    + " Le CV tient sur 2 pages A4 au plus")
-    assert pieces["lettre"].startswith(AVANT["pieces"]["lettre"] + "\n\nRègles des guides de Harvard")
+    # 15.12 : les adresses de la personne et de l'employeur sont posées par l'application (lettre.poser_entetes).
+    adresses = ("ou son équivalent dans la langue de l'annonce), objet",
+                "ou son équivalent dans la langue de l'annonce ; aucune adresse au-dessus, ni celle de Camille ni "
+                "celle de l'employeur : l'application les pose), objet")
+    assert pieces["lettre"].startswith(AVANT["pieces"]["lettre"].replace(*adresses) + "\n\nRègles des guides de Harvard")
     # 09.11 : la ligne ORP et la rubrique Job-Room s'écrivent sans Claude (dossier.completer_envoi).
     envoi = AVANT["pieces"]["envoi"].replace(", assignation ORP non)", ")").split(", « ## 5. Job-Room »")[0]
     assert pieces["envoi"].startswith(envoi + ". Rien après la rubrique 4. Dans « 0. Avant d'envoyer »")

@@ -192,7 +192,7 @@ button:active:not(:disabled), .bouton:active { transform: translateY(1px); }
 button.go { background: var(--vert); border-color: var(--vert); color: var(--sur-vert); }
 button.go:hover { background: var(--vert-survol); border-color: var(--vert-survol); }
 button.non { color: var(--alerte); }
-button.discret { border-color: transparent; background: transparent; color: var(--texte-2); padding-inline: .5rem; }
+button.discret, a.bouton.discret { border-color: transparent; background: transparent; color: var(--texte-2); padding-inline: .5rem; }
 
 /* Disclosure (Nexus ExplainDisclosure) : pas de triangle du navigateur ; un chevron Lucide après le libellé
    (icone("chevron", "icone chevron")), qui se retourne à l'ouverture. */
@@ -313,7 +313,11 @@ select { max-width: 100%; text-overflow: ellipsis; }
 .onglets-docs a { padding: .35rem .75rem; border-radius: 999px; border: 1px solid var(--bord); color: var(--texte-2); background: var(--surface); font-size: .9rem; }
 .onglets-docs a.actif { border-color: var(--vert); background: var(--vert-pale); color: var(--vert-fonce); font-weight: 600; }
 .onglets-docs a:hover { text-decoration: none; border-color: var(--texte-3); }
-.onglets-docs .format { font-size: .7rem; font-weight: 700; color: var(--texte-3); margin-left: .25rem; letter-spacing: .04em; }
+/* Documents du dossier : les onglets (CV, lettre) à gauche, les actions du document (Modifier, Télécharger, Plein
+   écran) à droite, sur une ligne ; elles passent dessous quand la place manque. */
+.barre-documents { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; margin-bottom: .6rem; }
+.barre-documents .onglets-docs, .barre-documents .boutons { margin: 0; }
+.note-apercu { margin-top: .6rem; }
 .apercu { border: 1px solid var(--bord); border-radius: var(--rayon); overflow: hidden; background: #e9ecea; }
 .apercu iframe { display: block; width: 100%; height: min(85vh, 1150px); border: 0; }
 @media (max-width: 640px) { .apercu iframe { height: 75vh; } }
@@ -1306,7 +1310,7 @@ form[data-postuler] { display: inline; margin: 0; }
 .panneau-menu form { margin: 0; }
 .element-menu { display: flex; align-items: center; gap: .55rem; width: 100%; padding: .5rem .6rem; border: 0; border-radius: calc(var(--rayon-champ) - 1px - .3rem);
   background: none; color: var(--texte); font-weight: 500; text-align: left; }
-.element-menu:hover { background: var(--surface-2); }
+.element-menu:hover { background: var(--surface-2); text-decoration: none; }
 .element-menu:focus-visible { outline: 2px solid var(--vert); outline-offset: 0; }
 .element-menu .icone { width: 1rem; height: 1rem; color: var(--texte-3); }
 .element-menu.danger, .element-menu.danger .icone { color: var(--alerte); }
@@ -1366,6 +1370,18 @@ form[data-postuler] { display: inline; margin: 0; }
 .consigne-mots-cles { margin: 0 0 .35rem; }
 .aide-mots-cles { margin: .35rem 0 0; }
 .detail-mots-cles { margin-top: .7rem; }
+/* Éditeur du CV et de la lettre (onglet Dossier, edition.js) : la pièce sur sa page, comme l'aperçu du Word ; au-dessus,
+   une barre qui reste en vue pendant qu'on écrit : la mise en forme (gras) et l'IA à gauche, l'état de
+   l'enregistrement automatique à droite (ambre tant qu'il reste à faire, rouge s'il a échoué). */
+.barre-edition { position: sticky; top: .5rem; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .4rem .75rem; margin-bottom: .6rem; padding: .45rem .5rem .45rem .9rem; background: var(--surface); border: 1px solid var(--bord);
+  border-radius: var(--rayon-champ); }
+.barre-edition .boutons { margin: 0; }
+.barre-edition [data-gras][aria-pressed="true"] { background: var(--vert-pale); color: var(--vert-fonce); }
+.etat-edition.attente { color: var(--attention); }
+.etat-edition.erreur { color: var(--alerte); font-weight: 600; }
+.aide-edition { margin-top: .6rem; }
+
 /* Retouches de l'onglet Dossier : une carte par retouche à valider, ses bandeaux et son écart espacés comme la
    carte des mots-clés ; les retouches passées en repli. */
 .carte-retouche { margin-bottom: 1rem; }

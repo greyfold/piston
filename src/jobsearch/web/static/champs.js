@@ -884,14 +884,16 @@
 
   // File des retouches qui travaille : toutes les 4 s, son état ; quand une retouche change d'état (une finit,
   // la suivante démarre), la page se recharge à la même place, mais jamais pendant une saisie, une modale
-  // ouverte ou une sélection en train d'être commentée : elle attend qu'elles soient finies.
+  // ouverte, un texte pas encore enregistré ou une sélection en train d'être commentée : elle attend qu'ils soient finis.
   var CLE_DEFILEMENT = "piston-defilement:" + location.pathname + location.search;
   function suivreRetouches(file) {
     var change = false;
     function tranquille() {
       var actif = document.activeElement;
       var commenter = document.querySelector("[data-bouton-commenter]");
+      // L'éditeur (edition.js) qui a encore quelque chose à enregistrer : la page attend.
       return !document.querySelector("dialog[open]") && !(commenter && !commenter.hidden) &&
+        !document.querySelector("[data-edition][data-occupee]") &&
         !(actif && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName) && actif.value);
     }
     function recharger() {
@@ -927,9 +929,14 @@
 
   // Word converti en page HTML : le cadre prend la hauteur de son contenu, il ne défile pas lui-même.
   function hauteurContenu(cadre) {
+    // La hauteur du contenu lui-même : celle de la page du cadre ne descend jamais sous la hauteur du cadre, qui ne
+    // pourrait alors que grandir (une page courte laissait un grand vide sous elle).
     function ajuster() {
       var doc = cadre.contentDocument;
-      if (doc && doc.documentElement) cadre.style.height = doc.documentElement.scrollHeight + "px";
+      if (!doc || !doc.body) return;
+      var st = doc.defaultView.getComputedStyle(doc.body);
+      var h = doc.body.getBoundingClientRect().height + parseFloat(st.marginTop) + parseFloat(st.marginBottom);
+      if (h > 0) cadre.style.height = Math.ceil(h) + "px";
     }
     cadre.addEventListener("load", function () {
       ajuster();

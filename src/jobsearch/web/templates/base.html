@@ -14,6 +14,7 @@
 {# Le relevé des erreurs (signalement.js) se pose avant tout autre script, pour n'en manquer aucune. #}
 <script src="/static/signalement.js?v={{ version_css() }}"></script>
 <script src="/static/champs.js?v={{ version_css() }}" defer></script>
+<script src="/static/edition.js?v={{ version_css() }}" defer></script>
 <script src="/static/compositeur.js?v={{ version_css() }}" defer></script>
 </head>
 <body class="{% block classe_corps %}{{ 'accueil' if accueil }}{% endblock %}{{ ' fenetre-mac' if dans_fenetre_mac(request) }}">

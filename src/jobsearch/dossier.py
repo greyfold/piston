@@ -118,7 +118,7 @@ Section certifications : %(certifications)s
 Section langues : %(langues)s
 
 """ + HARVARD.replace("%", "%%"),
-    "lettre": """Écris Lettre.md. Avant la lettre, une note de travail de deux lignes au plus (anecdote choisie et pourquoi), puis une ligne « --- », puis la lettre elle-même dans la langue de l'annonce : la ligne de lieu et date avec la date du jour fournie (« %(ville)s, le 26 octobre 2026 », ou son équivalent dans la langue de l'annonce), objet, salutation, quatre paragraphes (accroche sur le problème de l'entreprise, preuve principale, %(differenciateur)s, clôture avec demande d'entretien), formule finale, « %(nom)s ». Aucun tiret cadratin, aucun champ à compléter.
+    "lettre": """Écris Lettre.md. Avant la lettre, une note de travail de deux lignes au plus (anecdote choisie et pourquoi), puis une ligne « --- », puis la lettre elle-même dans la langue de l'annonce : la ligne de lieu et date avec la date du jour fournie (« %(ville)s, le 26 octobre 2026 », ou son équivalent dans la langue de l'annonce ; aucune adresse au-dessus, ni celle de %(prenom)s ni celle de l'employeur : l'application les pose), objet, salutation, quatre paragraphes (accroche sur le problème de l'entreprise, preuve principale, %(differenciateur)s, clôture avec demande d'entretien), formule finale, « %(nom)s ». Aucun tiret cadratin, aucun champ à compléter.
 
 """ + HARVARD_LETTRE.replace("%", "%%"),
     "envoi": """Écris Envoi.md, la fiche d'envoi, avec exactement ces rubriques : « ## 0. Avant d'envoyer » (alertes : délai, poste peut-être pourvu, signaux relevés), « ## 1. Formulaire » (lien officiel de postulation tel qu'il figure dans les données ; ne jamais en inventer un), « ## 2. Pièces » (CV, lettre, certificats de travail, CFC), « ## 3. Réponses aux questions standard » (dans la langue de l'annonce : disponibilité, taux, langues, formation la plus élevée, motivation en 200 caractères), « ## 4. Prétentions salariales » (fourchette réaliste pour ce poste, appuyée sur l'estimation fournie et son raisonnement ; jamais un plancher). Rien après la rubrique 4. Dans « 0. Avant d'envoyer », signale aussi toute consigne de l'annonce ou de l'employeur sur l'usage de l'IA pour préparer une candidature ; s'il n'y en a pas, n'en dis rien.""",
@@ -572,8 +572,9 @@ def _raccourcir(c, f, cv, pages, fixe, tour, par_page=None, preferences=""):
 def _finaliser(reg, f, dossier, pieces, fixe, c=None, note="dossier produit"):
     emp = f["empreinte"]
     _etape(reg, emp, "finition")
-    from .lettre import date_cible, dater_markdown
+    from .lettre import date_cible, dater_markdown, poser_entetes
     pieces["lettre"] = dater_markdown(pieces["lettre"], date_cible(f), f.get("langue") or "fr")
+    pieces["lettre"] = poser_entetes(pieces["lettre"], f, profil.identite())   # l'adresse de chacun, sur la date
     (dossier / "Lettre.md").write_text(pieces["lettre"], encoding="utf-8")
     from .apercu import en_pdf
 
@@ -680,12 +681,65 @@ def reviser_en_tache(emp, termes, precision=""):
     threading.Thread(target=tache, name="revision-%s" % emp[:8], daemon=True).start()
 
 
+def rendre_si_besoin(reg, emp):
+    """Le Word, le PDF et les contrôles refaits si le CV ou la lettre écrits sont plus récents que leur Word (une
+    modification à la main s'enregistre sans attendre le rendu). Sans IA. Rend vrai si le dossier a été rendu."""
+    f, d = reg.get(emp), etat(reg, emp)
+    if not f or not d or d["etat"] in EN_PREPARATION + ("importe",):
+        return False
+    chemin = Path(d["chemin"])
+    besoin = False
+    for piece, md in (("cv", "CV.md"), ("lettre", "Lettre.md")):
+        source, docx = chemin / md, chemin / nom_fichier(f, piece)
+        if source.exists() and (not docx.exists() or source.stat().st_mtime > docx.stat().st_mtime):
+            besoin = True
+    if not besoin:
+        return False
+    with _en_production(emp) as pris:
+        if not pris:
+            return False
+        finir(reg, emp, note="modifié à la main")
+    return True
+
+
+_RENDUS = {}
+_VERROU_RENDUS = threading.Lock()
+DELAI_RENDU_S = 4.0
+
+
+def rendre_plus_tard(emp, delai=None):
+    """Rend le dossier quelques secondes après la dernière modification à la main (chacune repousse l'échéance) :
+    pendant qu'on écrit, le Word et le PDF ne sont pas refaits à chaque mot."""
+    def tache():
+        with _VERROU_RENDUS:
+            if _RENDUS.get(emp) is not minuteur:
+                return
+            del _RENDUS[emp]
+        reg = Registre()
+        try:
+            rendre_si_besoin(reg, emp)
+        except Exception:
+            reg.cx.rollback()                   # rendu impossible : il se refera au prochain téléchargement
+        finally:
+            reg.fermer()
+    with _VERROU_RENDUS:
+        ancien = _RENDUS.get(emp)
+        if ancien:
+            ancien.cancel()
+        minuteur = threading.Timer(DELAI_RENDU_S if delai is None else delai, tache)
+        minuteur.daemon = True
+        _RENDUS[emp] = minuteur
+        minuteur.start()
+    return minuteur
+
+
 def mettre_a_date(reg, emp):
     """Date de la lettre : aujourd'hui tant que la candidature n'est pas partie, la date
     d'envoi ensuite. Réécrit Lettre.md et le Word si la date a changé (sans appel à Claude).
     Renvoie la date de la lettre, ou None si le dossier n'a pas de lettre."""
     from .apercu import en_pdf
-    from .lettre import date_cible, dater_markdown
+    from .db import ENVOYEES
+    from .lettre import date_cible, dater_markdown, poser_entetes
     f, d = reg.get(emp), etat(reg, emp)
     if not f or not d or d["etat"] in EN_PREPARATION + ("importe",):    # un dossier repris reste tel qu'il est venu
         return None
@@ -696,6 +750,8 @@ def mettre_a_date(reg, emp):
     cible = date_cible(f)
     avant = md.read_text(encoding="utf-8")
     apres = dater_markdown(avant, cible, f.get("langue") or "fr")
+    if f.get("statut") not in ENVOYEES:         # une lettre partie reste telle qu'elle est partie
+        apres = poser_entetes(apres, f, profil.identite())
     docx = dossier / nom_fichier(f, "lettre")
     if apres != avant or not docx.exists():
         md.write_text(apres, encoding="utf-8")
@@ -1048,8 +1104,9 @@ def _meme_titre(a, b):
 
 
 def controler(f, dossier, pieces, couverture, fixe, pages=None):
+    from .lettre import sans_entetes
     cv, lettre_complete = pieces["cv"], pieces["lettre"]
-    lettre = lettre_complete.split("\n---", 1)[-1]
+    lettre = sans_entetes(lettre_complete.split("\n---", 1)[-1])      # les adresses n'ont rien à prouver
     rendu = cv + "\n" + lettre
     r = []
     ajouter = lambda cq, ok, detail="": r.append({"cq": cq, "ok": bool(ok), "detail": detail})
@@ -1167,6 +1224,18 @@ def doser_gras(ligne):
     return debut + _GRAS.sub(garder, reste)
 
 
+# L'en-tête du CV, sous le nom et le poste, écrit sur plusieurs lignes : l'adresse d'un côté, les moyens de joindre
+# la personne (téléphone, e-mail, site, profil en ligne) de l'autre. Chaque groupe est un seul paragraphe, ses
+# lignes séparées par un simple retour à la ligne : un seul espace entre l'adresse et le reste, pas un par ligne.
+_CONTACT = re.compile(r"@|https?://|\bwww\.|linkedin|^\s*\+?\d[\d\s().\-/]{6,}\d\s*$|^\s*[\w.-]+\.[a-z]{2,}(/\S*)?\s*$", re.I)
+
+
+def genre_entete(ligne):
+    """« contact » pour une ligne d'en-tête qui est un téléphone, un e-mail, un site ou un profil en ligne ;
+    « adresse » sinon."""
+    return "contact" if _CONTACT.search(ligne) else "adresse"
+
+
 def rendre_docx(markdown, cible, piece, modele=None, photo=None):
     """Word à partir du modèle (styles conservés, contenu remplacé). Pour un CV, `photo` est le fichier de la
     photo à mettre en tête ; None : celle du profil, si la personne en veut une ; False : aucune."""
@@ -1201,13 +1270,21 @@ def rendre_docx(markdown, cible, piece, modele=None, photo=None):
                              None)
     sections = 0                  # « ## » vus : l'en-tête du CV (nom, poste, coordonnées) précède le deuxième
     flottante = False             # une photo à droite de l'en-tête
+    groupe = None                 # adresse ou contact : le groupe de la ligne d'en-tête d'avant (genre_entete)
+    from .lettre import _ligne_de_date, est_ligne_date
+    # L'en-tête de la lettre, au-dessus de sa date : un paragraphe par bloc (lignes sans ligne vide entre elles).
+    avant_date = piece == "lettre" and _ligne_de_date(texte.splitlines()) is not None
+    vide = False
     for ligne in texte.splitlines():
         l = ligne.rstrip()
         if not l.strip():
+            vide = True
             continue
+        if avant_date and est_ligne_date(l):
+            avant_date = False
         if piece == "cv":
             l = doser_gras(l)
-        poste = False
+        poste, g = False, None
         if l.startswith("# "):
             p = doc.add_paragraph(style=style("Title"))
             l = l[2:]
@@ -1228,7 +1305,12 @@ def rendre_docx(markdown, cible, piece, modele=None, photo=None):
             p = doc.add_paragraph(style=style("Compact"))
             l = "• " + re.sub(r"^\s*[-*] ", "", l)
         else:
-            p = doc.add_paragraph(style=style("Body Text"))
+            g = genre_entete(l) if piece == "cv" and sections == 1 else "lettre" if avant_date else None
+            if g and g == groupe and not (g == "lettre" and vide):
+                p.add_run().add_break()               # même groupe de l'en-tête : une ligne de plus, pas un paragraphe
+            else:
+                p = doc.add_paragraph(style=style("Body Text"))
+        groupe, vide = g, False
         for i, morceau in enumerate(re.split(r"\*\*", l)):
             if morceau:
                 p.add_run(morceau).bold = bool(i % 2)

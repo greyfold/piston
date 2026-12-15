@@ -734,3 +734,76 @@ def test_l_ouvrier_tourne_en_arriere_plan_et_ne_se_double_pas(reg, file_, monkey
     feu.set()
     fil.join(5)
     assert not fil.is_alive() and [t for t, _ in file_] == ["Dossier prêt"]
+
+
+def test_en_tete_du_cv_sur_plusieurs_lignes_en_deux_paragraphes(tmp_path):
+    """L'en-tête du CV écrit ligne par ligne : l'adresse en un paragraphe, les moyens de joindre la personne en un
+    autre, chacun à lignes simples ; l'en-tête sur une ligne et le reste du CV ne changent pas."""
+    from docx import Document
+    from jobsearch import apercu
+    cv = ("# Camille Exemple\n## Cheffe de projet\nRue 1\n\n1000 Ville\n\n+41 21 000 00 00\n\ncamille@exemple.ch\n\n"
+          "www.exemple.ch\nexemple.ch/portfolio\nlinkedin.com/in/exemple/\n## Profil\nUne ligne.\nDeux lignes.\n")
+    cible = tmp_path / "cv.docx"
+    dossier.rendre_docx(cv, cible, "cv", photo=False)
+    assert [p.text for p in Document(str(cible)).paragraphs] == [
+        "Camille Exemple", "Cheffe de projet", "Rue 1\n1000 Ville",
+        "+41 21 000 00 00\ncamille@exemple.ch\nwww.exemple.ch\nexemple.ch/portfolio\nlinkedin.com/in/exemple/",
+        "Profil", "Une ligne.", "Deux lignes."]
+    assert "<p>Rue 1<br />1000 Ville</p>" in apercu.docx_en_html(cible)
+    dossier.rendre_docx("# A\n## B\nRue 1, 1000 Ville | +41 21 000 00 00 | a@b.ch\n## Profil\nX\n", cible, "cv", photo=False)
+    assert [p.text for p in Document(str(cible)).paragraphs][2] == "Rue 1, 1000 Ville | +41 21 000 00 00 | a@b.ch"
+    dossier.rendre_docx("Lausanne, le 1er mars 2026\nRue 1\n+41 21 000 00 00\n", cible, "lettre")   # sous la date : ligne à ligne
+    assert len(Document(str(cible)).paragraphs) == 3
+    dossier.rendre_docx("Sans date\nRue 1\n", cible, "lettre")                              # sans date : rien de regroupé
+    assert len(Document(str(cible)).paragraphs) == 2
+
+
+@pytest.mark.parametrize("ligne, genre", [
+    ("+41 21 000 00 00", "contact"), ("camille@exemple.ch", "contact"), ("www.exemple.ch", "contact"),
+    ("exemple.ch", "contact"), ("linkedin.com/in/exemple/", "contact"), ("https://exemple.ch/x", "contact"),
+    ("Rue du Lac 12", "adresse"), ("1000 Lausanne", "adresse"), ("Case postale 12, 1000 Lausanne", "adresse"),
+])
+def test_genre_d_une_ligne_d_en_tete(ligne, genre):
+    assert dossier.genre_entete(ligne) == genre
+
+
+IDENTITE = {"prenom": "Camille", "nom": "Exemple", "adresse": "Rue du Lac 1", "npa": "1000", "ville": "Lausanne",
+            "telephone": "+41 79 000 00 00", "email": "camille@exemple.ch", "site": "exemple.ch"}
+
+
+def test_la_lettre_recoit_l_adresse_de_la_personne_et_celle_de_l_employeur(tmp_path):
+    from docx import Document
+    from jobsearch import lettre
+    f = {"entreprise": "Employeur SA", "lieu": "Morges VD",
+         "extra": {"adresse_employeur": {"rue": "Avenue de la Gare", "numero": "12", "npa": "1110", "ville": "Morges"}}}
+    texte = "Note.\n---\n\nMorges, le 3 mars 2026\n\nMadame, Monsieur,\n\nTexte de 4500 mots.\n"
+    pose = lettre.poser_entetes(texte, f, IDENTITE)
+    assert pose == ("Note.\n---\n\nCamille Exemple\nRue du Lac 1\n1000 Lausanne\n+41 79 000 00 00\ncamille@exemple.ch\n\n"
+                    "Employeur SA\nAvenue de la Gare 12\n1110 Morges\n\nMorges, le 3 mars 2026\n\nMadame, Monsieur,\n\n"
+                    "Texte de 4500 mots.\n")
+    assert lettre.poser_entetes(pose, f, IDENTITE) == pose                     # déjà là : rien ne change
+    ecrite = "Note.\n---\nA. Autre\nRue 2\n\nMorges, le 3 mars 2026\n"
+    assert lettre.poser_entetes(ecrite, f, IDENTITE) == ecrite                 # ce qu'on a écrit au-dessus reste
+    assert lettre.poser_entetes("Sans date.\n", f, IDENTITE) == "Sans date.\n"
+    # Sans adresse connue : le nom de l'employeur et la localité de l'annonce
+    assert lettre.destinataire({"entreprise": "Employeur SA", "lieu": "Morges VD, Suisse"}) == ["Employeur SA", "Morges"]
+    assert lettre.expediteur({}) == [] and lettre.sans_entetes(pose.split("---", 1)[1]).startswith("Morges, le 3 mars 2026")
+    # Le Word : un paragraphe par bloc d'adresse, à lignes simples
+    cible = tmp_path / "lettre.docx"
+    dossier.rendre_docx(pose, cible, "lettre")
+    assert [p.text for p in Document(str(cible)).paragraphs][:4] == [
+        "Camille Exemple\nRue du Lac 1\n1000 Lausanne\n+41 79 000 00 00\ncamille@exemple.ch",
+        "Employeur SA\nAvenue de la Gare 12\n1110 Morges", "Morges, le 3 mars 2026", "Madame, Monsieur,"]
+
+
+def test_bloc_employeur_complete_quand_son_adresse_arrive():
+    from jobsearch import lettre
+    f = {"entreprise": "Employeur SA", "lieu": "Morges VD"}
+    provisoire = lettre.poser_entetes("Note.\n---\nMorges, le 3 mars 2026\nTexte\n", f, IDENTITE)
+    assert "\n\nEmployeur SA\nMorges\n\nMorges, le 3 mars 2026" in provisoire
+    f["extra"] = {"adresse_employeur": {"rue": "Avenue de la Gare", "numero": "12", "npa": "1110", "ville": "Morges"}}
+    complet = lettre.poser_entetes(provisoire, f, IDENTITE)
+    assert "\n\nEmployeur SA\nAvenue de la Gare 12\n1110 Morges\n\nMorges, le 3 mars 2026" in complet
+    assert lettre.poser_entetes(complet, f, IDENTITE) == complet
+    corrige = complet.replace("Avenue de la Gare 12", "Case postale 5")                    # corrigé à la main : reste
+    assert lettre.poser_entetes(corrige, f, IDENTITE) == corrige

@@ -177,8 +177,8 @@ ECHELLE = {".72", ".75", ".78", ".8", ".82", ".85", ".88", ".9", ".92", ".95", "
 
 def test_tailles_de_texte_sur_l_echelle():
     hors = [t for t in re.findall(r"font-size:\s*([0-9.]+)rem", CSS) if t not in ECHELLE]
-    # Dette : .7 (×3), .84 (×3), .86, .98, 1.1, 1.35 (avant ces règles).
-    _comparer(Counter({"style.css": len(hors)}) - Counter(), {"style.css": 10},
+    # Dette : .7 (×2), .84 (×3), .86, .98, 1.1, 1.35 (avant ces règles).
+    _comparer(Counter({"style.css": len(hors)}) - Counter(), {"style.css": 9},
               "taille de texte hors de l'échelle (%s)" % ", ".join(sorted(set(hors))),
               "Prendre la valeur voisine de l'échelle.")
 

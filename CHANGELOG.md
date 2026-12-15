@@ -7,6 +7,23 @@ l'application est en essai et peut changer d'une version à l'autre.
 
 ### Ajouté
 
+- **Écrire soi-même dans son CV et sa lettre** : dans l'onglet Dossier, la pièce s'affiche sur sa page et s'écrit
+  directement, comme dans un traitement de texte : corriger, ajouter un paragraphe ou une puce, supprimer, mettre
+  en gras. Un seul éditeur, quel que soit le format : tout s'enregistre au fil de l'écriture, le Word et le PDF
+  suivent quelques secondes après, et la séance d'écriture entre dans l'historique des retouches, avec la version
+  d'avant. On peut toujours sélectionner un
+  passage pour le commenter, ou confier tout un paragraphe à l'IA (« Retravailler avec l'IA ») ; ce qui n'est pas
+  encore enregistré l'est d'abord, pour que l'IA parte du texte qu'on a sous les yeux.
+- **Un onglet par document, un seul bouton « Télécharger »** : le CV et la lettre de motivation ont chacun leur
+  onglet (au lieu d'un onglet par fichier) ; « Télécharger » propose le PDF, le Word ou tout le dossier, refaits
+  d'abord s'ils sont en retard sur ce qu'on a écrit. « Plein écran », dont on ne pouvait pas revenir dans
+  l'application, disparaît.
+- **Adresses sur la lettre de motivation** : au-dessus de la date, l'adresse de la personne (son profil) et celle
+  de l'employeur, chacune en un bloc. L'adresse de l'employeur se cherche dès le « Oui » (Job-Room, registre du
+  commerce, annonce) ; sans elle, son nom et sa localité, complétés dès qu'elle est trouvée. Les lettres pas encore
+  envoyées les reçoivent à leur prochaine ouverture ; ce qui est déjà écrit au-dessus de la date reste.
+- **En-tête du CV sur plusieurs lignes** : l'adresse en un paragraphe, téléphone, e-mail, site et LinkedIn en un
+  autre, à lignes simples, au lieu d'un espace entre chaque ligne.
 - **Statistiques des candidatures** : une page Statistiques, dans le menu dès cinq candidatures envoyées (avant,
   elle dit combien il en manque). Taux de réponse et d'entretien, offres, candidatures en attente, délai médian de
   réponse, rythme des huit dernières semaines, et le détail par source et par canal d'envoi. Tout est calculé dans
