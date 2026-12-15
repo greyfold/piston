@@ -721,14 +721,14 @@ def statut_postulation(f, d=None, t=None):
                     "detail": msg or "Remplissage en arrière-plan…", "priorite": 2, "active": True}
     # Aucune postulation lancée : état du dossier.
     if d:
-        libelles = {"en_cours": "en préparation", "pret": "dossier prêt", "a_revoir": "à revoir",
+        libelles = {"en_file": "en file", "en_cours": "en préparation", "pret": "dossier prêt", "a_revoir": "à revoir",
                     "echec": "échec", "interrompu": "interrompu"}
         puce = libelles.get(d.get("etat"), d.get("etat") or "dossier prêt")
         classe = ("retard" if d.get("etat") in ("echec", "a_revoir", "interrompu")
                   else "B" if d.get("etat") == "pret" else "")
         prio = 0 if d.get("etat") in ("echec", "interrompu") else (2 if d.get("etat") in ("pret", "a_revoir") else 3)
         return {"cle": "dossier_" + (d.get("etat") or "pret"), "puce": puce, "classe": classe,
-                "detail": "", "priorite": prio, "active": d.get("etat") == "en_cours"}
+                "detail": "", "priorite": prio, "active": d.get("etat") in ("en_cours", "en_file")}
     if f.get("cv_genere"):
         return {"cle": "dossier_pret", "puce": "dossier prêt", "classe": "B", "detail": "", "priorite": 2, "active": False}
     return {"cle": "dossier_a_faire", "puce": "dossier à faire", "classe": "nouvelle", "detail": "", "priorite": 3, "active": False}

@@ -72,7 +72,7 @@
 <nav class="onglets-annonce" aria-label="Vues de l'annonce">
   {% for cle, libelle in onglets %}
   <a href="{{ base_onglets }}{{ sep ~ 'onglet=' ~ cle if cle != onglet_defaut }}" class="{{ 'actif' if onglet == cle }}"{% if onglet == cle %} aria-current="page"{% endif %}>{{ libelle }}
-    {%- if cle == "dossier" and dos.etat == "en_cours" and onglet != "dossier" %} <span class="petit">· <span data-suivi-dossier="{{ f.empreinte }}">{{ libelle_dossier(dos) }}</span></span>
+    {%- if cle == "dossier" and dos.etat in ("en_cours", "en_file") and onglet != "dossier" %} <span class="petit">· <span data-suivi-dossier="{{ f.empreinte }}">{{ libelle_dossier(dos) }}</span></span>
     {%- elif cle == "dossier" and dos.etat in ("echec", "a_revoir", "interrompu") %} <span class="puce retard">à voir</span>{% endif %}
     {%- if cle == "entretien" and ent.date %} <span class="petit">· {{ ent.date | jour_fr }}{% if ent.heure %} {{ ent.heure }}{% endif %}</span>{% endif %}</a>
   {% endfor %}

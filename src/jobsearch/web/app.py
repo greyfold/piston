@@ -56,6 +56,10 @@ async def demarrage(app):
         dossier.reprendre(reg)
     except Exception:
         pass
+    try:                                      # « dossier à faire » et file laissée : préparés l'un après l'autre
+        dossier.remplir_file(reg)
+    except Exception:
+        pass
     finally:
         reg.fermer()
     yield
@@ -1141,11 +1145,14 @@ def tache_etat(tache: int):
 
 @app.post("/dossier/{emp}/refaire")
 def dossier_refaire(emp: str, retour: str = Form("")):
+    reg = _reg()
     try:
-        dossier.produire_en_tache(emp)
-        msg, ok = "Dossier relancé (quelques minutes, notification à la fin).", True
+        dossier.produire_en_tache(emp, reg)
+        msg, ok = "Dossier en file d'attente : il se prépare dès que l'IA est prête (notification à la fin).", True
     except evaluation.EvaluationImpossible as e:
         msg, ok = "Dossier impossible : %s" % e, False
+    finally:
+        reg.fermer()
     return _vers(retour, adresse_dossier(emp), msg, ok)
 
 
@@ -1279,7 +1286,7 @@ def offres_spontanee_enregistrer(request: Request, entreprise: str = Form(""), p
         if r["nouvelle"] and not r.get("refus"):
             try:
                 dossier.produire_en_tache(r["empreinte"], reg)
-                msg += " Dossier en préparation (quelques minutes, notification à la fin)."
+                msg += " Dossier en file d'attente : il se prépare dès que l'IA est prête (notification à la fin)."
             except evaluation.EvaluationImpossible as e:
                 msg += " Dossier impossible : %s." % e
     except spontanee.SpontaneeRefusee as e:
@@ -3389,7 +3396,7 @@ def _action(request, form):
         if type_ == "go" and not (reg.get(emp) or {}).get("cv_genere"):
             try:
                 dossier.produire_en_tache(emp, reg)     # le dossier démarre tout de suite
-                msg += " · dossier en préparation (quelques minutes, notification à la fin)"
+                msg += " · dossier en file d'attente : il se prépare dès que l'IA est prête (notification à la fin)"
             except evaluation.EvaluationImpossible as e:
                 msg += " · dossier impossible : %s" % e        # le Go, lui, est enregistré
     except actions.ActionRefusee as e:
