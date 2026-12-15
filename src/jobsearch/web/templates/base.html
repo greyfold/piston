@@ -29,14 +29,22 @@
 {% endif %}
 {% endblock %}
 <main>
+{# La machine virtuelle ne tourne pas (app.py, _etat_vm) : tout en haut de la page, sans croix, tant que ce n'est pas
+   réglé (Nexus Banner, bandeau persistant). Elle démarre : où elle en est, tenu à jour par le script plus bas ; en
+   échec ou arrêtée : « Relancer », qui la redémarre sans rien perdre. L'accueil montre lui-même le démarrage. #}
+{% if etat_vm and (etat_vm.etat != 'demarre' or not accueil) %}{% set demarre = etat_vm.etat == 'demarre' %}
+<div class="bandeau bandeau-vm {{ 'info' if demarre else 'alerte' }}" role="status" data-etat-vm="{{ etat_vm.etat }}"{% if demarre %} data-avancement-vm data-fin="bandeau"{% endif %}><span class="point"></span>
+  <span data-texte>{% if demarre %}La machine virtuelle démarre (<span data-pourcentage>{{ etat_vm.pourcentage }}</span> %) : l'IA et le navigateur seront prêts dans environ <span data-reste>{{ etat_vm.reste_min }}</span> min. Le reste de l'application marche déjà. <a href="/demarrage">Voir l'avancement</a>
+  {%- elif etat_vm.etat == 'echec' %}La machine virtuelle n'a pas démarré{% if etat_vm.etape_echouee %} (étape : {{ etat_vm.etape_echouee[0] | lower }}{{ etat_vm.etape_echouee[1:] }}){% endif %} : l'IA et le navigateur ne marchent pas tant qu'elle ne tourne pas. <a href="/demarrage">Voir l'erreur</a>
+  {%- else %}La machine virtuelle est arrêtée : l'IA et le navigateur ne marchent pas tant qu'elle ne tourne pas.{% endif %}</span>
+  <form method="post" action="/demarrage/relancer" class="action-bandeau" data-relancer-vm{% if demarre %} hidden{% endif %}><button type="submit" class="petit">Relancer</button></form>
+</div>
+{% endif %}
 {# Messages d'information et d'alerte de la page (Nexus Banner) : flottants par-dessus l'interface, en haut à
    droite, sans rien pousser ; chacun se ferme par sa croix, et reste fermé le temps de la session (champs.js). Une
    page ajoute les siens par le bloc `bandeaux`. #}
 <div class="bandeaux-page" data-bandeaux-page>
 {% if profil_manquants and not accueil and not concentre and not premiers_pas_affiches and not nav.startswith(('/profil', '/connexion')) %}<div class="bandeau attention"><span class="point"></span><span>Profil incomplet ({{ profil_manquants | map('last') | join(', ') }}) : <a href="/profil">le compléter</a>.</span><button type="button" class="fermer-flash" data-fermer-bandeau aria-label="Fermer">{{ icone("fermer") }}</button></div>{% endif %}
-{# La machine virtuelle démarre encore (« Continuer sans attendre ») : où elle en est, tenu à jour ci-dessous. #}
-{% if demarrage_vm %}<div class="bandeau info" data-cle="vm" data-avancement-vm data-fin="bandeau" data-faites="{{ demarrage_vm.etapes | selectattr('etat', 'equalto', 'faite') | list | length }}"><span class="point"></span><span data-texte>La machine virtuelle démarre (<span data-pourcentage>{{ demarrage_vm.pourcentage }}</span> %) : l'IA et le navigateur seront prêts dans environ <span data-reste>{{ demarrage_vm.reste_min }}</span> min. Le reste de l'application marche déjà. <a href="/demarrage">Voir l'avancement</a></span><button type="button" class="fermer-flash" data-fermer-bandeau aria-label="Fermer">{{ icone("fermer") }}</button></div>{% endif %}
-{% if echec_vm %}<div class="bandeau attention" data-cle="vm-echec"><span class="point"></span><span>La machine virtuelle n'a pas démarré{% if echec_vm.etape_echouee %} (étape : {{ echec_vm.etape_echouee[0] | lower }}{{ echec_vm.etape_echouee[1:] }}){% endif %} : l'IA et le navigateur attendent. Le reste de l'application marche. <a href="/demarrage">Voir l'erreur et relancer</a></span><button type="button" class="fermer-flash" data-fermer-bandeau aria-label="Fermer">{{ icone("fermer") }}</button></div>{% endif %}
 {% if a_configurer and not accueil and nav in ('/', '/sante') %}{% for c in a_configurer %}<div class="bandeau attention"><span class="point"></span><span>{{ c.nom }} n'est pas branché : {{ c.message }}. Les autres sources tournent normalement, et {{ c.nom }} reprendra de lui-même une fois le réglage fait. <a href="{{ c.lien }}">Que faire</a></span><button type="button" class="fermer-flash" data-fermer-bandeau aria-label="Fermer">{{ icone("fermer") }}</button></div>{% endfor %}{% endif %}
 {% block bandeaux %}{% endblock %}
 </div>
@@ -113,7 +121,8 @@ document.querySelectorAll("[data-suivi-preparation]").forEach(function (el) {
 });
 
 // Démarrage de la machine virtuelle (macro avancement_vm, bandeau) : l'avancement toutes les 3 s. Une étape
-// finie recharge l'écran de démarrage (son Stepper) ; tout fini : Aujourd'hui, ou le bandeau devient « prête ».
+// finie recharge l'écran de démarrage (son Stepper) ; tout fini : Aujourd'hui, ou le bandeau du haut devient
+// « prête » (la connexion à l'IA se débloque) puis s'efface, ou passe en échec avec « Relancer ».
 document.querySelectorAll("[data-avancement-vm]").forEach(function (el) {
   var poser = function (cle, valeur) {
     var c = el.querySelector("[data-" + cle + "]");
@@ -129,15 +138,20 @@ document.querySelectorAll("[data-avancement-vm]").forEach(function (el) {
           clearInterval(minuterie);
           if (el.dataset.fin === "accueil" && a.fini) { location.replace("/"); return; }
           if (el.dataset.fin !== "bandeau") { location.reload(); return; }
-          el.className = "bandeau " + (a.fini ? "ok" : "attention");
+          el.className = "bandeau bandeau-vm " + (a.fini ? "ok" : "alerte");
+          el.dataset.etatVm = a.fini ? "prete" : "echec";
           poser("texte", a.fini ? "La machine virtuelle est prête : l'IA et le navigateur répondent."
             : "La machine virtuelle n'a pas démarré" + (a.etape_echouee ? " (étape : " + a.etape_echouee.charAt(0).toLowerCase() + a.etape_echouee.slice(1) + ")" : "")
-              + " : " + a.erreur + ". ");
-          if (!a.fini) {
+              + " : l'IA et le navigateur ne marchent pas tant qu'elle ne tourne pas. ");
+          if (a.fini) {
+            if (window.debloquerConnexionIA) window.debloquerConnexionIA();
+            setTimeout(function () { el.hidden = true; }, 6000);
+          } else {
             var lien = document.createElement("a");
             lien.href = "/demarrage";
-            lien.textContent = "Voir l'erreur et relancer";
+            lien.textContent = "Voir l'erreur";
             el.querySelector("[data-texte]").appendChild(lien);
+            el.querySelector("[data-relancer-vm]").hidden = false;
           }
           return;
         }
@@ -158,6 +172,20 @@ document.querySelectorAll("[data-avancement-vm]").forEach(function (el) {
       })
       .catch(function () {});
   }, 3000);
+});
+
+// Bandeau du haut en échec ou à l'arrêt : la machine relancée ailleurs (menu, autre fenêtre), la page le reprend.
+document.querySelectorAll('[data-etat-vm="echec"], [data-etat-vm="arretee"]').forEach(function (el) {
+  var minuterie = setInterval(function () {
+    fetch("/api/demarrage", {credentials: "same-origin"})
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (a) {
+        if (!a || a.etat_vm === el.dataset.etatVm) return;
+        clearInterval(minuterie);
+        location.reload();
+      })
+      .catch(function () {});
+  }, 5000);
 });
 
 // Tâche en arrière-plan (évaluation d'une annonce ajoutée) : la page se recharge jusqu'au résultat.

@@ -431,7 +431,7 @@ wheels = [
 
 [[package]]
 name = "jobsearch"
-version = "0.8.0"
+version = "0.7.4"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

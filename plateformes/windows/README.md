@@ -104,6 +104,8 @@ Les variables sont lues par `src/chemins.rs` ; sans elles, l'enveloppe cherche l
 ressources (application installée).
 
 Ce qu'il faut regarder, dans `$env:PISTON_DONNEES\logs\` : `superviseur.log` (processus lancés, délais),
+`superviseur-erreurs.log` (sortie d'erreur du Python du superviseur, vidée à chaque lancement : la trace quand
+l'écran dit « le superviseur s'est arrêté (code 1) »),
 `vm.log` (étapes du démarrage de la VM et leur durée, garde de la distribution), `vm-demarrage.log` (sortie d'un
 démarrage relancé) et `connexion.log` (connexion aux moteurs d'IA, étapes de chaque tentative, sans code ni
 jeton). Le dernier démarrage est décrit dans `vm\demarrage.json` ; « Signaler » en joint le résumé anonymisé.

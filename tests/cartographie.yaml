@@ -295,10 +295,13 @@ fonctionnalites:
       - tests/test_cas_limites_web.py
     tests_interface:
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+      - tests/test_interface_comportement.py::test_connexion_ia_tentatives_annulation_et_reessayer
+      - tests/test_interface_comportement.py::test_connexion_ia_copier_le_lien
     cas_limites:
       - "Masquage strict : nom, adresse, téléphone, e-mail, naissance, AVS jamais transmis à l'IA ; aucun salaire plancher"
       - Timeout, sortie non JSON, schéma non respecté, fournisseur inconnu ou déconnecté
       - Bannière d'alerte IA déconnectée et modale de connexion
+      - "Lien de connexion qui ne s'ouvre pas : « Copier le lien » (presse-papiers, ou champ caché sans l'API), rien copié tant que le lien n'est pas reçu"
       - "Consommation : jetons notés à chaque appel réussi (rien sur un échec, ni message ni réponse gardés), entrée totale selon le fournisseur (cache inclus ou non), usage absent ou mal formé, base inaccessible sans casser la tâche, nom de tâche échappé (XSS)"
     controles_visuels:
       - Page Consommation de l'IA vide (état vide) puis remplie (chiffres, deux tableaux aux nombres alignés à droite) en clair, sombre et mobile
@@ -834,6 +837,7 @@ fonctionnalites:
       - src/jobsearch/__main__.py
       - src/jobsearch/cli.py
       - src/jobsearch/superviseur.py
+      - src/jobsearch/reseau.py
       - src/jobsearch/hote/*.py
       - plateformes/**
       - scripts/construire-app.sh
@@ -845,6 +849,7 @@ fonctionnalites:
       - tests/test_plateformes.py
       - tests/test_hote.py
       - tests/test_superviseur.py
+      - tests/test_reseau.py
       - tests/test_cli_travailleur.py
       - tests/test_outlook.py
     tests_interface: []
@@ -852,6 +857,9 @@ fonctionnalites:
       - Code commun strictement indépendant de l'OS (aucun import fcntl/msvcrt/winreg/osascript hors hote/ et vm/)
       - Parité exacte de l'interface et des LIBELLES entre macos, windows et linux
       - "Cycle de vie superviseur : adoption/remplacement de port, arrêt propre VM, encodage UTF-8"
+      - "Réglages réseau d'un PC d'entreprise (proxy SOCKS, schéma inconnu, certificats absents) : aucun client HTTP ne plante, localhost jamais par le proxy"
+      - "Superviseur qui ne peut pas démarrer : erreur dite à l'écran, trace dans logs/superviseur.log, « Réessayer » et « Quitter » obéis"
+      - "Fermeture du superviseur : « fin » émis une seule fois et en dernier, rien sur stdout ensuite (fils démons), quitter deux fois, SIGTERM pendant la fermeture, enveloppe morte (tube rompu, fin de l'entrée) : code 0 sans erreur fatale"
     hors_automate:
       - "Construction Mac : `plateformes/macos/construire.sh --ouvrir`"
       - "Recette de parité Windows : `plateformes/windows/RECETTE.md`"
@@ -904,6 +912,31 @@ fonctionnalites:
       - Ligne « Signaler » du menu, icône sous 760 px, bouton rond des écrans sans menu, clair et sombre
       - Modale centrée sur fond assombri, aux quatre étapes (accord, choix, saisie avec capture et aperçu repliable, envoyé avec le lien de l'issue), cadre vert de l'élément survolé, consigne en bandeau ; mode problème système réduit à la note
       - Capture redessinée fidèle à la page en clair, en sombre et sur mobile, élément encadré et reste estompé
+
+  qualification_des_issues:
+    nom: Qualification des issues et backlog (agents product owner et product manager dans GitHub Actions)
+    domaine: transverse
+    description: Chaque nouvelle issue du dépôt (signalement de l'application ou issue écrite à la main) est qualifiée par un agent product owner (doublon, déjà corrigé, en cours, infos manquantes, hors périmètre, indésirable ou à faire), puis placée par un agent product manager dans le projet GitHub « Piston — Backlog » (priorité, effort, version visée, prochaine étape, tâches). Les agents ne font que lire et rendre une décision JSON ; un script l'applique dans des bornes fixes.
+    fichiers:
+      - .github/workflows/qualification-issues.yml
+      - .github/scripts/issues_agents.py
+      - .github/agents/product-owner.md
+      - .github/agents/product-owner.schema.json
+      - .github/agents/product-manager.md
+      - .github/agents/product-manager.schema.json
+    dependances:
+      - signalements
+    tests:
+      - tests/test_qualification_issues.py
+    cas_limites:
+      - Décision absente, illisible ou hors des verdicts permis — étiquette « à qualifier », rien d'autre
+      - Fermeture seulement si l'agent est sûr (doublon d'une autre issue, déjà corrigé, indésirable) ; jamais pour hors périmètre ni infos manquantes ; une issue rouverte n'est pas requalifiée
+      - Commentaire borné, sans mention @ ni caractère invisible ; étiquettes limitées aux sujets permis
+      - Plus de LIMITE_JOUR issues en 24 h — « à qualifier » (la relance à la main passe toujours) ; numéro d'issue invalide refusé
+      - Backlog — priorité ou effort inconnus refusés sans rien écrire ; 5 tâches au plus ; repriorisation limitée aux éléments existants ; champ ou option absents ignorés
+      - Workflow — agents en lecture seule (outils et permissions), jamais le jeton du projet, jamais le texte de l'issue dans un script ; schémas sans apostrophe (passés entre apostrophes)
+    hors_automate:
+      - "Premier passage réel : Actions › qualification-issues › Run workflow sur une issue existante"
 
   outillage_tests:
     nom: Cartographie des fonctionnalités et exécuteur intelligent de tests

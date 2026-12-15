@@ -3,9 +3,11 @@
    seule une fois connecté. Le tableau de bord pilote la connexion (jobsearch connexion). Deux façons,
    selon le fournisseur : un code à coller ici (Claude, Antigravity), ou un code à taper chez lui (Codex, Grok).
    Chaque ouverture et chaque « Réessayer » est une nouvelle tentative (son identifiant vient du serveur) : le
-   lien et le champ sont vidés, et une réponse qui arrive d'une tentative précédente est ignorée. #}
+   lien et le champ sont vidés, et une réponse qui arrive d'une tentative précédente est ignorée.
+   La connexion se fait dans la machine virtuelle : tant qu'elle ne tourne pas (`etat_vm`, bandeau du haut), chaque
+   bouton [data-connexion-ia] est grisé (aria-disabled) et un clic dit pourquoi, sans rien lancer. #}
 {% from "_macros.html" import icone %}
-<dialog class="modale" id="modale-ia" aria-labelledby="modale-ia-titre">
+<dialog class="modale" id="modale-ia" aria-labelledby="modale-ia-titre"{% if etat_vm %} data-vm-indisponible="{{ message_vm(etat_vm)[:1] | upper }}{{ message_vm(etat_vm)[1:] }}."{% endif %}>
   <div class="modale-tete">
     <h2 id="modale-ia-titre">Se connecter avec <span data-nom-fournisseur>{{ ia_active().nom }}</span></h2>
   </div>
@@ -18,7 +20,11 @@
   <div data-pour="attente_code">
     <ol class="etapes-modale">
       <li><p>Ouvre la page de connexion de <span data-nom-fournisseur>{{ ia_active().nom }}</span> et connecte-toi à ton compte.</p>
-        <a class="bouton go" target="_blank" rel="noopener" data-lien-connexion href="#">Ouvrir la page de connexion</a></li>
+        <div class="boutons">
+          <a class="bouton go" target="_blank" rel="noopener" data-lien-connexion href="#">Ouvrir la page de connexion</a>
+          <button type="button" data-copier-lien>Copier le lien</button>
+          <span class="petit muet" role="status" data-lien-copie></span>
+        </div></li>
       <li><form data-form-code>
           <label for="code-ia">Colle ici le code affiché à la fin</label>
           <div class="ligne-code">
@@ -32,7 +38,11 @@
   <div data-pour="attente_appareil">
     <ol class="etapes-modale">
       <li><p>Ouvre la page de <span data-nom-fournisseur>{{ ia_active().nom }}</span> et connecte-toi à ton compte.</p>
-        <a class="bouton go" target="_blank" rel="noopener" data-lien-connexion href="#">Ouvrir la page de connexion</a></li>
+        <div class="boutons">
+          <a class="bouton go" target="_blank" rel="noopener" data-lien-connexion href="#">Ouvrir la page de connexion</a>
+          <button type="button" data-copier-lien>Copier le lien</button>
+          <span class="petit muet" role="status" data-lien-copie></span>
+        </div></li>
       <li><p>Tape ce code quand la page le demande : <code class="fort" data-code-appareil></code></p></li>
     </ol>
     <div class="etat-tache" role="status"><span class="spinner" aria-hidden="true"></span>
@@ -51,7 +61,7 @@
   </div>
 
   <div data-pour="echec">
-    <div class="etat-tache erreur"><div><p class="fort">La connexion n'a pas abouti</p><p data-message-echec></p><p class="petit muet" data-detail-echec></p></div></div>
+    <div class="etat-tache erreur"><div><p class="fort" data-titre-echec>La connexion n'a pas abouti</p><p data-message-echec></p><p class="petit muet" data-detail-echec></p></div></div>
     <div class="actions-modale"><button type="button" class="go" data-reessayer>Réessayer</button></div>
   </div>
 
@@ -77,6 +87,8 @@
     if (e.url) modale.querySelectorAll("[data-lien-connexion]").forEach(function (a) { a.href = e.url; });
     if (e.code) modale.querySelector("[data-code-appareil]").textContent = e.code;
     if (e.etat === "echec") {
+      modale.querySelector("[data-titre-echec]").textContent = e.titre || "La connexion n'a pas abouti";
+      modale.querySelector("[data-reessayer]").hidden = !!e.sansReessai;
       modale.querySelector("[data-message-echec]").textContent = e.message || "";
       modale.querySelector("[data-detail-echec]").textContent = e.detail ? "Message reçu : " + e.detail : "";
     }
@@ -111,6 +123,7 @@
   function vider() {
     modale.querySelectorAll("[data-lien-connexion]").forEach(function (a) { a.href = "#"; });
     modale.querySelector("[data-code-appareil]").textContent = "";
+    modale.querySelectorAll("[data-lien-copie]").forEach(function (s) { s.textContent = ""; });
     modale.querySelector("[data-message-echec]").textContent = "";
     modale.querySelector("[data-detail-echec]").textContent = "";
     modale.querySelector("#code-ia").value = "";
@@ -138,12 +151,67 @@
       if (g === generation) montrer({etat: "echec", message: "L'application ne répond pas. Clique « Réessayer »."});
     });
   }
-  window.ouvrirConnexionIA = ouvrir;
-  document.querySelectorAll("[data-connexion-ia]").forEach(function (b) {
-    b.addEventListener("click", function (ev) { ev.preventDefault(); ouvrir(b.dataset.connexionIa, b.dataset.nom); });
+  // La machine virtuelle ne tourne pas : la modale dit pourquoi, sans rien lancer ; le bandeau du haut la relance.
+  function bloquee(nom) {
+    arreter();
+    generation++;
+    tentative = null;
+    modale.querySelectorAll("[data-nom-fournisseur]").forEach(function (s) { s.textContent = nom || noms[fournisseur] || fournisseur; });
+    vider();
+    montrer({etat: "echec", titre: "Pas encore possible", message: modale.dataset.vmIndisponible, sansReessai: true});
+    if (!modale.open) modale.showModal();
+  }
+  var boutons = document.querySelectorAll("[data-connexion-ia]");
+  function griser(oui) {
+    boutons.forEach(function (b) {
+      if (oui) { b.setAttribute("aria-disabled", "true"); b.title = modale.dataset.vmIndisponible; }
+      else { b.removeAttribute("aria-disabled"); b.removeAttribute("title"); }
+    });
+  }
+  // Le bandeau du haut voit la machine prête (base.html) : la connexion se débloque sans recharger la page.
+  window.debloquerConnexionIA = function () { delete modale.dataset.vmIndisponible; griser(false); };
+  window.ouvrirConnexionIA = function (id, nom, nouvelle) {
+    if (modale.dataset.vmIndisponible) bloquee(nom); else ouvrir(id, nom, nouvelle);
+  };
+  boutons.forEach(function (b) {
+    b.addEventListener("click", function (ev) { ev.preventDefault(); window.ouvrirConnexionIA(b.dataset.connexionIa, b.dataset.nom); });
   });
+  griser(!!modale.dataset.vmIndisponible);
   modale.querySelector("[data-pour=attente_code] [data-lien-connexion]").addEventListener("click", function () {
     setTimeout(function () { modale.querySelector("#code-ia").focus(); }, 300);
+  });
+  // « Copier le lien » : si le navigateur ne s'ouvre pas (une autre application prend l'adresse, la fenêtre
+  // s'ouvre derrière…), le lien se colle à la main dans le navigateur. Presse-papiers de la page, sinon copie
+  // d'un champ caché (une vue web sans l'API) ; sinon, la façon de faire sans l'application.
+  function copier(texte) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(texte).catch(function () { return copierChamp(texte); });
+    }
+    return copierChamp(texte);
+  }
+  function copierChamp(texte) {
+    var champ = document.createElement("textarea");
+    champ.className = "cache";
+    champ.value = texte;
+    champ.setAttribute("readonly", "");
+    modale.appendChild(champ);           // dans la modale : le reste de la page est inerte
+    champ.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    champ.remove();
+    return ok ? Promise.resolve() : Promise.reject(new Error("copie refusée"));
+  }
+  modale.querySelectorAll("[data-copier-lien]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var bloc = b.closest(".boutons"), lien = bloc.querySelector("[data-lien-connexion]").href;
+      var retour = bloc.querySelector("[data-lien-copie]");
+      if (!lien || lien.slice(-1) === "#") return;
+      copier(lien).then(function () {
+        retour.textContent = "Lien copié : colle-le dans ton navigateur.";
+      }, function () {
+        retour.textContent = "La copie n'a pas marché : clic droit sur « Ouvrir la page de connexion », puis « Copier le lien ».";
+      });
+    });
   });
   modale.querySelector("[data-form-code]").addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -168,6 +236,6 @@
   modale.querySelector("[data-annuler]").addEventListener("click", annuler);
   modale.addEventListener("cancel", function (ev) { ev.preventDefault(); annuler(); });   // Échap
   var demande = new URLSearchParams(location.search).get("connexion");
-  if (demande && noms[demande]) ouvrir(demande, noms[demande]);
+  if (demande && noms[demande]) window.ouvrirConnexionIA(demande, noms[demande]);
 })();
 </script>
