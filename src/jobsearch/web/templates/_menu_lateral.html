@@ -3,10 +3,12 @@
    « Réglages » vers la page qui liste les réglages (il reste actif sur chacune d'elles). Le lien de la page
    ouverte porte la bordure verte et aria-current. Sous 760 px, il devient une barre en haut, en ligne,
    et Réglages passe en icône à côté de la cloche, comme « Signaler » (le volet _signalement.html).
-   Pour un nouvel utilisateur, Offres s'ouvre avec la recherche et Candidatures avec la possibilité de postuler. #}
+   Pour un nouvel utilisateur, Offres s'ouvre avec la recherche et Candidatures avec la possibilité de postuler ;
+   Statistiques paraît dès cinq candidatures envoyées (`stats_ouvertes`, statistiques.py). #}
 {% from "_macros.html" import icone, marque %}
 {% set travail = [("/", "Aujourd'hui", "accueil", none), ("/offres", "Offres", "recherche", "offres"),
-                  ("/candidatures", "Candidatures", "candidatures", "postuler")] %}
+                  ("/candidatures", "Candidatures", "candidatures", "postuler")]
+                 + ([("/statistiques", "Statistiques", "statistiques", none)] if stats_ouvertes else []) %}
 <aside class="menu-lateral">
   <div class="tete-menu">
     {{ marque("/") }}

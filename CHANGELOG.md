@@ -5,6 +5,13 @@ l'application est en essai et peut changer d'une version à l'autre.
 
 ## Prochaine version
 
+### Ajouté
+
+- **Statistiques des candidatures** : une page Statistiques, dans le menu dès cinq candidatures envoyées (avant,
+  elle dit combien il en manque). Taux de réponse et d'entretien, offres, candidatures en attente, délai médian de
+  réponse, rythme des huit dernières semaines, et le détail par source et par canal d'envoi. Tout est calculé dans
+  l'application, à partir du registre ; rien ne part vers l'IA.
+
 ### Corrigé
 
 - **Windows : « Le superviseur de l'application s'est arrêté (code 1) » sur certains PC d'entreprise** :
