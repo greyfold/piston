@@ -739,7 +739,10 @@ def contexte_dossier(reg, f, d, choix=""):
     motscles = None
     if (chemin / "motscles.json").exists():
         motscles = json.loads((chemin / "motscles.json").read_text(encoding="utf-8"))
-    if (not motscles or motscles.get("version") != VERSION) and (chemin / "CV.md").exists() \
+    autre_langue = dossier.langue_choisie(f)           # un CV dans une autre langue ne se mesure pas contre l'annonce
+    if autre_langue:
+        motscles = None
+    elif (not motscles or motscles.get("version") != VERSION) and (chemin / "CV.md").exists() \
             and (chemin / "Annonce.md").exists():
         # Mesure absente ou d'une version plus ancienne : refaite à la volée, rien n'est écrit.
         motscles = analyser((chemin / "CV.md").read_text(encoding="utf-8"),
@@ -761,7 +764,8 @@ def contexte_dossier(reg, f, d, choix=""):
             "texte_pages": texte_pages, "motscles": motscles, "date_lettre": date_cible(f),
             "retouches": toutes, "file_retouches": retouches.file_affichee(toutes),
             "cle_retouches": retouches.cle_suivi(toutes), "en_retouche": retouches.en_retouche(d),
-            "piece_apercu": "lettre" if choix and ("Letter" in choix or "Lettre" in choix) else "cv"}
+            "piece_apercu": "lettre" if choix and ("Letter" in choix or "Lettre" in choix) else "cv",
+            "langue_doc": dossier.langue_dossier(f), "langues_dossier": dossier.LANGUES_DOSSIER}
 
 
 def _vers(retour, defaut, msg, ok, ancre=""):
@@ -1139,10 +1143,23 @@ def tache_etat(tache: int):
 
 
 @app.post("/dossier/{emp}/refaire")
-def dossier_refaire(emp: str, retour: str = Form("")):
+def dossier_refaire(emp: str, retour: str = Form(""), langue: str | None = Form(None)):
+    """Refait le dossier ; `langue` (liste « Langue » du bandeau) le refait dans la langue choisie : CV, lettre et
+    fiche d'envoi. La langue de l'annonce efface le choix."""
+    suite = ""
+    if langue is not None:
+        reg = _reg()
+        try:
+            l = dossier.choisir_langue(reg, emp, langue)
+        except ValueError as e:
+            return _vers(retour, adresse_dossier(emp), "Langue refusée : %s." % e, False)
+        finally:
+            reg.fermer()
+        if l in dossier.LANGUES_DOSSIER:
+            suite = " en %s" % dossier.LANGUES_DOSSIER[l]
     try:
         dossier.produire_en_tache(emp)
-        msg, ok = "Dossier relancé (quelques minutes, notification à la fin).", True
+        msg, ok = "Dossier relancé%s (quelques minutes, notification à la fin)." % suite, True
     except evaluation.EvaluationImpossible as e:
         msg, ok = "Dossier impossible : %s" % e, False
     return _vers(retour, adresse_dossier(emp), msg, ok)

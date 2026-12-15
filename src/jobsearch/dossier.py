@@ -45,6 +45,46 @@ ETAPE_REVISION = "révision du CV"   # l'étape d'un dossier « en cours » dont
 FICHIERS = (("analyse", "Analyse.md"), ("cv", "CV.md"), ("lettre", "Lettre.md"), ("envoi", "Envoi.md"))
 ETAPES = {"analyse": "analyse de l'annonce", "cv": "CV adapté", "lettre": "lettre", "envoi": "fiche d'envoi",
           "finition": "Word, PDF et contrôles"}
+# Langues dans lesquelles un dossier s'écrit : celles que la date de la lettre et la détection de langue connaissent.
+LANGUES_DOSSIER = {"fr": "français", "de": "allemand", "en": "anglais"}
+
+
+def langue_dossier(f):
+    """La langue du CV, de la lettre et de la fiche d'envoi : celle que la personne a choisie pour ce dossier
+    (`extra.langue_dossier`), sinon celle de l'annonce."""
+    choisie = ((f or {}).get("extra") or {}).get("langue_dossier")
+    return choisie if choisie in LANGUES_DOSSIER else (f or {}).get("langue")
+
+
+def langue_choisie(f):
+    """La langue choisie pour ce dossier quand elle n'est pas celle de l'annonce, sinon None."""
+    l = langue_dossier(f)
+    return l if l and l != (f or {}).get("langue") else None
+
+
+def choisir_langue(reg, emp, langue):
+    """Retient la langue du dossier de cette annonce ; celle de l'annonce (ou une valeur vide) efface le choix.
+    Lève ValueError pour une langue inconnue ou une annonce introuvable. Rend la langue du dossier."""
+    f = reg.get(emp)
+    if not f:
+        raise ValueError("annonce introuvable")
+    langue = (langue or "").strip().lower()
+    if langue and langue not in LANGUES_DOSSIER:
+        raise ValueError("langue inconnue : %s" % langue[:20])
+    extra = dict(f.get("extra") or {})
+    if not langue or langue == f.get("langue"):
+        extra.pop("langue_dossier", None)
+    else:
+        extra["langue_dossier"] = langue
+    reg.maj(emp, extra=extra)
+    choisie = extra.get("langue_dossier")
+    reg.noter(emp, "dossier · langue : %s" % (LANGUES_DOSSIER[choisie] if choisie else "celle de l'annonce"))
+    reg.commit()
+    return langue_dossier(dict(f, extra=extra))
+
+
+LANGUE_CHOISIE = """%(prenom)s a choisi d'écrire ce dossier en %(langue)s, et non dans la langue de l'annonce. Partout où les règles et la méthode disent « la langue de l'annonce », lis « %(langue)s » : CV (intitulés de sections compris), lettre, fiche d'envoi et réponses aux questions standard sont rédigés directement en %(langue)s, jamais traduits mot à mot. Le titre du CV reste le titre exact de l'annonce. Les mots-clés de l'annonce se reprennent par leur équivalent usuel en %(langue)s. Si une version précédente d'une pièce est fournie dans une autre langue, réécris-la en %(langue)s en gardant ses choix et son contenu."""
+
 NOM_METHODE = "Candidature ciblée.md"      # nom du document de la méthode, dans le contexte de Claude
 
 REGLES = """Tu prépares le dossier de candidature de %(nom)s pour une annonce à laquelle %(prenom)s a dit Go. Tu suis la méthode « Candidature ciblée » fournie, et ces règles absolues :
@@ -311,6 +351,10 @@ def _donnees(f, ev, pieces):
     from .spontanee import consigne_dossier, est_spontanee
     if est_spontanee(f):                # pas d'annonce : la consigne fixe se lit pour un employeur choisi
         blocs.append("<candidature_spontanee>\n%s\n</candidature_spontanee>" % consigne_dossier())
+    choisie = langue_choisie(f)
+    if choisie:                         # la langue du dossier n'est pas celle de l'annonce
+        blocs.append("<langue_dossier>\n%s\n</langue_dossier>" % LANGUE_CHOISIE % {
+            "prenom": profil.prenom(), "langue": LANGUES_DOSSIER[choisie]})
     adresse = (f.get("extra") or {}).get("adresse_employeur")
     if adresse:
         blocs.append("<adresse_employeur>\n%s\n</adresse_employeur>" % adresses.en_ligne(adresse))
@@ -573,14 +617,14 @@ def _finaliser(reg, f, dossier, pieces, fixe, c=None, note="dossier produit"):
     emp = f["empreinte"]
     _etape(reg, emp, "finition")
     from .lettre import date_cible, dater_markdown
-    pieces["lettre"] = dater_markdown(pieces["lettre"], date_cible(f), f.get("langue") or "fr")
+    pieces["lettre"] = dater_markdown(pieces["lettre"], date_cible(f), langue_dossier(f) or "fr")
     (dossier / "Lettre.md").write_text(pieces["lettre"], encoding="utf-8")
     from .apercu import en_pdf
 
     def rendre(piece):
         docx = dossier / nom_fichier(f, piece)
         rendre_docx(pieces[piece], docx, piece)
-        return en_pdf(docx, f.get("langue") or "fr")   # PDF à côté du Word (Chrome de la machine virtuelle)
+        return en_pdf(docx, langue_dossier(f) or "fr")   # PDF à côté du Word (Chrome de la machine virtuelle)
 
     rendre("lettre")
     pdf = rendre("cv")
@@ -598,7 +642,7 @@ def _finaliser(reg, f, dossier, pieces, fixe, c=None, note="dossier produit"):
         pages = nombre_pages(pdf)
         reg.noter(emp, "CV raccourci · %s → %s pages" % (avant, pages or "?"))
         reg.commit()        # sinon la base reste verrouillée pendant le raccourci suivant (un autre dossier échouait)
-    couverture = mesurer(dossier, f.get("entreprise"), f.get("lieu"))
+    couverture = mesurer(dossier, f.get("entreprise"), f.get("lieu"), langue_choisie(f))
     certifications = "\n".join((profil.lire(profil.charger(), "dossier.formations") or [])
                                + (profil.lire(profil.charger(), "dossier.certifications") or [])
                                + (profil.lire(profil.charger(), "dossier.langues") or []))
@@ -695,13 +739,13 @@ def mettre_a_date(reg, emp):
         return None
     cible = date_cible(f)
     avant = md.read_text(encoding="utf-8")
-    apres = dater_markdown(avant, cible, f.get("langue") or "fr")
+    apres = dater_markdown(avant, cible, langue_dossier(f) or "fr")
     docx = dossier / nom_fichier(f, "lettre")
     if apres != avant or not docx.exists():
         md.write_text(apres, encoding="utf-8")
         rendre_docx(apres, docx, "lettre")
     if pdf_en_retard(docx):                       # aussi un PDF raté la fois d'avant (VM éteinte)
-        en_pdf(docx, f.get("langue") or "fr")
+        en_pdf(docx, langue_dossier(f) or "fr")
     return cible
 
 
@@ -848,11 +892,15 @@ def reprendre(reg, attente_s=None, pause_s=None):
 # --- Mesure, contrôle, rendu ----------------------------------------------------------
 
 
-def mesurer(dossier, entreprise="", lieu=""):
+def mesurer(dossier, entreprise="", lieu="", autre_langue=None):
     """Couverture des mots-clés (mesure de l'application, `ats.py`). Le détail
-    (présents, absents, format) est gardé dans motscles.json pour la page du dossier."""
+    (présents, absents, format) est gardé dans motscles.json pour la page du dossier. Un CV écrit dans une autre
+    langue que l'annonce (`autre_langue`) ne se mesure pas mot à mot contre elle : None, sans détail."""
     from .motscles import analyser
     cv, annonce = dossier / "CV.md", dossier / "Annonce.md"
+    if autre_langue:
+        (dossier / "motscles.json").unlink(missing_ok=True)
+        return None
     if not cv.exists() or not annonce.exists():
         return None
     r = analyser(cv.read_text(encoding="utf-8"), annonce.read_text(encoding="utf-8"), entreprise,
@@ -931,13 +979,15 @@ def controler(f, dossier, pieces, couverture, fixe, pages=None):
     ajouter("CQ-03 noms de fichiers conformes, sans « ATS »", noms and not any("ATS" in n for n in noms), ", ".join(noms))
     titre_cv = next((l[3:].strip() for l in cv.splitlines() if l.startswith("## ")), "")
     ajouter("CQ-04 titre du CV = titre de l'annonce", _meme_titre(titre_cv, f["titre"]), titre_cv)
-    l_annonce, l_lettre, l_cv = f.get("langue"), langue(lettre), langue(cv)
-    ajouter("CQ-05 lettre et CV dans la langue de l'annonce",
+    l_annonce, l_lettre, l_cv = langue_dossier(f), langue(lettre), langue(cv)
+    ajouter("CQ-05 lettre et CV dans la langue du dossier" if langue_choisie(f) else
+            "CQ-05 lettre et CV dans la langue de l'annonce",
             not l_annonce or (l_lettre in (None, l_annonce) and l_cv in (None, l_annonce)),
-            "annonce %s, lettre %s, CV %s" % (l_annonce, l_lettre, l_cv))
+            "%s %s, lettre %s, CV %s" % ("dossier" if langue_choisie(f) else "annonce", l_annonce, l_lettre, l_cv))
     ajouter("CQ-06 couverture ≥ 80 % ou écarts listés",
-            (couverture or 0) >= 80 or "## Écarts assumés" in pieces["analyse"],
-            "%s %%" % couverture if couverture is not None else "non mesurée")
+            langue_choisie(f) or (couverture or 0) >= 80 or "## Écarts assumés" in pieces["analyse"],
+            "%s %%" % couverture if couverture is not None else
+            "non mesurée : le CV n'est pas dans la langue de l'annonce" if langue_choisie(f) else "non mesurée")
     # Un chiffre de l'employeur repris de l'annonce (« plus de 300 collaborateurs ») n'est pas inventé.
     sans_preuve = _chiffres_sans_preuve(rendu, fixe + "\n" + (f.get("texte") or ""))
     ajouter("CQ-07 chiffres rattachés au profil ou à l'annonce", not sans_preuve, ", ".join(sans_preuve)[:200])
