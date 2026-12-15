@@ -13,7 +13,8 @@
 # (PISTON_PROJET_JETON) ne sert qu'aux étapes de script, jamais à un agent.
 #
 # Secrets : CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`, abonnement Claude), PISTON_PROJET_JETON (jeton GitHub
-# « classic », droit `project` seulement). Relancer une issue : Actions › qualification-issues › Run workflow.
+# « classic », droits `project` et `read:org` seulement ; `gh project` exige `read:org` même pour un
+# compte personnel). Relancer une issue : Actions › qualification-issues › Run workflow.
 # Une issue rouverte n'est pas requalifiée : la rouvrir, c'est contredire l'agent.
 name: qualification-issues
 

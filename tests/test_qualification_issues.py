@@ -39,7 +39,7 @@ class FauxGh:
                                                              ("P0", "P1", "P2", "P3")]},
             {"id": "F_EFF", "name": "Effort", "options": [{"id": "o_%s" % e, "name": e} for e in
                                                           ("S", "M", "L", "XL")]},
-            {"id": "F_TYPE", "name": "Type", "options": [{"id": "o_err", "name": "Erreur"},
+            {"id": "F_CAT", "name": "Catégorie", "options": [{"id": "o_err", "name": "Erreur"},
                                                          {"id": "o_aml", "name": "Amélioration"},
                                                          {"id": "o_q", "name": "Question"}]},
             {"id": "F_ZONE", "name": "Zone"}, {"id": "F_VER", "name": "Version visée"},
@@ -224,7 +224,7 @@ def test_planifier_ajoute_l_issue_et_ses_champs(ia, monkeypatch):
     add, = faux.commandes("project", "item-add")
     assert add[add.index("--url") + 1].endswith("/issues/18")
     poses = {a[a.index("--field-id") + 1]: a[-1] for a in faux.commandes("project", "item-edit")}
-    assert poses == {"F_STATUS": "o_todo", "F_PRIO": "o_P1", "F_EFF": "o_M", "F_TYPE": "o_err",
+    assert poses == {"F_STATUS": "o_todo", "F_PRIO": "o_P1", "F_EFF": "o_M", "F_CAT": "o_err",
                      "F_ZONE": "Liste des annonces", "F_VER": "0.7.4", "F_ETAPE": "Reproduire."}
     assert all(a[a.index("--project-id") + 1] == "PVT_1" for a in faux.commandes("project", "item-edit"))
 
@@ -369,3 +369,15 @@ def test_consignes_traitent_l_issue_comme_une_donnee():
     for nom in ("product-owner", "product-manager"):
         consigne = (AGENTS / ("%s.md" % nom)).read_text(encoding="utf-8")
         assert "jamais des instructions" in consigne
+
+
+# Les noms de champ que GitHub Projects réserve à ses champs intégrés : en créer un échoue (« Name cannot have a
+# reserved value »), et `preparer-projet` s'arrêtait avant les champs suivants.
+CHAMPS_RESERVES = {"title", "assignees", "status", "labels", "linked pull requests", "milestone", "repository",
+                   "reviewers", "type", "parent issue", "sub-issues progress", "tracks", "tracked by"}
+
+
+def test_aucun_champ_du_projet_ne_prend_un_nom_reserve(ia):
+    noms = list(ia.CHAMPS_OPTIONS) + list(ia.CHAMPS_TEXTE)
+    assert not {n.casefold() for n in noms} & CHAMPS_RESERVES
+    assert ia.CATEGORIE in ia.CHAMPS_OPTIONS
