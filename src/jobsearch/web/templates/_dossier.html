@@ -8,12 +8,12 @@
 <div class="bandeau {{ 'ok' if dos.etat in ('pret', 'importe') else 'alerte' if dos.etat in ('echec', 'interrompu') else 'attention' }} bandeau-dossier">
   <span class="point"></span>
   {# Pendant une retouche, c'est la file des retouches (colonne de droite) qui suit l'avancement. #}
-  {% if dos.etat == "en_cours" %}<span{% if not en_retouche %} data-suivi-dossier="{{ f.empreinte }}"{% endif %}>{{ libelle_dossier(dos) }}</span>
+  {% if dos.etat in ("en_cours", "en_file") %}<span{% if not en_retouche %} data-suivi-dossier="{{ f.empreinte }}"{% endif %}>{{ libelle_dossier(dos) }}</span>
   {% elif dos.etat == "a_revoir" %}<span>À revoir avant envoi : voir <a href="{{ base_annonce }}onglet=analyse#controles">les contrôles</a>.
   {% if dos.couverture is not none %} · couverture des mots-clés {{ dos.couverture }} %{% endif %}</span>
   {% else %}<span>{{ {"interrompu": "Interrompu : la tâche s'est arrêtée (tableau de bord redémarré ?). Refaire le dossier.", "pret": "Prêt : relis-le, puis postule sur le site.", "echec": "Échec : " ~ (dos.erreur or ""), "importe": "Repris de l'ancienne recherche : les pièces telles qu'elles étaient, sans retouche."}.get(dos.etat) }}
   {% if dos.couverture is not none %} · couverture des mots-clés {{ dos.couverture }} %{% endif %}</span>{% endif %}
-  {% if dos.etat != "en_cours" and not (dos.etat == "importe" and envoyee) %}<form method="post" action="/dossier/{{ f.empreinte }}/refaire" class="action-bandeau"><input type="hidden" name="retour" value="{{ base_dossier }}"><button class="discret">Refaire</button></form>{% endif %}
+  {% if dos.etat not in ("en_cours", "en_file") and not (dos.etat == "importe" and envoyee) %}<form method="post" action="/dossier/{{ f.empreinte }}/refaire" class="action-bandeau"><input type="hidden" name="retour" value="{{ base_dossier }}"><button class="discret">Refaire</button></form>{% endif %}
 </div>
 
 {# Documents à gauche, retouches à droite (au-dessus de 900 px de large) : on lit l'aperçu en demandant ou en
@@ -21,7 +21,7 @@
 {% set avec_retouches = retouches is defined and dos.etat != "importe" and pieces | selectattr(0, "in", ["CV.md", "Lettre.md"]) | list %}
 {# Commenter en sélectionnant : l'aperçu (calque de texte du PDF, Word converti) et le texte des pièces portent
    data-commenter avec la pièce visée ; champs.js montre « Commenter » sous la sélection. #}
-{% set commentable = avec_retouches and (dos.etat != "en_cours" or en_retouche) %}
+{% set commentable = avec_retouches and (dos.etat not in ("en_cours", "en_file") or en_retouche) %}
 {# Après un commentaire ou une décision, on revient au document qu'on regardait. #}
 {% set retour_doc = base_dossier ~ (("&doc=" ~ (apercu | urlencode)) if apercu else "") %}
 {% set deux_colonnes = fichiers and avec_retouches %}
@@ -89,7 +89,7 @@
 <section class="colonne-retouches" aria-labelledby="retouches">
 <h2 id="retouches">Retouches</h2>
 {% set fr = file_retouches %}
-{% if dos.etat == "en_cours" and not en_retouche %}
+{% if dos.etat in ("en_cours", "en_file") and not en_retouche %}
 <p class="petit muet">Tu pourras commenter le CV et la lettre dès que le dossier sera prêt.</p>
 {% else %}
 <p class="petit muet">Sélectionne un passage dans l'aperçu pour le commenter : l'IA traite tes commentaires un par un, et retient tes préférences.</p>

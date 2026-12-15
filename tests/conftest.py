@@ -72,6 +72,17 @@ def jamais_le_vrai_moteur(monkeypatch):
     monkeypatch.setattr(moteur, "etats", lambda executer=None: {"claude": dict(etat)})
 
 
+@pytest.fixture(autouse=True)
+def la_file_des_dossiers_ne_tourne_pas_seule(monkeypatch):
+    """Un Go, un « Refaire » ou le démarrage du tableau de bord mettent le dossier en file : aucun fil ne la
+    prépare en arrière-plan pendant les tests (il attendrait l'IA absente). Les tests de la file lancent
+    `dossier._ouvrier` eux-mêmes ; les mises en marche demandées sont gardées dans `dossier.LANCEMENTS`."""
+    from jobsearch import dossier
+    lancements = []
+    monkeypatch.setattr(dossier, "LANCEMENTS", lancements, raising=False)
+    monkeypatch.setattr(dossier, "lancer_file", lambda *a, **k: lancements.append(a))
+
+
 COMMANDES_INTERDITES = ("claude", "codex", "agy", "gemini", "grok", "limactl", "security", "open", "osascript", "script",
                         "wsl", "wsl.exe", "powershell", "powershell.exe", "taskkill", "taskkill.exe", "secret-tool",
                         "notify-send", "icacls", "icacls.exe")

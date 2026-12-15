@@ -489,6 +489,24 @@ def test_avancement_du_dossier_suivi_en_direct(web, reg, tmp_path, monkeypatch):
     assert web.get("/dossier/inconnu/etat").status_code == 404
 
 
+def test_refaire_met_le_dossier_en_file_et_la_page_le_suit(web, reg, tmp_path, monkeypatch):
+    """« Refaire » pendant le démarrage de la machine virtuelle : le dossier attend son tour au lieu d'échouer."""
+    from jobsearch import dossier
+    monkeypatch.setattr(dossier, "DATA", tmp_path)
+    e = annonce(reg, statut="retenue", texte=FR)
+    dossier._schema(reg)
+    reg.cx.execute("INSERT INTO dossiers (empreinte, etat, erreur) VALUES (?, 'echec', 'la machine virtuelle démarre encore')", (e,))
+    reg.commit()
+    r = web.post("/dossier/%s/refaire" % e, data={"retour": "/annonce/%s?onglet=dossier" % e}, follow_redirects=False)
+    assert "Dossier en file d'attente" in unquote(r.headers["location"]) and dossier.LANCEMENTS
+    assert web.get("/dossier/%s/etat" % e).json() == {
+        "etat": "en_file", "etape": dossier.ETAPE_FILE, "libelle": "Dossier en file d'attente · le prochain"}
+    html = web.get("/annonce/%s?onglet=dossier" % e).text
+    assert 'data-suivi-dossier="%s"' % e in html and "Échec" not in html
+    assert "/dossier/%s/refaire" % e not in html                    # pas de second « Refaire » en attendant
+    assert "en file" in web.get("/").text
+
+
 def test_carte_affiche_delai_et_publication(web, reg):
     import datetime as dt
     demain = (dt.date.today() + dt.timedelta(days=5)).isoformat()

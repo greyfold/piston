@@ -88,14 +88,14 @@
   window.addEventListener("hashchange", function () { if (location.hash === "#notifications") ouvrir(); });
 })();
 
-// Dossier en préparation : l'étape se met à jour toutes les 5 s, la page se recharge quand il est fait.
+// Dossier en file ou en préparation : l'étape se met à jour toutes les 5 s, la page se recharge quand il est fait.
 document.querySelectorAll("[data-suivi-dossier]").forEach(function (el) {
   var minuterie = setInterval(function () {
     fetch("/dossier/" + el.dataset.suiviDossier + "/etat", {credentials: "same-origin"})
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (!d) return;
-        if (d.etat !== "en_cours") {                       // fini : la page se recharge, sur le même onglet
+        if (d.etat !== "en_cours" && d.etat !== "en_file") {    // fini : la page se recharge, sur le même onglet
           clearInterval(minuterie);
           var q = new URLSearchParams(location.search);
           q.delete("msg"); q.delete("ok");

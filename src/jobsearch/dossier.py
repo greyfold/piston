@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS dossiers (
 MOTS_PAR_PAGE = 430      # constat du 27.10 : CV JTI, 365 et 511 mots sur ses deux premières pages A4
 RACCOURCIS_MAX = 2       # demandes de raccourci au plus, après quoi le contrôle CQ-13 signale le dépassement
 INTERROMPU_MIN = 30      # un dossier « en cours » plus vieux : sa tâche est morte (tableau de bord redémarré)
-REPRISE_ATTENTE_MIN = 25  # à la réouverture, le temps laissé à la VM et à l'IA pour répondre (< INTERROMPU_MIN)
+ATTENTE_IA_MIN = 15       # le temps laissé à la VM et à l'IA pour répondre avant de dire l'échec (< INTERROMPU_MIN)
 REPRISE_PAUSE_S = 15
 ETAPE_REVISION = "révision du CV"   # l'étape d'un dossier « en cours » dont seul le CV se révise
 
@@ -644,7 +644,7 @@ def _reviser_cv(reg, emp, termes, precision, c):
                    (maintenant(), ETAPE_REVISION, emp))
     reg.commit()
     try:
-        c = c or moteur.ouvrir()
+        c = c or _attendre_moteur()                 # la machine virtuelle peut encore démarrer
         from . import retouches
         donnees = _donnees(f, None, {"cv_actuel": cv}) + "\n\n<termes_confirmes>\n%s\n</termes_confirmes>" % "\n".join(
             "- " + t for t in termes)
@@ -687,7 +687,7 @@ def mettre_a_date(reg, emp):
     from .apercu import en_pdf
     from .lettre import date_cible, dater_markdown
     f, d = reg.get(emp), etat(reg, emp)
-    if not f or not d or d["etat"] in ("en_cours", "importe"):    # un dossier repris reste tel qu'il est venu
+    if not f or not d or d["etat"] in EN_PREPARATION + ("importe",):    # un dossier repris reste tel qu'il est venu
         return None
     dossier = Path(d["chemin"])
     md = dossier / "Lettre.md"
@@ -717,7 +717,7 @@ def dater_lettres(reg):
     Rend {"lettres": n, "pdf_en_retard": m} ; m > 0 : la VM ne répondait pas, à refaire plus tard."""
     _schema(reg)
     n = retard = erreurs = 0
-    for (emp,) in reg.cx.execute("SELECT empreinte FROM dossiers WHERE etat != 'en_cours'").fetchall():
+    for (emp,) in reg.cx.execute("SELECT empreinte FROM dossiers WHERE etat NOT IN (?, ?)", EN_PREPARATION).fetchall():
         try:
             if mettre_a_date(reg, emp) is None:
                 continue
@@ -735,7 +735,7 @@ def prevenir(reg, emp, suite="", fin=None):
     try:
         from . import notify
         f, d = reg.get(emp) or {}, etat(reg, emp) or {}
-        fin = d.get("etat") if d.get("etat") not in (None, "en_cours") else fin
+        fin = d.get("etat") if d.get("etat") not in (None,) + EN_PREPARATION else fin
         titre = {"pret": "Dossier prêt", "a_revoir": "Dossier à revoir avant envoi", "echec": "Dossier en échec",
                  "interrompu": "Dossier interrompu"}.get(fin)
         if not titre:
@@ -757,36 +757,165 @@ def prevenir(reg, emp, suite="", fin=None):
 
 
 def produire_en_tache(emp, reg=None):
-    """Lancé au clic sur Go : le dossier est marqué « en cours » avant la réponse (un dossier
-    impossible se dit au clic, EvaluationImpossible), s'écrit en arrière-plan, et une
-    notification dit quand il est prêt."""
+    """Lancé au clic sur Go, sur « Refaire » ou par une candidature spontanée : le dossier entre dans la
+    file avant la réponse (un dossier impossible se dit au clic, EvaluationImpossible). La file les prépare
+    l'un après l'autre dès que l'IA répond, et une notification dit quand chacun est prêt."""
     r = reg or Registre()
     try:
-        demarrer(r, emp)
+        mettre_en_file(r, emp)
     finally:
         if reg is None:
             r.fermer()
+    lancer_file()
 
-    def tache():
+
+# --- La file des dossiers -------------------------------------------------------------
+# Un Go pendant le démarrage de la machine virtuelle ne finit plus en échec : le dossier attend son tour
+# (état « en_file »), et un seul ouvrier les prépare dans l'ordre, chacun quand l'IA répond. Une IA qui ne
+# répond pas en ATTENTE_IA_MIN : les dossiers de la file passent en échec, avec la raison.
+
+EN_FILE = "en_file"
+EN_PREPARATION = (EN_FILE, "en_cours")
+ETAPE_FILE = "en file d'attente"
+ETAPE_ATTENTE_IA = "en attente de l'IA"
+_OUVRIER = {"fil": None}
+_OUVRIER_VERROU = threading.Lock()
+
+
+def mettre_en_file(reg, emp):
+    """Le dossier attend son tour. Lève EvaluationImpossible s'il ne peut pas se faire ; rend faux s'il est
+    déjà dans la file ou en préparation. Un dossier refait garde son chemin (et ses pièces) jusqu'à son tour."""
+    _schema(reg)
+    f = reg.get(emp)
+    if not f:
+        raise evaluation.EvaluationImpossible("annonce introuvable")
+    if not f.get("texte"):
+        raise evaluation.EvaluationImpossible("texte de l'annonce absent : un CV ne se construit pas sur un titre")
+    d = etat(reg, emp)
+    if d and d["etat"] in EN_PREPARATION:
+        return False
+    reg.cx.execute("INSERT INTO dossiers (empreinte, etat, debut, chemin, etape) VALUES (?,?,?,?,?) "
+                   "ON CONFLICT(empreinte) DO UPDATE SET etat=excluded.etat, debut=excluded.debut, "
+                   "etape=excluded.etape, chemin=COALESCE(dossiers.chemin, excluded.chemin), fin=NULL, erreur=NULL",
+                   (emp, EN_FILE, maintenant(), str(DATA / "dossiers" / nom_dossier(f)), ETAPE_FILE))
+    reg.noter(emp, "dossier mis en file d'attente")
+    reg.commit()
+    return True
+
+
+def a_faire(reg):
+    """Les retenues qui n'ont encore aucun dossier (« dossier à faire »)."""
+    _schema(reg)
+    avec = {r[0] for r in reg.cx.execute("SELECT empreinte FROM dossiers")}
+    return [f for f in reg.liste(["retenue"]) if f["empreinte"] not in avec and not f.get("cv_genere")]
+
+
+def file_attente(reg):
+    """Les empreintes de la file, dans l'ordre où elles seront préparées."""
+    _schema(reg)
+    return [r[0] for r in reg.cx.execute("SELECT empreinte FROM dossiers WHERE etat=? ORDER BY debut, rowid",
+                                         (EN_FILE,))]
+
+
+def remplir_file(reg):
+    """Au démarrage de l'application : chaque « dossier à faire » entre dans la file, et la file (celle
+    laissée par l'application quittée comprise) se remet en marche. Rend le nombre de dossiers ajoutés."""
+    n = 0
+    for f in a_faire(reg):
+        try:
+            n += bool(mettre_en_file(reg, f["empreinte"]))
+        except evaluation.EvaluationImpossible:
+            pass                                    # sans texte d'annonce : il reste « à faire »
+    if file_attente(reg):
+        lancer_file()
+    return n
+
+
+def lancer_file(attente_s=None, pause_s=None):
+    """Met l'ouvrier de la file en marche, s'il ne tourne pas déjà dans ce processus."""
+    with _OUVRIER_VERROU:
+        fil = _OUVRIER["fil"]
+        if fil is not None and fil.is_alive():
+            return fil
+        fil = threading.Thread(target=_ouvrier, args=(attente_s, pause_s), name="dossier-file", daemon=True)
+        _OUVRIER["fil"] = fil
+        fil.start()
+        return fil
+
+
+def _prochain(reg, vus):
+    """Le premier de la file qui n'est préparé nulle part ailleurs et pas déjà traité par cet ouvrier."""
+    reg.commit()                                    # relire ce que les autres fils ont écrit
+    for r in reg.cx.execute("SELECT empreinte, debut FROM dossiers WHERE etat=? ORDER BY debut, rowid",
+                            (EN_FILE,)).fetchall():
+        if (r[0], r[1]) not in vus and not en_production_ailleurs(r[0]):
+            return r[0], r[1]
+    return None
+
+
+def _ouvrier(attente_s=None, pause_s=None):
+    """Prépare la file, un dossier à la fois, jusqu'à ce qu'elle soit vide. Un seul ouvrier à la fois,
+    tous processus confondus : un second attend que le premier ait fini."""
+    with hote.verrou(DATA / "verrous" / "file-dossiers.lock", attendre=True):
         reg = Registre()
+        vus = set()
         try:
-            fin = produire(reg, emp)
-        except DossierOccupe:            # l'autre préparation préviendra à sa fin
-            reg.fermer()
-            return
-        except Exception:
-            fin = "echec"                # l'échec est noté dans la table dossiers et le journal
-        try:
-            prevenir(reg, emp, fin=fin)
+            while True:
+                suivant = _prochain(reg, vus)
+                if suivant is None:
+                    with _OUVRIER_VERROU:               # une mise en file arrivée entre-temps n'est pas oubliée
+                        suivant = _prochain(reg, vus)
+                        if suivant is None:
+                            if _OUVRIER["fil"] is threading.current_thread():
+                                _OUVRIER["fil"] = None
+                            return
+                vus.add(suivant)
+                if not _preparer(reg, suivant[0], attente_s, pause_s):
+                    return
         finally:
             reg.fermer()
-    threading.Thread(target=tache, name="dossier-%s" % emp[:8], daemon=True).start()
+
+
+def _preparer(reg, emp, attente_s=None, pause_s=None):
+    """Attend l'IA (machine virtuelle qui démarre…), puis prépare le dossier et prévient. Rend faux si l'IA
+    n'a pas répondu à temps : toute la file passe alors en échec."""
+    reg.cx.execute("UPDATE dossiers SET etape=? WHERE empreinte=? AND etat=?", (ETAPE_ATTENTE_IA, emp, EN_FILE))
+    reg.commit()
+    try:
+        c = _attendre_moteur(attente_s, pause_s)
+    except Exception as e:
+        _abandonner_file(reg, e, attente_s)
+        return False
+    try:
+        fin = produire(reg, emp, c)
+    except DossierOccupe:                           # préparé ailleurs entre-temps : l'autre préviendra
+        return True
+    except Exception:
+        fin = "echec"                               # l'échec est noté dans la table dossiers et le journal
+    prevenir(reg, emp, fin=fin)
+    return True
+
+
+def _abandonner_file(reg, e, attente_s=None):
+    """L'IA n'a pas répondu à temps : chaque dossier de la file passe en échec, avec la raison ; « Refaire »
+    le remet dans la file."""
+    attente = "%d min" % ATTENTE_IA_MIN if attente_s is None else "%g s" % attente_s
+    erreur = "l'IA n'a pas répondu en %s : %s" % (attente, str(e)[:400])
+    reg.cx.rollback()
+    emps = file_attente(reg)
+    for emp in emps:
+        reg.cx.execute("UPDATE dossiers SET etat='echec', fin=?, erreur=? WHERE empreinte=? AND etat=?",
+                       (maintenant(), erreur, emp, EN_FILE))
+        reg.noter(emp, "dossier en échec · %s" % erreur[:200])
+    reg.commit()
+    for emp in emps:
+        prevenir(reg, emp, fin="echec")
 
 
 def _attendre_moteur(attente_s=None, pause_s=None):
     """À la réouverture, la machine virtuelle démarre encore : on attend que l'IA réponde, sans laisser le
     dossier passer « interrompu ». Lève la dernière erreur si elle ne répond pas à temps."""
-    fin = time.monotonic() + (REPRISE_ATTENTE_MIN * 60 if attente_s is None else attente_s)
+    fin = time.monotonic() + (ATTENTE_IA_MIN * 60 if attente_s is None else attente_s)
     while True:
         try:
             return moteur.ouvrir()
@@ -1127,6 +1256,8 @@ def etat(reg, emp):
     d["controles"] = json.loads(d["controles"] or "[]")
     if _interrompu(d):
         d["etat"] = "interrompu"
+    if d["etat"] == EN_FILE:
+        d["rang"] = file_attente(reg).index(emp) + 1
     return d
 
 
@@ -1134,6 +1265,11 @@ def libelle(d):
     """Une ligne : où en est le dossier."""
     if d["etat"] == "en_cours":
         return "Dossier en préparation · %s · depuis %s" % (d.get("etape") or "démarrage", (d.get("debut") or "")[11:16])
+    if d["etat"] == EN_FILE:
+        if d.get("etape") == ETAPE_ATTENTE_IA:
+            return "Dossier en attente de l'IA : il commence dès que la machine virtuelle répond"
+        rang = d.get("rang") or 1
+        return "Dossier en file d'attente · %s" % ("le prochain" if rang == 1 else "%d avant lui" % (rang - 1))
     return {"pret": "Dossier prêt", "a_revoir": "Dossier à revoir avant envoi",
             "echec": "Dossier en échec : %s" % (d.get("erreur") or "")[:120],
             "interrompu": "Dossier interrompu (tâche arrêtée) : à refaire",
@@ -1144,6 +1280,6 @@ def a_produire(reg):
     """Retenues sans dossier en cours ni fait : rattrapage au passage du matin."""
     _schema(reg)
     faits = {r["empreinte"] for r in reg.cx.execute("SELECT empreinte, etat, debut FROM dossiers "
-                                                    "WHERE etat IN ('en_cours','pret','a_revoir','importe')")
+                                                    "WHERE etat IN ('en_file','en_cours','pret','a_revoir','importe')")
              if not _interrompu(dict(r))}
     return [f for f in reg.liste(["retenue"]) if f["empreinte"] not in faits and not f.get("cv_genere")]

@@ -130,7 +130,7 @@ def test_creation_par_la_page(web, reg, monkeypatch):
     r = web.post("/offres/spontanee", data={"entreprise": "Exemple SA", "poste": "Product Manager",
                                             "contact": "<script>alert(1)</script>"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/annonce/")
-    assert "Dossier en préparation" in unquote(r.headers["location"])
+    assert "Dossier en file d'attente" in unquote(r.headers["location"])
     reg.cx.rollback()
     emp = r.headers["location"].split("/annonce/")[1].split("?")[0]
     assert lances == [emp] and reg.get(emp)["statut"] == "retenue"
