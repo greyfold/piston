@@ -1,7 +1,7 @@
 # Chaque nouvelle issue est qualifiée puis placée au backlog, sans intervention :
 #   garde           l'issue à qualifier, et pas plus de LIMITE_JOUR issues par jour (le dépôt est public)
-#   product-owner   agent (lecture seule) : doublon, déjà corrigé, en cours, infos manquantes, hors périmètre,
-#                   indésirable ou à faire — .github/agents/product-owner.md
+#   product-owner   agent (lecture seule) : doublon, déjà corrigé (vérifié dans le code, avec le commit), en cours,
+#                   infos manquantes, hors périmètre, indésirable ou à faire — .github/agents/product-owner.md
 #   appliquer       script : étiquettes, commentaire, fermeture si l'agent en est sûr
 #   product-manager agent (lecture seule) : priorité, effort, version visée, prochaine étape, tâches —
 #                   .github/agents/product-manager.md
@@ -90,8 +90,8 @@ jobs:
             Issue à qualifier : #${{ needs.garde.outputs.numero }} du dépôt ${{ github.repository }}.
           claude_args: |
             --model sonnet
-            --max-turns 40
-            --allowedTools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search issues:*),Bash(gh pr list:*),Bash(git log:*),Bash(git branch:*)"
+            --max-turns 60
+            --allowedTools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh search issues:*),Bash(gh pr list:*),Bash(git log:*),Bash(git branch:*),Bash(git show:*),Bash(git blame:*),Bash(git grep:*),Bash(git describe:*)"
             --json-schema '${{ steps.schema.outputs.json }}'
 
   appliquer:

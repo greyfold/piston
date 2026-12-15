@@ -1,22 +1,88 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["verdict", "sur", "issue_liee", "type", "etiquettes", "resume", "correction", "commentaire"],
+  "required": [
+    "verdict",
+    "sur",
+    "issue_liee",
+    "type",
+    "etiquettes",
+    "resume",
+    "correction",
+    "commit",
+    "fichier",
+    "commentaire"
+  ],
   "properties": {
     "verdict": {
       "type": "string",
-      "enum": ["qualifie", "en_cours", "doublon", "deja_corrige", "infos_manquantes", "hors_perimetre", "indesirable"]
+      "enum": [
+        "qualifie",
+        "en_cours",
+        "doublon",
+        "deja_corrige",
+        "infos_manquantes",
+        "hors_perimetre",
+        "indesirable"
+      ]
     },
-    "sur": {"type": "boolean", "description": "Vrai seulement avec une preuve explicite (voir la consigne)"},
-    "issue_liee": {"type": ["integer", "null"], "description": "Issue originale (doublon) ou issue proche, sinon null"},
-    "type": {"type": "string", "enum": ["erreur", "amelioration", "question"]},
+    "sur": {
+      "type": "boolean",
+      "description": "Vrai seulement avec une preuve explicite (voir la consigne)"
+    },
+    "issue_liee": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Issue originale (doublon) ou issue proche, sinon null"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "erreur",
+        "amelioration",
+        "question"
+      ]
+    },
     "etiquettes": {
       "type": "array",
-      "items": {"type": "string", "enum": ["bug", "enhancement", "question", "documentation", "accessibility"]},
+      "items": {
+        "type": "string",
+        "enum": [
+          "bug",
+          "enhancement",
+          "question",
+          "documentation",
+          "accessibility"
+        ]
+      },
       "maxItems": 3
     },
-    "resume": {"type": "string", "maxLength": 600, "description": "Le besoin reformule et les criteres d acceptation"},
-    "correction": {"type": "string", "maxLength": 300, "description": "Version, commit ou branche de la correction, sinon vide"},
-    "commentaire": {"type": "string", "maxLength": 2500, "description": "Commentaire public en francais, vide pour ne rien publier"}
+    "resume": {
+      "type": "string",
+      "maxLength": 600,
+      "description": "Le besoin reformule et les criteres d acceptation"
+    },
+    "correction": {
+      "type": "string",
+      "maxLength": 300,
+      "description": "Version, commit ou branche de la correction, sinon vide"
+    },
+    "commit": {
+      "type": "string",
+      "maxLength": 40,
+      "description": "SHA (7 a 40 caracteres hexadecimaux) du commit qui corrige ou qui traite le sujet, sinon vide"
+    },
+    "fichier": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Chemin du code concerne depuis la racine du depot, avec la ligne (src/jobsearch/x.py:120), sinon vide"
+    },
+    "commentaire": {
+      "type": "string",
+      "maxLength": 2500,
+      "description": "Commentaire public en francais, vide pour ne rien publier"
+    }
   }
 }

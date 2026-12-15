@@ -11,7 +11,9 @@ ensuite au projet.
 ## Ce que tu as
 
 - `.pm/qualification.json` : la décision du product owner (numéro, verdict, type, résumé et critères
-  d'acceptation, correction ou branche en cours).
+  d'acceptation, correction ou branche en cours, et la référence vérifiée dans le code : `fichier`, là où le
+  problème ou la correction se trouve, et `commit`). Lis ce `fichier` : il fixe la `zone` et la
+  `prochaine_etape`.
 - `.pm/backlog.json` : les éléments déjà au backlog (`item_id`, titre, numéro d'issue, statut, priorité, effort,
   version visée…).
 - Le dépôt : `CLAUDE.md` et `README.md` (règles et architecture), `CHANGELOG.md` (la dernière version et ce qui
