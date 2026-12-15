@@ -704,7 +704,8 @@ SELECTIONNER_JS = """([selecteur, debut, fin]) => {
 
 def test_commenter_un_passage_selectionne_dans_l_apercu(navigateur, reg, tmp_path, monkeypatch):
     """Sélectionner du texte dans l'aperçu PDF (calque de texte) ou Word (cadre) fait paraître « Commenter » ;
-    la modale reprend le passage, et le commentaire rejoint le brouillon de la pièce."""
+    la modale reprend le passage, et le commentaire rejoint la file : une bulle le marque sur l'aperçu, à la
+    hauteur du passage, et ouvre son fil ; un commentaire général reste en carte sous l'aperçu."""
     with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
         context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
         try:
@@ -739,6 +740,40 @@ def test_commenter_un_passage_selectionne_dans_l_apercu(navigateur, reg, tmp_pat
             expect(attente.last.locator(".citation-commentaire")).to_have_text("Directrice Produit")
             expect(page.locator("[data-suivi-retouches]")).to_have_count(1)        # la page suit la file
 
+            # Une bulle par retouche sur un passage du CV (le résultat à valider, deux commentaires), à la hauteur
+            # de sa ligne ; le commentaire général reste seul en carte sous l'aperçu
+            nouveau = attente.last.get_attribute("id")
+            bulles = page.locator(".bulle-retouche")
+            expect(bulles).to_have_count(3)
+            expect(page.locator(".file-retouches > .carte-retouche:visible")).to_have_count(1)
+            expect(page.locator(".file-retouches > .carte-retouche:visible .texte-commentaire")).to_have_text(
+                "Plus court : les recruteurs lisent vite")
+            bulle = page.locator(f'.bulle-retouche[popovertarget="{nouveau}"]')
+            ligne_boite, bulle_boite = ligne.bounding_box(), bulle.bounding_box()
+            assert abs((bulle_boite["y"] + bulle_boite["height"] / 2) - (ligne_boite["y"] + ligne_boite["height"] / 2)) < 12
+            assert bulle_boite["x"] > image["x"] + image["width"] / 2                # au bord droit de la page
+            # Les deux bulles de la même ligne ne se recouvrent pas
+            deux = [b.bounding_box() for b in page.locator(".bulle-retouche:not(.en-attente)").all()]
+            autre = page.locator(".bulle-retouche.en-attente").all()
+            boites = deux + [b.bounding_box() for b in autre]
+            meme_ligne = [b for b in boites if abs(b["y"] - boites[0]["y"]) < 5]
+            xs = sorted(b["x"] for b in meme_ligne)
+            assert all(x2 - x1 >= meme_ligne[0]["width"] for x1, x2 in zip(xs, xs[1:]))
+            # La bulle ouvre le fil à côté d'elle et surligne le passage ; Échap le ferme
+            fil = page.locator(f"#{nouveau}")
+            expect(fil).to_be_hidden()
+            bulle.click()
+            expect(fil).to_be_visible()
+            expect(fil.locator(".texte-commentaire")).to_have_text("Mets plutôt l'intitulé de l'annonce")
+            expect(ligne).to_have_class("passage-marque")
+            fil_boite = fil.bounding_box()
+            assert fil_boite["x"] >= 0 and fil_boite["x"] + fil_boite["width"] <= page.viewport_size["width"]
+            if captures:
+                page.screenshot(path=str(captures / "fil_retouche_bulle.png"))
+            page.keyboard.press("Escape")
+            expect(fil).to_be_hidden()
+            expect(ligne).not_to_have_class("passage-marque")
+
             # Cliquer ailleurs ou Échap cache le bouton
             page.evaluate(SELECTIONNER_JS, ['.calque-texte span:nth-child(1)', 0, 7])
             expect(bouton).to_be_visible()
@@ -749,7 +784,7 @@ def test_commenter_un_passage_selectionne_dans_l_apercu(navigateur, reg, tmp_pat
             from jobsearch import retouches
             premier = retouches.file_affichee(retouches.du_dossier(reg, emp))["attente"][0]["id"]
             retouches.suivante(reg, emp)
-            expect(page.locator(".carte-retouche[aria-busy=true] .spinner")).to_be_visible(timeout=12000)
+            expect(page.locator(".bulle-retouche.en-cours .spinner")).to_be_visible(timeout=12000)   # sur sa bulle
             expect(page.locator(".carte-retouche.en-attente")).to_have_count(2)
             reg.cx.execute("UPDATE retouches SET etat='a_valider', fini_le=?, resume='Fait.', version_avant='x' WHERE id=?",
                            (retouches.maintenant(), premier))
@@ -757,10 +792,18 @@ def test_commenter_un_passage_selectionne_dans_l_apercu(navigateur, reg, tmp_pat
             reg.commit()
             tete = page.locator(".file-retouches > .carte-retouche").first
             expect(tete).to_have_id(f"retouche-{premier}", timeout=12000)
-            expect(tete.locator("[data-non-lu]")).to_be_visible()
+            expect(tete.locator("[data-non-lu]")).to_have_count(1)            # le fil est fermé : la pilule y attend
             expect(tete).to_have_class("carte carte-retouche non-lue")
-            tete.locator("summary").click()
+            # Le fil s'ouvre déplié depuis sa bulle, pleine tant qu'il reste à trancher : le résultat est lu
+            bulle = page.locator(f'.bulle-retouche[popovertarget="retouche-{premier}"]')
+            expect(bulle).to_have_class("bulle-retouche a-voir")
+            bulle.click()
+            expect(tete.locator("details.detail-retouche")).to_have_attribute("open", "")
+            expect(tete.locator("button[name=decision][value=garder]")).to_be_visible()
             expect(tete.locator("[data-non-lu]")).to_have_count(0)
+            expect(bulle).to_have_class("bulle-retouche a-voir")
+            tete.locator(".fermer-fil").click()
+            expect(tete).to_be_hidden()
             for _ in range(20):                                            # la lecture part en arrière-plan
                 if retouches.lire(reg, premier)["lu_le"]:
                     break
@@ -887,6 +930,30 @@ def test_modifier_le_cv_a_la_main(navigateur, reg, tmp_path, monkeypatch):
             expect(page.locator("[data-flash-message]")).to_contain_text("Paragraphe confié à l'IA")
             attente = retouches.file_affichee(retouches.du_dossier(reg, emp))["attente"]
             assert attente[-1]["commentaires"] == [{"passage": "Lancé deux produits en 2024", "texte": appmod.RETRAVAILLER}]
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"], erreurs
+        finally:
+            context.close()
+
+
+def test_fil_d_une_bulle_visible_quand_aucune_carte_ne_reste(navigateur, reg, tmp_path, monkeypatch):
+    """Toutes les retouches ont leur bulle : la liste sous l'aperçu est vide, et le fil ouvert depuis une bulle se
+    voit quand même (il y reste rangé : la masquer le masquait)."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        emp = srv.donnees["retenue"]
+        reg.cx.execute("DELETE FROM retouches WHERE empreinte=? AND COALESCE(passage, '') = '' AND etat='en_attente'", (emp,))
+        reg.commit()
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/annonce/{emp}?onglet=dossier&doc=CV.pdf", wait_until="networkidle")
+            expect(page.locator(".bulle-retouche")).to_have_count(2)
+            expect(page.locator(".file-retouches > .carte-retouche:visible")).to_have_count(0)
+            for bulle in page.locator(".bulle-retouche").all():
+                bulle.click()
+                fil = page.locator("#" + bulle.get_attribute("popovertarget"))
+                expect(fil).to_be_visible()
+                expect(fil.locator(".texte-commentaire").first).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(fil).to_be_hidden()
             assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"], erreurs
         finally:
             context.close()

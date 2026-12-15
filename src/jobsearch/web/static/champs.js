@@ -866,6 +866,201 @@
     });
   }
 
+  /* ------------------------------------------------- Bulles des retouches sur l'aperçu (_dossier.html) */
+
+  // Chaque retouche qui porte sur un passage de la pièce montrée (carte [data-passages]) devient une bulle posée
+  // sur l'aperçu, au bord droit de la page, à la hauteur du passage ; la bulle ouvre la carte en fil (popover), à
+  // côté d'elle. Une carte dont aucun passage ne se retrouve (document changé, autre pièce, commentaire général)
+  // reste sous l'aperçu. Lettres et chiffres seuls comptent, sans accents : guillemets, puces et Markdown ne gênent pas.
+  function normaliser(t) {
+    return (t || "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  }
+  // `unites` : [{texte, el}] dans l'ordre du document. Rend {debut, fin} (indices d'unités) du premier passage
+  // retrouvé, ou null.
+  function trouverPassage(unites, passages) {
+    var texte = "", debuts = [];
+    unites.forEach(function (u) {
+      var n = normaliser(u.texte);
+      debuts.push(texte.length);
+      texte += n + " ";
+    });
+    function unite(pos) {
+      var i = 0;
+      while (i + 1 < debuts.length && debuts[i + 1] <= pos) i++;
+      return i;
+    }
+    for (var k = 0; k < passages.length; k++) {
+      var aiguille = normaliser(passages[k]);
+      if (aiguille.length < 3) continue;
+      var pos = texte.indexOf(aiguille), longueur = aiguille.length;
+      if (pos < 0 && aiguille.length > 60) {          // un long passage : son début suffit à le placer
+        pos = texte.indexOf(aiguille.slice(0, 60));
+        longueur = 60;
+      }
+      if (pos >= 0) return {debut: unite(pos), fin: unite(pos + longueur - 1)};
+    }
+    return null;
+  }
+
+  function bullesRetouches(apercu) {
+    var piece = apercu.dataset.bulles;
+    var modele = document.getElementById("icone-bulle");
+    if (!piece || !modele || !HTMLElement.prototype.hasOwnProperty("popover")) return;
+    var cartes = Array.prototype.filter.call(document.querySelectorAll(".carte-retouche[data-passages]"), function (c) {
+      return c.dataset.piece === piece;
+    });
+    if (!cartes.length) return;
+    var poses = [];                                  // {carte, bulle, marquer(oui)} des bulles posées
+
+    function creerBulle(carte) {
+      var bulle = document.createElement("button");
+      bulle.type = "button";
+      bulle.className = "bulle-retouche" + (carte.dataset.etatBulle ? " " + carte.dataset.etatBulle : "");
+      bulle.setAttribute("popovertarget", carte.id);
+      if (carte.dataset.etatBulle === "en-cours") {
+        var tourne = document.createElement("span");
+        tourne.className = "spinner";
+        tourne.setAttribute("aria-hidden", "true");
+        bulle.appendChild(tourne);
+      } else {
+        bulle.appendChild(modele.content.cloneNode(true));
+      }
+      // Son nom dit la pièce, l'état (« non lu, à valider ») et le début du passage.
+      var titre = carte.querySelector("[id$='-titre']");
+      var etats = Array.prototype.map.call(carte.querySelectorAll(".tete .puce"), function (p) { return p.textContent.trim(); });
+      var cite = carte.querySelector(".citation-commentaire");
+      var extrait = cite ? cite.textContent.trim() : "";
+      if (extrait.length > 60) extrait = extrait.slice(0, 57) + "…";
+      bulle.setAttribute("aria-label", "Retouche " + (titre ? titre.textContent.trim() : "") +
+        (etats.length ? ", " + etats.join(", ") : "") + (extrait ? " : « " + extrait + " »" : ""));
+      return bulle;
+    }
+
+    // Le fil s'ouvre à droite de sa bulle s'il y a la place ; sinon dessous (ou dessus, si la place manque en
+    // bas), aligné sur elle, pour laisser voir le passage. Jamais hors de la fenêtre. Sous 640 px, le CSS le pose
+    // en bas de l'écran.
+    function placerFil(carte, bulle) {
+      var style = carte.style;
+      if (window.matchMedia("(max-width: 640px)").matches) { style.left = style.top = style.maxHeight = ""; return; }
+      var b = bulle.getBoundingClientRect(), l = window.innerWidth, h = window.innerHeight;
+      var largeur = carte.offsetWidth || Math.min(416, l - 32);
+      var hauteur = carte.offsetHeight || 0;
+      if (b.right + 12 + largeur <= l - 8) {
+        style.maxHeight = "";
+        style.left = (b.right + 12) + "px";
+        style.top = Math.max(8, Math.min(b.top - 16, h - hauteur - 8)) + "px";
+        return;
+      }
+      style.left = Math.max(8, Math.min(b.right - largeur, l - largeur - 8)) + "px";
+      var dessous = h - b.bottom - 16, dessus = b.top - 16;
+      if (dessous >= 280 || dessous >= dessus) {
+        style.maxHeight = Math.min(Math.max(dessous, 120), 704) + "px";        // 44rem au plus, comme le CSS
+        style.top = (b.bottom + 8) + "px";
+      } else {
+        style.maxHeight = Math.min(dessus, 704) + "px";
+        style.top = Math.max(8, b.top - 8 - Math.min(hauteur || dessus, dessus, 704)) + "px";
+      }
+    }
+
+    function brancher(carte, bulle, marquer) {
+      carte.setAttribute("popover", "auto");
+      poses.push({carte: carte, bulle: bulle, marquer: marquer});
+      var replacer = function () { placerFil(carte, bulle); };
+      carte.addEventListener("beforetoggle", function (ev) { if (ev.newState === "open") replacer(); });
+      carte.addEventListener("toggle", function (ev) {
+        var ouvert = ev.newState === "open";
+        marquer(ouvert);
+        if (ouvert) {
+          replacer();
+          window.addEventListener("scroll", replacer, true);
+          window.addEventListener("resize", replacer);
+          // Ouvrir le fil, c'est lire le résultat : il se déplie (et n'est plus « non lu », lireRetouche).
+          var detail = carte.querySelector("details.detail-retouche");
+          if (detail && !detail.open) detail.open = true;
+        } else {
+          window.removeEventListener("scroll", replacer, true);
+          window.removeEventListener("resize", replacer);
+        }
+      });
+      bulle.addEventListener("mouseenter", function () { marquer(true); });
+      bulle.addEventListener("mouseleave", function () { if (!carte.matches(":popover-open")) marquer(false); });
+    }
+
+    // Les bulles proches sur une même page se décalent vers la gauche plutôt que de se recouvrir.
+    function decaler(bulles) {
+      var vues = [];
+      bulles.forEach(function (x) {
+        var n = vues.filter(function (y) { return y.page === x.page && Math.abs(y.haut - x.haut) < x.ecart; }).length;
+        x.bulle.style.right = n ? "calc(.5rem + " + (n * 2.4) + "rem)" : "";
+        vues.push(x);
+      });
+    }
+
+    if (apercu.hasAttribute("data-apercu-pages")) {
+      // PDF : le calque de texte de chaque page, une ligne par span (data-boite : x y l h, fractions de la page).
+      var unites = [];
+      apercu.querySelectorAll(".page-apercu").forEach(function (page) {
+        page.querySelectorAll("[data-calque-texte] > span").forEach(function (s) {
+          unites.push({texte: s.textContent, el: s, page: page});
+        });
+      });
+      if (!unites.length) return;
+      var placees = [];
+      cartes.forEach(function (carte) {
+        var t = trouverPassage(unites, JSON.parse(carte.dataset.passages || "[]"));
+        if (!t) return;
+        var u = unites[t.debut], boite = u.el.dataset.boite.split(" ").map(Number);
+        var lignes = unites.slice(t.debut, t.fin + 1).filter(function (x) { return x.page === u.page; });
+        var bulle = creerBulle(carte);
+        bulle.style.top = ((boite[1] + boite[3] / 2) * 100) + "%";
+        u.page.appendChild(bulle);
+        brancher(carte, bulle, function (oui) {
+          lignes.forEach(function (x) { x.el.classList.toggle("passage-marque", oui); });
+        });
+        placees.push({bulle: bulle, page: u.page, haut: boite[1], ecart: 0.03});
+      });
+      decaler(placees.sort(function (a, b) { return a.haut - b.haut; }));
+      return;
+    }
+
+    // Word converti, dans son cadre (même origine) : les blocs de texte de la page ; la bulle se pose sur l'aperçu,
+    // à la hauteur du bloc, et se replace quand le cadre change de hauteur.
+    var cadre = apercu.querySelector("iframe");
+    if (!cadre) return;
+    var faites = false;
+    function poser() {
+      var doc = cadre.contentDocument;
+      if (!doc || !doc.body) return;
+      var blocs = Array.prototype.filter.call(doc.body.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd"),
+        function (el) { return !el.querySelector("p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd"); });
+      var unites = blocs.map(function (el) { return {texte: el.textContent, el: el}; });
+      if (!faites) {
+        faites = true;
+        cartes.forEach(function (carte) {
+          var t = trouverPassage(unites, JSON.parse(carte.dataset.passages || "[]"));
+          if (!t) return;
+          var bulle = creerBulle(carte);
+          bulle.blocWord = unites[t.debut].el;
+          apercu.appendChild(bulle);
+          brancher(carte, bulle, function () {});
+        });
+      }
+      var placees = poses.map(function (x) {
+        var r = x.bulle.blocWord.getBoundingClientRect(), haut = cadre.offsetTop + r.top + Math.min(r.height, 40) / 2;
+        x.bulle.style.top = haut + "px";
+        return {bulle: x.bulle, page: cadre, haut: haut, ecart: 36};
+      });
+      decaler(placees.sort(function (a, b) { return a.haut - b.haut; }));
+    }
+    cadre.addEventListener("load", function () {
+      poser();
+      var doc = cadre.contentDocument;
+      if (doc && doc.body && window.ResizeObserver) new ResizeObserver(poser).observe(doc.body);
+    });
+    if (cadre.contentDocument && cadre.contentDocument.readyState === "complete" && cadre.contentDocument.body &&
+        cadre.contentDocument.body.childElementCount) poser();
+  }
+
   // Résultat d'une retouche ouvert pour la première fois : il n'est plus « non lu » (sans recharger la page).
   function lireRetouche(detail) {
     detail.addEventListener("toggle", function () {
@@ -878,6 +1073,10 @@
         carte.classList.remove("non-lue");
         var puce = carte.querySelector("[data-non-lu]");
         if (puce) puce.remove();
+        // Sa bulle reste pleine tant qu'il y a une décision à prendre (garder ou revenir en arrière).
+        var bulle = carte.id && document.querySelector('.bulle-retouche[popovertarget="' + carte.id + '"]');
+        if (bulle) bulle.setAttribute("aria-label", bulle.getAttribute("aria-label").replace(", non lu", ""));
+        if (bulle && !carte.querySelector('button[name="decision"]')) bulle.classList.remove("a-voir");
       }
     });
   }
@@ -886,13 +1085,16 @@
   // la suivante démarre), la page se recharge à la même place, mais jamais pendant une saisie, une modale
   // ouverte, un texte pas encore enregistré ou une sélection en train d'être commentée : elle attend qu'ils soient finis.
   var CLE_DEFILEMENT = "piston-defilement:" + location.pathname + location.search;
+  function filOuvert() {          // un fil de retouche ouvert depuis sa bulle : on le lit, la page attend
+    try { return !!document.querySelector(".carte-retouche:popover-open"); } catch (e) { return false; }
+  }
   function suivreRetouches(file) {
     var change = false;
     function tranquille() {
       var actif = document.activeElement;
       var commenter = document.querySelector("[data-bouton-commenter]");
-      // L'éditeur (edition.js) qui a encore quelque chose à enregistrer : la page attend.
-      return !document.querySelector("dialog[open]") && !(commenter && !commenter.hidden) &&
+      // L'éditeur (edition.js) qui a encore quelque chose à enregistrer, ou un fil ouvert depuis sa bulle : la page attend.
+      return !document.querySelector("dialog[open]") && !filOuvert() && !(commenter && !commenter.hidden) &&
         !document.querySelector("[data-edition][data-occupee]") &&
         !(actif && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName) && actif.value);
     }
@@ -956,6 +1158,7 @@
   document.querySelectorAll("[data-champ-lignes]").forEach(lignes);
   document.querySelectorAll("[data-apercu-pages]").forEach(apercuPages);
   document.querySelectorAll("iframe[data-hauteur-contenu]").forEach(hauteurContenu);
+  document.querySelectorAll(".apercu[data-bulles]").forEach(bullesRetouches);
   commenterSelection();
   document.querySelectorAll("details[data-lire-retouche]").forEach(lireRetouche);
   document.querySelectorAll("[data-suivi-retouches]").forEach(suivreRetouches);
