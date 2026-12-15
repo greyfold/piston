@@ -14,6 +14,8 @@ l'application est en essai et peut changer d'une version à l'autre.
 
 ### Corrigé
 
+- **Windows : la machine virtuelle n'était jamais « prête »** : le lancement échouait au bout d'une minute (« le travailleur ne répond pas sur le
+  port 8776 »). Deux causes : WSL arrêtait le travailleur dès la fin de la commande qui le lançait, et le dossier
 - **Signalements refusés (« le serveur des signalements l'a refusé (301) »)** : le site du projet redirigeait
   l'adresse du relais. Le relais a une nouvelle adresse ; l'ancienne y mène encore, pour les versions déjà
   installées.
