@@ -14,6 +14,9 @@ l'application est en essai et peut changer d'une version à l'autre.
 
 ### Corrigé
 
+- **Signalements refusés (« le serveur des signalements l'a refusé (301) »)** : le site du projet redirigeait
+  l'adresse du relais. Le relais a une nouvelle adresse ; l'ancienne y mène encore, pour les versions déjà
+  installées.
 - **Windows : « Le superviseur de l'application s'est arrêté (code 1) » sur certains PC d'entreprise** :
   l'application lisait les réglages réseau de l'ordinateur (proxy, certificats) et s'arrêtait au lancement quand
   ils étaient inutilisables pour elle (proxy SOCKS, fichier de certificats introuvable). Les échanges internes à
