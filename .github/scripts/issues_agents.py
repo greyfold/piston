@@ -62,8 +62,10 @@ ETIQUETTES = {
 PRIORITES = ("P0", "P1", "P2", "P3")
 EFFORTS = ("S", "M", "L", "XL")
 STATUTS = {"a_faire": "Todo", "en_cours": "In Progress"}
-# Les champs du projet : à options, puis en texte.
-CHAMPS_OPTIONS = {"Priorité": PRIORITES, "Effort": EFFORTS, "Type": tuple(TYPES.values())}
+# Les champs du projet : à options, puis en texte. « Type » est réservé par GitHub (types d'issues) : la nature
+# de l'issue va dans « Catégorie ».
+CATEGORIE = "Catégorie"
+CHAMPS_OPTIONS = {"Priorité": PRIORITES, "Effort": EFFORTS, CATEGORIE: tuple(TYPES.values())}
 CHAMPS_TEXTE = ("Zone", "Version visée", "Prochaine étape", "Issue d'origine")
 
 MAX_COMMENTAIRE, MAX_RESUME, MAX_TEXTE, MAX_TITRE = 2500, 600, 300, 120
@@ -357,7 +359,7 @@ def planifier(numero, brut_plan, brut_qualification):
     item = json.loads(gh("project", "item-add", p["number"], "--owner", PROPRIETAIRE, "--url",
                          "https://github.com/%s/issues/%d" % (DEPOT, numero), "--format", "json"))["id"]
     valeurs = {"Status": plan["statut"], "Priorité": plan["priorite"], "Effort": plan["effort"],
-               "Type": TYPES.get(q["type"] or ""), "Zone": plan["zone"], "Version visée": plan["version_visee"],
+               CATEGORIE: TYPES.get(q["type"] or ""), "Zone": plan["zone"], "Version visée": plan["version_visee"],
                "Prochaine étape": plan["prochaine_etape"]}
     for nom, valeur in valeurs.items():
         _poser(p, ch, item, nom, valeur)
@@ -365,7 +367,7 @@ def planifier(numero, brut_plan, brut_qualification):
         tache = json.loads(gh("project", "item-create", p["number"], "--owner", PROPRIETAIRE, "--title",
                               "#%d · %s" % (numero, t["titre"]), "--body", t["detail"], "--format", "json"))["id"]
         for nom, valeur in (("Status", STATUTS["a_faire"]), ("Priorité", plan["priorite"]),
-                            ("Type", valeurs["Type"]), ("Zone", plan["zone"]),
+                            (CATEGORIE, valeurs[CATEGORIE]), ("Zone", plan["zone"]),
                             ("Version visée", plan["version_visee"]), ("Issue d'origine", "#%d" % numero)):
             _poser(p, ch, tache, nom, valeur)
     for r in plan["reprioriser"]:
