@@ -388,10 +388,11 @@ fonctionnalites:
   evaluation_adequation:
     nom: Évaluation IA, adéquation par catégorie et formatage
     domaine: ia
-    description: Notation 0-100, adéquation profil, catégories (compétences, expérience, formation, langues), signaux d'alerte, avis IA et mise en forme HTML sûre des annonces.
+    description: Notation 0-100, score de profil pondéré par le niveau des exigences, catégories (compétences, expérience, formation, langues), signaux d'alerte, avis IA et mise en forme HTML sûre des annonces.
     fichiers:
       - src/jobsearch/evaluation.py
       - src/jobsearch/adequation.py
+      - src/jobsearch/exigences.py
       - src/jobsearch/formatage.py
     dependances:
       - actions_tri_et_suivi
@@ -399,6 +400,7 @@ fonctionnalites:
       - /annonce/{emp}/evaluer
     tests:
       - tests/test_evaluation.py
+      - tests/test_exigences.py
       - tests/test_formatage.py
       - tests/test_entretiens_et_utilitaires.py
       - tests/test_cas_limites_web.py
@@ -406,6 +408,7 @@ fonctionnalites:
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
     cas_limites:
       - Divergence note globale vs adéquation profil (arbitrage) ; catégories sans exigence dans l'annonce
+      - "Niveau des exigences (éliminatoire, complémentaire, atout) : marqueurs FR/EN/DE, contradictoires, faux amis, annonce vide ; éliminatoire non couverte qui plafonne le score de profil ; évaluation d'avant les niveaux"
       - Formatage d'annonces contenant balises HTML/scripts, entités ou texte vide
       - Évaluation d'une annonce inexistante ou sans texte
 

@@ -1,7 +1,7 @@
 """Note d'adéquation d'une annonce, par le moteur IA (Claude Code, abonnement de l'utilisateur).
 
 Pour chaque annonce à trancher : une note globale sur 100 (profil × annonce ×
-critères), l'adéquation du profil aux exigences en %, l'état de chaque
+critères), l'adéquation du profil aux exigences en % (le score de profil), l'état de chaque
 critère non négociable, l'analyse par catégorie (compétences, expérience, formation, langues :
 `adequation.py`), et les signaux d'une entreprise malsaine ou de
 conditions très contraignantes, cités mot pour mot dans l'annonce.
@@ -10,6 +10,11 @@ Le profil vient de la base Parcours de l'application (`parcours.py` : postes, pr
 réalisations, CV d'origine). Il passe en contexte de la tâche, identique pour toutes
 les annonces d'un passage : Claude Code le garde en cache. Les exigences et les extraits restent dans la langue
 de l'annonce : ce sont les mots-clés du CV et de la lettre.
+
+Chaque exigence porte son niveau : éliminatoire, complémentaire ou atout, lu d'abord dans les mots de
+l'annonce (« requis », « un atout », « nice to have »…), par `exigences.py`. Le score de profil se
+calcule ici, pas par l'IA : la couverture des exigences pondérée par leur niveau, plafonnée quand une
+exigence éliminatoire manque.
 
 L'avis — oui, peut-être ou non — se calcule ici, pas par l'IA : sur la moyenne de la note globale et
 de l'adéquation du profil (`avis`). Autour de 50 %, c'est oui ; un peu en dessous, ou quand les deux
@@ -25,15 +30,16 @@ trancher d'un clic depuis sa fiche. Le doute profite à l'annonce : il donne peu
 
 import hashlib
 import json
+from typing import Literal
 
 from pydantic import BaseModel, Field, create_model
 
-from . import adequation, moteur
+from . import adequation, exigences as exigences_mod, moteur
 from . import profil as profil_mod
 from .db import maintenant
 
 MODELE = moteur.MODELE
-VERSION = "5"            # à incrémenter quand la consigne change : les notes seront recalculées
+VERSION = "6"            # à incrémenter quand la consigne change : les notes seront recalculées
 PASSE_IA = 2             # la passe du pré-tri tenue par l'IA (0 et 1 : règles de prefilter.py)
 PERIMETRES = ("dans", "limite", "hors")
 
@@ -64,9 +70,13 @@ class Critere(BaseModel):
 
 
 class Exigence(BaseModel):
-    exigence: str = Field(description="exigence majeure, formulée dans la langue de l'annonce")
+    exigence: str = Field(description="exigence du poste, reprise mot pour mot de l'annonce, dans sa langue")
     couverture: str = Field(description="oui, partiel ou non")
     categorie: adequation.Cle = Field(description="la catégorie dont relève l'exigence")
+    niveau: Literal["eliminatoire", "complementaire", "atout"] = Field(
+        description="eliminatoire (l'annonce l'exige), complementaire (attendu sans plus), atout (souhaité, un plus)")
+    indice: str = Field(description="les mots exacts de l'annonce qui donnent ce niveau (« requis », « un atout », "
+                                    "« must », « von Vorteil »…), dans sa langue ; vide si l'annonce ne le dit pas")
     appui: str = Field(description="preuve du profil (P-xx, poste, certification) ou écart, en français ; vide si rien")
 
 
@@ -91,7 +101,8 @@ class Evaluation(BaseModel):
     perimetre_motif: str = Field(description="une phrase en français : quel métier l'annonce décrit, et pourquoi il est "
                                              "dans, à la limite ou hors des postes visés")
     note_globale: int = Field(description="0 à 100 : profil × annonce × critères")
-    adequation_profil: int = Field(description="0 à 100 : part des exigences majeures réellement couvertes par le profil")
+    adequation_profil: int = Field(description="0 à 100 : ton estimation de la part des exigences couvertes par le "
+                                               "profil ; l'application la recalcule selon le niveau de chaque exigence")
     pour: list[str] = Field(description="au plus 3 raisons concrètes de postuler, en français")
     contre: list[str] = Field(description="au plus 3 raisons concrètes de ne pas postuler, en français ; vide si aucune")
     arbitrage: str = Field(description="une phrase en français : ce qui doit faire trancher, surtout quand la note "
@@ -139,6 +150,7 @@ def consigne():
             if criteres else "chacun des critères non négociables du profil",
         "marche": " en " + region if region else "",
         "categories": adequation.REGLE,
+        "exigences": exigences_mod.REGLE,
         "oui": SEUIL_OUI,
     }
 
@@ -150,7 +162,7 @@ Règles :
 - Rien d'inventé. Une compétence ou un fait n'est couvert que s'il figure dans le profil ; cite la preuve (P-xx, poste, certification). Sinon c'est un écart, dis-le.
 - Les exigences et les extraits restent dans la langue de l'annonce, mot pour mot : ils serviront de mots-clés au CV et à la lettre. Tes explications sont en français.
 - note_globale (0-100) combine trois choses : l'adéquation du profil, le respect des critères non négociables de %(prenom)s, et l'intérêt du poste au regard de ses critères%(interet)s. Un critère non négociable clairement violé plafonne la note à 40. 80 et plus : à ne pas rater. 50-79 : à regarder. Moins de 40 : probablement non.
-- adequation_profil (0-100) : seulement la couverture des exigences majeures de l'annonce (3 à 6 exigences) par le profil, comme un recruteur la mesurerait.
+%(exigences)s
 %(categories)s
 - criteres : évalue %(criteres)s. « incertain » quand l'annonce ne permet pas de conclure.
 - alertes : seulement des signaux présents dans le texte, cités mot pour mot, qui font penser à une entreprise malsaine ou à des conditions très contraignantes : disponibilité permanente, heures supplémentaires attendues, astreintes, déplacements très fréquents, « résistance au stress » en exigence, poste fourre-tout (trois métiers en un), objectifs irréalistes, turnover ou poste republié, période d'essai ou clause anormale, rémunération floue ou à la commission, culture « famille » ou « hustle ». Aucune alerte si rien de tel n'apparaît : une liste vide est une bonne réponse. N'invente jamais un signal.
@@ -230,7 +242,8 @@ def evaluer(c, f, texte_profil, decisions=""):
     r = c.executer(tache(texte_profil, decisions), _annonce(f))
     ev = r.objet
     ev.note_globale = max(0, min(100, ev.note_globale))
-    ev.adequation_profil = max(0, min(100, ev.adequation_profil))
+    ev.exigences = exigences_mod.classer(ev.exigences, f.get("texte"))
+    ev.adequation_profil = max(0, min(100, exigences_mod.score(ev.exigences, defaut=ev.adequation_profil)))
     ev.categories = adequation.normaliser(ev.categories)
     propres = lambda points: [p.strip() for p in points or [] if p and p.strip()][:MAX_RAISONS]
     ev.pour, ev.contre, ev.arbitrage = propres(ev.pour), propres(ev.contre), (ev.arbitrage or "").strip()
@@ -319,8 +332,10 @@ def motif_hors_perimetre(ev):
 
 def motif_avis_non(ev):
     a = avis(ev.note_globale, ev.adequation_profil, ev.criteres)
-    return "Avis non : moyenne %d %% (note %d/100, profil %d %%)%s" % (
+    manquantes = exigences_mod.eliminatoires_manquantes(ev.exigences)
+    return "Avis non : moyenne %d %% (note %d/100, profil %d %%)%s%s" % (
         a["moyenne"], ev.note_globale, ev.adequation_profil,
+        " · éliminatoire non couvert : " + manquantes[0].exigence.strip()[:80] if manquantes else "",
         " · " + ev.arbitrage.strip()[:120] if (ev.arbitrage or "").strip() else "")
 
 

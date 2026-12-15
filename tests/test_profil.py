@@ -6,7 +6,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 from conftest import FIXTURES
-from jobsearch import config, coordonnees, dossier, evaluation, prefilter, profil
+from jobsearch import config, coordonnees, dossier, evaluation, exigences, prefilter, profil
 
 AVANT = json.loads((FIXTURES / "consignes_avant_profil.json").read_text(encoding="utf-8"))
 
@@ -21,13 +21,27 @@ def _lire(chemin):
 def test_consigne_de_notation_inchangee():
     # 20.11 : la classe A/B/C cède la place à l'avis oui / peut-être / non, tiré de la moyenne (oui dès
     # 50 %), et aux raisons pour, contre et à l'arbitrage. Le reste de la consigne ne bouge pas.
+    # 15.12 : chaque exigence porte son niveau (éliminatoire, complémentaire, atout) et le score de profil se
+    # calcule à partir d'elles (`exigences.py`) : la règle d'adequation_profil cède la place à exigences.REGLE.
+    ancienne = ("- adequation_profil (0-100) : seulement la couverture des exigences majeures de l'annonce "
+                "(3 à 6 exigences) par le profil, comme un recruteur la mesurerait.")
+    assert ancienne in AVANT["evaluation"]
     avant, _ = AVANT["evaluation"].replace("60-79 : à regarder. Moins de 60", "50-79 : à regarder. Moins de 40") \
-        .split("\n- classe_suggeree")
+        .replace(ancienne, exigences.REGLE).split("\n- classe_suggeree")
     consigne = evaluation.consigne()
     assert consigne.startswith(avant + "\n- L'avis se tire de la moyenne de note_globale et d'adequation_profil : 50 et plus, oui")
     assert "arbitrage" in consigne and consigne.endswith("Camille tranche.")
     schema, attendu = evaluation.modele().model_json_schema(), json.loads(json.dumps(AVANT["schema"]))
     del attendu["properties"]["classe_suggeree"]
+    nouveaux_exigence = {k: schema["$defs"]["Exigence"]["properties"].pop(k) for k in ("niveau", "indice")}
+    assert nouveaux_exigence["niveau"]["enum"] == list(exigences.CLES)
+    schema["$defs"]["Exigence"]["required"] = [k for k in schema["$defs"]["Exigence"]["required"]
+                                               if k not in nouveaux_exigence]
+    assert "recalcule" in schema["properties"].pop("adequation_profil")["description"]
+    attendu["properties"].pop("adequation_profil")
+    exigence = schema["$defs"]["Exigence"]["properties"]["exigence"]
+    assert "mot pour mot" in exigence["description"]   # la phrase de l'annonce s'y retrouve : son niveau aussi
+    attendu["$defs"]["Exigence"]["properties"]["exigence"] = exigence
     nouveaux = {k: schema["properties"].pop(k) for k in ("pour", "contre", "arbitrage")}
     assert schema["properties"] == attendu["properties"] and schema["$defs"] == attendu["$defs"]
     assert nouveaux["pour"]["type"] == "array" and nouveaux["arbitrage"]["type"] == "string"
@@ -50,6 +64,13 @@ def test_consigne_du_dossier_ne_change_qu_aux_endroits_voulus():
             t = t.replace(a, b)
         return t
     AVANT_ = {k: avec_parcours(v) for k, v in AVANT["pieces"].items()}
+    # 15.12 : les exigences de l'analyse sont classées par niveau, les mots-clés des éliminatoires d'abord.
+    niveaux = [("signaux culturels)", "signaux culturels ; classées éliminatoires, complémentaires et atouts comme dans "
+                "l'évaluation, avec le mot de l'annonce qui en décide : « requis », « un atout »…)"),
+               ("dans la langue de l'annonce, marqués", "dans la langue de l'annonce, ceux des exigences éliminatoires "
+                "d'abord, marqués")]
+    for a, b in niveaux:
+        AVANT_["analyse"] = AVANT_["analyse"].replace(a, b)
     assert pieces["analyse"] == AVANT_["analyse"]
     # 27.10 : deux pages pour le CV et guides de Harvard, ajoutés à la fin des consignes.
     ordre = (" (profil, compétences, expérience, formation, certifications, langues), une seule colonne",

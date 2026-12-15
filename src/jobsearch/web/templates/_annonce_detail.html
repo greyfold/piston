@@ -96,6 +96,11 @@
       {{ detail_avis(ev) }}
       <p class="petit muet ligne-carte">Angle : {{ ev.resultat.angle }} · évaluée le {{ ev.cree_le[:10] | date_fr(True) }}{% if f.texte_origine != "plateforme" %} · sur un résumé, pas l'original{% endif %}</p>
       {{ categories(ev) }}
+      {% set bilan = bilan_exigences(ev.resultat.exigences) %}
+      {% if bilan %}<p class="petit muet ligne-carte">Exigences couvertes : {% for b in bilan %}{{ b.libelle | lower }}s {{ b.couvertes }}{% if b.partielles %} (+{{ b.partielles }} en partie){% endif %} sur {{ b.total }}{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
+      {% for x in ev.resultat.exigences if x.niveau == "eliminatoire" and x.couverture == "non" %}
+      <div class="bandeau attention"><span class="point"></span><span>Exigence éliminatoire non couverte : <span{% if f.langue %} lang="{{ f.langue }}"{% endif %}>{{ x.exigence }}</span>{% if x.indice %} (« {{ x.indice }} »){% endif %}</span></div>
+      {% endfor %}
       {% if categories_adequation(ev.resultat) %}
       <details><summary class="petit">Atouts et écarts par catégorie{{ icone("chevron", "icone chevron") }}</summary>{{ detail_categories(ev) }}</details>
       {% endif %}
@@ -115,7 +120,7 @@
           {% for c in ev.resultat.criteres %}<tr><td class="petit">{{ c.critere }}</td><td><span class="puce {{ 'retard' if c.etat == 'ko' else 'B' if c.etat == 'ok' else '' }}">{{ c.etat }}</span></td><td class="petit">{{ c.note }}</td></tr>{% endfor %}
         </tbody></table></div>
         <div class="tableau"><table><tbody>
-          {% for x in ev.resultat.exigences %}<tr><td class="petit"{% if f.langue %} lang="{{ f.langue }}"{% endif %}>{{ x.exigence }}</td><td class="petit muet">{{ libelles_categories.get(x.categorie, "") }}</td><td><span class="puce {{ 'B' if x.couverture == 'oui' else 'retard' if x.couverture == 'non' else '' }}">{{ x.couverture }}</span></td><td class="petit">{{ x.appui }}</td></tr>{% endfor %}
+          {% for x in ev.resultat.exigences %}<tr><td class="petit"{% if f.langue %} lang="{{ f.langue }}"{% endif %}>{{ x.exigence }}</td><td>{% if x.niveau %}<span class="puce"{% if x.indice %} title="L'annonce dit « {{ x.indice }} »"{% endif %}>{{ libelles_niveaux.get(x.niveau, "") | lower }}</span>{% endif %}</td><td class="petit muet">{{ libelles_categories.get(x.categorie, "") }}</td><td><span class="puce {{ 'B' if x.couverture == 'oui' else 'retard' if x.couverture == 'non' else '' }}">{{ x.couverture }}</span></td><td class="petit">{{ x.appui }}</td></tr>{% endfor %}
         </tbody></table></div>
       </details>
     {% else %}<p class="petit muet ligne-carte">Pas encore évaluée.</p>{% endif %}
