@@ -89,7 +89,8 @@ h1, h2, h3, .marque, .chiffre b, .note-glob { font-family: var(--police-titres);
 .logo-marque::before { left: 0; width: .89em; height: .89em; background: var(--marque-rond); }
 .logo-marque::after { left: .4em; width: .74em; height: .74em; background: var(--marque-rond-2); opacity: var(--marque-opacite); }
 
-main { max-width: 1120px; margin: 0 auto; padding: 1.25rem 16px 4rem; }
+/* La colonne du contenu, sous l'en-tête : 1000 px au plus (marges comprises en plus), centrée. */
+main { max-width: calc(1000px + 32px); margin: 0 auto; padding: 1.25rem 16px 4rem; }
 
 /* Bandeau (Nexus Banner) : une ligne de texte, le sens tenu par son point ; seule l'erreur garde un fond. */
 .bandeau { border-radius: var(--rayon); padding: .15rem 0; margin-bottom: 1rem; display: flex; gap: .6rem; align-items: center;
@@ -818,7 +819,7 @@ button.interrupteur:focus-visible { outline: 2px solid var(--vert); outline-offs
    tête, puis les espaces de travail ; le lien « Réglages » en bas ; le lien ouvert porte la bordure verte.
    Sous 760 px, une barre en haut, en ligne. */
 body:has(> .menu-lateral) { display: grid; grid-template-columns: 15rem minmax(0, 1fr); align-items: start; }
-body:has(> .menu-lateral) > main { width: 100%; max-width: 1200px; padding: 1.75rem 2.5rem 4rem; }
+body:has(> .menu-lateral) > main { width: 100%; max-width: calc(1000px + 5rem); padding: 1.75rem 2.5rem 4rem; }
 .menu-lateral { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column;
   gap: 1rem; padding: 1rem .75rem 1.5rem 0; background: var(--surface); border-right: 1px solid var(--bord); }
 .tete-menu { display: flex; flex-direction: column; gap: .5rem; }
@@ -928,7 +929,7 @@ dialog.modale .depot { margin-top: 1rem; }
 
 /* Ton parcours et ce qui compte : entretiens guidés par l'IA (parcours.html, criteres_entretien.html) */
 .cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.parcours-page { max-width: 1120px; }
+.parcours-page { max-width: 1000px; }
 .tete-parcours { align-items: flex-start; margin-bottom: 1.25rem; }
 .tete-parcours .surtitre { margin: 0 0 .2rem; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--texte-3); }
 .tete-parcours .intro { color: var(--texte-2); margin: .35rem 0 0; max-width: 68ch; line-height: 1.5; }
@@ -1383,14 +1384,17 @@ form[data-postuler] { display: inline; margin: 0; }
 .citation-commentaire { margin: 0 0 .35rem; padding: .35rem .7rem; border-left: 3px solid var(--vert); color: var(--texte-2);
   font-size: .85rem; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .modale .citation-commentaire { margin-top: 1rem; -webkit-line-clamp: 6; }
-/* File des retouches (colonne de droite) : une carte par commentaire, le résultat replié sous « Voir la
-   retouche » ; non lu, le bord de la carte prend la couleur de l'action ; en attente, la carte s'efface. */
+/* File des retouches (sous l'aperçu) : une carte par commentaire, le résultat replié sous « Voir la retouche » ;
+   non lu, le bord de la carte prend la couleur de l'action ; en attente, la carte s'efface. Celles qui ont une bulle
+   sur l'aperçu n'y sont plus (elles s'ouvrent en fil) : vide, la file ne prend plus de place. Jamais `display: none`
+   sur elle : un fil ouvert depuis sa bulle y reste rangé, et serait masqué avec elle. */
 .file-retouches { display: flex; flex-direction: column; gap: .75rem; margin-bottom: 1rem; }
+.file-retouches:not(:has(> .carte-retouche:not([popover]))) { margin-bottom: 0; }
 .file-retouches > .carte-retouche { margin-bottom: 0; }
 .carte-retouche.non-lue { border-color: var(--vert); }
 .carte-retouche.en-attente { background: var(--surface-2); }
 .carte-retouche .tete { margin-bottom: .5rem; }
-.pile-puces { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+.pile-puces { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; align-items: center; }
 .texte-commentaire { margin: 0 0 .25rem; font-size: .9rem; overflow-wrap: anywhere; }
 .carte-retouche form { margin: 0; }
 .carte-retouche > .etat-tache { margin-top: .75rem; }
@@ -1399,23 +1403,53 @@ form[data-postuler] { display: inline; margin: 0; }
 .detail-retouche > .bandeau, .detail-retouche > .tableau { margin-top: .75rem; }
 .detail-retouche > .ligne-carte, .detail-retouche > .meta { margin-top: .6rem; }
 .detail-retouche > form .boutons { margin-top: .9rem; }
+.retouches-dossier { margin-top: 1.5rem; }
 
-/* Documents à gauche, retouches à droite dès que la zone fait 900 px (requête de conteneur : la page de l'annonce
-   comme le volet de détail) ; en dessous, les retouches passent sous l'aperçu. La colonne reste en vue pendant que
-   l'aperçu défile et défile seule si elle est plus haute que la fenêtre. */
-.documents-retouches { container-type: inline-size; }
-@container (min-width: 900px) {
-  .documents-retouches > .grille-retouches { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 1.5rem; align-items: start; }
-  .colonne-retouches { position: sticky; top: 1rem; max-height: calc(100dvh - 2rem); overflow-y: auto; overscroll-behavior: contain; }
-  .colonne-retouches .tableau th, .colonne-retouches .tableau td { padding: .75rem .9rem; }
+/* Bulle de retouche (Nexus Button, rond à icône seule) : posée sur l'aperçu au bord droit de la page, à la hauteur du
+   passage commenté ; elle ouvre le fil de la retouche. Pleine en --vert quand un résultat attend (non lu, à
+   valider), contour vert avec le .spinner pendant que l'IA travaille, neutre en attente. */
+.apercu[data-bulles] { position: relative; }
+.bulle-retouche { position: absolute; z-index: 2; right: .5rem; margin-top: -1rem; width: 2rem; height: 2rem;
+  padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px;
+  border: 1px solid var(--contour); background: var(--surface); color: var(--texte-2); box-shadow: 0 2px 8px rgba(0, 0, 0, .18);
+  transition: background-color 150ms ease-out, border-color 150ms ease-out, transform 100ms ease-out; }
+.bulle-retouche .icone { width: 1rem; height: 1rem; }
+.bulle-retouche:hover { border-color: var(--texte); color: var(--texte); }
+.bulle-retouche:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.bulle-retouche.a-voir { background: var(--vert); border-color: var(--vert); color: var(--sur-vert); }
+.bulle-retouche.a-voir:hover { background: var(--vert-survol); border-color: var(--vert-survol); color: var(--sur-vert); }
+.bulle-retouche.en-cours { border-color: var(--vert); }
+.bulle-retouche.en-cours > .spinner { width: 1rem; height: 1rem; margin: 0; }
+.bulle-retouche[aria-expanded="true"] { outline: 2px solid var(--vert); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .bulle-retouche { transition: none; } }
+/* Le passage d'une bulle survolée ou ouverte, surligné sur la page (calque de texte du PDF). */
+.calque-texte span.passage-marque { background: color-mix(in srgb, var(--vert) 22%, transparent); }
+
+/* Fil d'une retouche (Nexus Card, flottante comme le panneau du Nexus DropdownMenu) : la carte de la retouche,
+   ouverte depuis sa bulle à côté d'elle (popover, placé par champs.js) ; Échap ou un clic ailleurs la ferme. Sous
+   640 px, elle monte du bas de l'écran sur toute la largeur. */
+.carte-retouche[popover] { position: fixed; inset: auto; margin: 0; width: min(26rem, calc(100vw - 2rem));
+  max-height: min(80vh, 44rem); overflow-y: auto; overscroll-behavior: contain; color: var(--texte);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+.carte-retouche[popover]:popover-open { animation: menu-entree 180ms ease-out; }
+.fermer-fil { display: none; }
+.carte-retouche[popover] .fermer-fil { flex: none; display: inline-flex; padding: .3rem; margin: -.3rem -.4rem 0 .1rem; border: 0;
+  border-radius: 999px; background: none; color: var(--texte-3); }
+.carte-retouche[popover] .fermer-fil:hover { background: var(--surface-2); color: var(--texte); }
+.carte-retouche[popover] .fermer-fil:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.fermer-fil .icone { width: 1.1rem; height: 1.1rem; }
+@media (max-width: 640px) {
+  .carte-retouche[popover] { inset: auto 0 0 0; width: auto; max-height: 75vh; border-radius: var(--rayon) var(--rayon) 0 0; }
 }
+@media (prefers-reduced-motion: reduce) { .carte-retouche[popover]:popover-open { animation: none; } }
 
 /* Vue liste-détail (maquette Figma « Aujourd'hui — fenêtre Mac, trois volets ») : la liste à gauche, le détail de la
    ligne choisie à droite, chacun défile seul ; macros titre_liste / ligne_liste, partiel _volet_detail.html. Sous
    960 px, une seule colonne : la liste, ou le détail de la ligne choisie avec un retour vers elle. */
 body:has(> .menu-lateral) > main:has(> .liste-detail) { max-width: none; padding: 0; }
 .volet-liste { background: var(--surface); border-right: 1px solid var(--bord); padding-bottom: .75rem; }
-.volet-detail { min-width: 0; padding: 1.4rem 1.75rem 1.5rem; }
+/* Le contenu du volet tient dans la même colonne de 1000 px que les pages, centrée dans le volet. */
+.volet-detail { min-width: 0; padding: 1.4rem max(1.75rem, calc((100% - 1000px) / 2)) 1.5rem; }
 /* Au-dessus de 960 px, la vue tient dans la fenêtre : la page ne défile jamais (le menu reste en place), les deux
    volets prennent toute la hauteur, chacun avec sa barre de défilement (les bandeaux flottent par-dessus). */
 @media (min-width: 961px) {

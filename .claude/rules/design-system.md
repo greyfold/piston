@@ -63,8 +63,8 @@ interface qui ne les respecte pas est à refaire, même si elle « marche ».
 | Ombre des cartes | `--ombre` (nulle : la charte n'en veut pas) |
 
 - Tailles en `rem`/`em`, sur l'échelle déjà en usage (.72, .75, .78, .8, .82, .85, .88, .9, .92, .95, 1,
-  1.05, 1.15, 1.3, 1.45 rem). Hauteur des champs : 42px. Largeur du contenu : `main` (1120px, 40px de marge de
-  chaque côté à droite du menu), cartes à 20 × 24px d'intérieur, formulaires et
+  1.05, 1.15, 1.3, 1.45 rem). Hauteur des champs : 42px. Largeur du contenu : une colonne de 1000px au plus sous l'en-tête, sur toutes les pages
+  (`main`, et le contenu du volet de détail ; 40px de marge de chaque côté à droite du menu), cartes à 20 × 24px d'intérieur, formulaires et
   colonnes de lecture ~46–52rem, texte courant ≤ 72ch.
 - Points de rupture existants seulement : 560, 640, 760, 900, 960px.
 - **Mode sombre obligatoire** : un nouveau jeton se déclare dans `:root` **et** dans le bloc
