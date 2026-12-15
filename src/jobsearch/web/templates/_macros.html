@@ -510,6 +510,78 @@
 {% endcall %}
 {%- endmacro %}
 
+{# Ajouter une candidature spontanée : un employeur choisi, sans annonce. Les champs, partagés par la modale
+   (Aujourd'hui, Offres) et la page /offres/spontanee, qui reprend la saisie quand l'ajout est refusé. Employeur et
+   poste visé sont obligatoires ; le reste nourrit la lettre. #}
+{% macro champs_spontanee(saisi={}, p="ajout-spontanee") -%}
+<div class="grille-champs">
+  <div class="champ">
+    <label for="{{ p }}-entreprise">Employeur</label>
+    <input type="text" id="{{ p }}-entreprise" name="entreprise" required maxlength="200" value="{{ saisi.entreprise or '' }}">
+  </div>
+  <div class="champ">
+    <label for="{{ p }}-poste">Poste visé</label>
+    <input type="text" id="{{ p }}-poste" name="poste" required maxlength="200" value="{{ saisi.poste or '' }}" aria-describedby="{{ p }}-poste-aide">
+    <span class="aide" id="{{ p }}-poste-aide">Il devient le titre de ton CV.</span>
+  </div>
+  <div class="champ">
+    <label for="{{ p }}-lieu">Lieu (facultatif)</label>
+    <input type="text" id="{{ p }}-lieu" name="lieu" maxlength="200" value="{{ saisi.lieu or '' }}">
+  </div>
+  <div class="champ">
+    <label for="{{ p }}-langue">Langue de la candidature</label>
+    <select id="{{ p }}-langue" name="langue" class="sans-recherche" required>
+      {% for code, nom in (("fr", "Français"), ("de", "Allemand"), ("en", "Anglais")) %}
+      <option value="{{ code }}"{{ ' selected' if (saisi.langue or 'fr') == code }}>{{ nom }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="champ large">
+    <label for="{{ p }}-site">Site de l'employeur (facultatif)</label>
+    <input type="text" id="{{ p }}-site" name="site" inputmode="url" spellcheck="false" placeholder="https://…" value="{{ saisi.site or '' }}"
+           data-format="url" aria-describedby="{{ p }}-site-aide {{ p }}-site-erreur">
+    <p class="erreur-champ" id="{{ p }}-site-erreur" role="alert" hidden>Lien incomplet : https://… suivi d'un domaine comme exemple.ch.</p>
+    <span class="aide" id="{{ p }}-site-aide">L'IA y lit ce que fait l'employeur, pour adapter la lettre.</span>
+  </div>
+  <div class="champ">
+    <label for="{{ p }}-contact">Personne à qui écrire (facultatif)</label>
+    <input type="text" id="{{ p }}-contact" name="contact" maxlength="200" value="{{ saisi.contact or '' }}">
+  </div>
+  <div class="champ">
+    <label for="{{ p }}-envoi">Où envoyer (facultatif)</label>
+    <input type="text" id="{{ p }}-envoi" name="envoi" spellcheck="false" placeholder="E-mail ou lien du formulaire" value="{{ saisi.envoi or '' }}">
+  </div>
+  <div class="champ large">
+    <label for="{{ p }}-pourquoi">Pourquoi cet employeur (facultatif)</label>
+    <textarea id="{{ p }}-pourquoi" name="pourquoi" rows="4" maxlength="2000" aria-describedby="{{ p }}-pourquoi-aide">{{ saisi.pourquoi or '' }}</textarea>
+    <span class="aide" id="{{ p }}-pourquoi-aide">Ce qui t'attire chez lui : la lettre s'en sert, sans rien inventer.</span>
+  </div>
+</div>
+{%- endmacro %}
+
+{# La modale « Candidature spontanée », une fois par page, à côté de modale_annonce ; elle s'ouvre depuis menu_ajout. #}
+{% macro modale_spontanee() -%}
+{% call modale_ajout("ajout-spontanee", "Candidature spontanée", "/offres/spontanee", libelle="Créer la candidature",
+     occupe="Création de la candidature…", vide_desactive=true,
+     texte="Sans annonce : elle est retenue tout de suite et son dossier se prépare.") %}
+  {{ champs_spontanee() }}
+{% endcall %}
+{%- endmacro %}
+
+{# Menu « Ajouter » (Nexus DropdownMenu, déclencheur à libellé) : un bouton « Ajouter » qui déplie deux choix, une
+   annonce trouvée ailleurs ou une candidature spontanée ; chacun ouvre sa modale (modale_annonce,
+   modale_spontanee, à poser une fois dans la page). `classe` : celle du bouton, comme pour bouton_ajout. Un clic à
+   côté, un choix ou Échap le referme (base.html). #}
+{% macro menu_ajout(classe="discret petit", id="menu-ajout") -%}
+<div class="menu-ajout" data-menu-ajout>
+  <button type="button" class="{{ classe }} bouton-ajout" aria-expanded="false" aria-controls="{{ id }}">{{ icone("plus") }}<span>Ajouter</span>{{ icone("chevron", "icone chevron") }}</button>
+  <div class="panneau-menu" id="{{ id }}" hidden>
+    <button type="button" class="element-menu" data-ouvrir-modale="ajout-annonce" aria-haspopup="dialog" aria-controls="ajout-annonce">{{ icone("dossier") }}<span>Une annonce</span></button>
+    <button type="button" class="element-menu" data-ouvrir-modale="ajout-spontanee" aria-haspopup="dialog" aria-controls="ajout-spontanee">{{ icone("envoyer") }}<span>Candidature spontanée</span></button>
+  </div>
+</div>
+{%- endmacro %}
+
 {# Avancement du démarrage de la machine virtuelle (Stepper et progression Nexus) : les étapes, la barre,
    l'étape en cours et le temps qui reste, d'après `vm.avancement` (`a`). base.html le tient à jour toutes les
    3 s ([data-avancement-vm]) ; `fin` dit quoi faire quand une étape se termine : « recharger » la page, ou

@@ -285,8 +285,10 @@ def a_evaluer(reg, statuts=("nouvelle", "A", "B", "retenue"), texte_profil=None)
     _schema(reg)
     texte_profil = texte_profil if texte_profil is not None else profil()
     faites = {r[0]: r[1] for r in reg.cx.execute("SELECT empreinte, empreinte_entree FROM evaluations")}
+    from .spontanee import est_spontanee         # sans annonce, rien à noter
     return [f for f in reg.liste(list(statuts))
-            if f.get("texte") and faites.get(f["empreinte"]) != empreinte_entree(f, texte_profil)]
+            if f.get("texte") and not est_spontanee(f)
+            and faites.get(f["empreinte"]) != empreinte_entree(f, texte_profil)]
 
 
 def enregistrer(reg, f, ev, usage, texte_profil):

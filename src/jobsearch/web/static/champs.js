@@ -704,7 +704,8 @@
   });
 
   /* ------------------------------------------------- Envoi désactivé sans saisie valide */
-  // form[data-vide-desactive] : le bouton d'envoi reste désactivé tant qu'aucun champ texte n'est rempli, ou
+  // form[data-vide-desactive] : le bouton d'envoi reste désactivé tant qu'aucun champ texte n'est rempli (tant
+  // qu'un champ [required] est vide, s'il y en a), ou
   // qu'un champ [data-format="url"] rempli n'est pas un lien complet (même règle que URL_VALIDE, ajout.py).
   // L'erreur (#id-erreur) s'affiche en quittant le champ et disparaît dès que le lien est bon.
   var LIEN = /^https?:\/\/(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(:\d+)?([\/?#]\S*)?$/i;
@@ -720,8 +721,10 @@
       if (erreur && (montrer || !ko)) erreur.hidden = !ko;
     }
     function verifier() {
-      var champs = form.querySelectorAll('input[type="text"], input:not([type]), textarea');
-      var rempli = Array.prototype.some.call(champs, function (c) { return c.value.trim(); });
+      // Avec des champs [required] (candidature spontanée) : tous remplis ; sans : au moins un champ texte.
+      var requis = form.querySelectorAll('input[required], textarea[required]');
+      var champs = requis.length ? requis : form.querySelectorAll('input[type="text"], input:not([type]), textarea');
+      var rempli = Array.prototype[requis.length ? "every" : "some"].call(champs, function (c) { return c.value.trim(); });
       envoi.disabled = !rempli || !Array.prototype.every.call(liens, lienValide);
     }
     liens.forEach(function (c) {
