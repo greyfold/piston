@@ -370,7 +370,7 @@ def test_le_titre_accorde_reste_le_titre_de_l_annonce(cv, annonce_, ok):
 
 
 @pytest.mark.parametrize("civilite, attendu", [("Madame", "Cheffe de projet"), ("Monsieur", "Chef de projet"),
-                                               ("Mx", "forme épicène")])
+                                               ("Neutre", "forme épicène")])
 def test_l_accord_suit_la_civilite(civilite, attendu):
     profil._poser_civilite(p := profil.charger(), civilite)
     profil.ecrire(p)
@@ -394,15 +394,15 @@ def test_l_accueil_pose_la_civilite(monkeypatch):
     assert "civilite" not in profil.identite()
     profil.enregistrer_recherche("fixe", "Cheffe de projet", ["VD"])                     # question non posée
     assert "civilite" not in profil.identite()
-    with pytest.raises(profil.ProfilInvalide, match="forme d'intitulé"):
+    with pytest.raises(profil.ProfilInvalide, match="civilité proposée"):
         profil.enregistrer_recherche("fixe", "Cheffe de projet", ["VD"], civilite="Madame la Présidente")
 
 
 def test_la_civilite_ne_masque_pas_l_identite_lue_ailleurs(tmp_path, monkeypatch):
     p = {}
     monkeypatch.setattr(profil, "identite", lambda q=None: (q or {}).get("identite") or {"prenom": "Alex", "nom": "Test"})
-    profil._poser_civilite(p, "Mx")
-    assert p["identite"] == {"prenom": "Alex", "nom": "Test", "civilite": "Mx"}
+    profil._poser_civilite(p, "Neutre")
+    assert p["identite"] == {"prenom": "Alex", "nom": "Test", "civilite": "Neutre"}
 
 
 # --- Tableau de bord ------------------------------------------------------------------------
@@ -635,3 +635,14 @@ def test_accueil_demande_la_civilite(web):
     profil.ecrire(p)
     page = web.get("/bienvenue/recherche").text
     assert 'name="civilite" value="Madame"' in page and "Ne pas préciser" in page
+    # Le même champ que le profil, avec les mêmes mots : « Civilité », Madame, Monsieur, Neutre ; plus de « Mx ».
+    assert "<legend>Civilité" in page and 'value="Neutre"' in page and "Mx" not in page
+    assert "au féminin ou au masculin" not in page
+
+
+def test_l_ancienne_civilite_mx_se_relit_en_neutre():
+    p = profil.charger()
+    profil._poser_civilite(p, "Mx")
+    profil.ecrire(p)
+    profil.charger.cache_clear()
+    assert profil.identite()["civilite"] == "Neutre" and profil.accord() == "neutre"

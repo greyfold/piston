@@ -2664,9 +2664,8 @@ async def demarrage_redemarrer_ordinateur():
 ORDRE_ACCUEIL = ["recherche", "sources", "ia", "offres"]
 
 
-# « Tes intitulés de poste » : la civilité du profil (identite.civilite), dite par ce qu'elle change dans le CV.
-CIVILITES_ACCUEIL = (("Madame", "Au féminin"), ("Monsieur", "Au masculin"), ("Mx", "Forme neutre"),
-                     ("", "Ne pas préciser"))
+# « Civilité » : le même champ que le profil (identite.civilite), avec les mêmes choix.
+CIVILITES_ACCUEIL = tuple((c, c) for c in profil_mod.CIVILITES) + (("", "Ne pas préciser"),)
 
 
 def _recherche_faite(p=None):
@@ -2724,7 +2723,7 @@ def bienvenue_recherche(request: Request):
     p = profil_mod.charger()
     o = profil_mod.objectifs_rythme()
     return _page_accueil(request, "recherche", objectifs=profil_mod.OBJECTIFS, objectif=profil_mod.objectif(p),
-                         civilite=profil_mod.identite(p).get("civilite") or "", civilites=CIVILITES_ACCUEIL,
+                         civilite=profil_mod.identite(p).get("civilite") or "", civilites=CIVILITES_ACCUEIL, aide_civilite=profil_mod.AIDE_CIVILITE,
                          rythme="oui" if any(o.values()) else "non", semaine=o["semaine"] or "", mois=o["mois"] or "",
                          poste=next((x["intitule"] for x in profil_mod.postes_saisis(p)), ""),
                          cantons_choisis=profil_mod.lire(p, "recherche.cantons") or [],
@@ -2750,7 +2749,7 @@ def _bienvenue_recherche_enregistrer(request, form):
                                          form.get("civilite"))
     except profil_mod.ProfilInvalide as e:
         return _page_accueil(request, "recherche", objectifs=profil_mod.OBJECTIFS, objectif=form.get("objectif") or "fixe",
-                             civilite=form.get("civilite") or "", civilites=CIVILITES_ACCUEIL,
+                             civilite=form.get("civilite") or "", civilites=CIVILITES_ACCUEIL, aide_civilite=profil_mod.AIDE_CIVILITE,
                              rythme=choix or "non", semaine=semaine, mois=mois,
                              poste=form.get("poste") or "", cantons_choisis=form.getlist("cantons"),
                              cantons=pays.CANTONS, romands=pays.CANTONS_ROMANDS,

@@ -93,7 +93,14 @@ def niveau_langue(v):
 
 
 # Civilités proposées ; elles disent aussi comment accorder les intitulés de poste et la lettre (`accord`).
-CIVILITES = ("Madame", "Monsieur", "Mx")
+# « Neutre » : ni Madame ni Monsieur. Elle s'appelait « Mx » (forme anglaise, peu comprise) : relue en « Neutre ».
+CIVILITES = ("Madame", "Monsieur", "Neutre")
+ANCIENNES_CIVILITES = {"Mx": "Neutre"}
+
+# Ce que la civilité change, dit au profil comme à l'accueil (« Ta recherche »).
+AIDE_CIVILITE = ("Accorde les intitulés de poste de tes CV et de tes lettres : « Cheffe de projet » avec Madame, "
+                 "« Chef de projet » avec Monsieur, une forme sans genre avec Neutre (« Spécialiste », « Chef·fe de "
+                 "projet »). L'IA ne reçoit que la forme à employer. Reprise aussi dans les listes « Civilité » des formulaires qui la proposent.")
 
 ETAPES = [
     {"id": "identite", "titre": "Identité",
@@ -103,9 +110,7 @@ ETAPES = [
      "champs": [
          champ("identite.civilite", "Civilité", type="choix", choix=list(CIVILITES),
                vide="Ne pas préciser",
-               aide="Accorde les intitulés de poste de tes CV et tes lettres (« Cheffe de projet », « Chef de "
-                    "projet » ; Mx : forme neutre) : l'IA ne reçoit que la forme à employer. Reprise aussi dans les "
-                    "listes « Civilité » des formulaires qui la proposent."),
+               aide=AIDE_CIVILITE),
          champ("identite.prenom", "Prénom", requis=True),
          champ("identite.nom", "Nom", requis=True),
          champ("identite.adresse", "Rue et numéro"),
@@ -332,14 +337,13 @@ def objectif(p=None):
 def enregistrer_recherche(valeur_objectif, poste, cantons, rythme=None, civilite=None):
     """L'écran « Ta recherche » de l'accueil : un intitulé, des cantons, un objectif. `rythme` : la
     réponse à « As-tu un nombre de postulations à atteindre ? », (semaine, mois) si oui, ("", "") si
-    non, None si la question n'a pas été posée (les objectifs restent tels quels). `civilite` : la réponse à
-    « Tes intitulés de poste, au féminin ou au masculin ? » (CIVILITES, "" pour ne pas préciser), None si
-    la question n'a pas été posée."""
+    non, None si la question n'a pas été posée (les objectifs restent tels quels). `civilite` : la civilité
+    du profil (CIVILITES, "" pour ne pas préciser), None si la question n'a pas été posée."""
     o = next((x for x in OBJECTIFS if x["valeur"] == valeur_objectif), None)
     poste = re.sub(r"\s+", " ", str(poste or "")).strip()
     cantons = [c for c in dict.fromkeys(str(x).upper() for x in cantons or []) if c in pays.CANTONS]
     erreurs = [m for m, ok in (("l'objectif", o), ("le poste recherché", poste), ("au moins un canton", cantons),
-                                ("une forme d'intitulé proposée", civilite is None or civilite in CIVILITES + ("",)))
+                                ("une civilité proposée", civilite is None or civilite in CIVILITES + ("",)))
                if not ok]
     if erreurs:
         raise ProfilInvalide("à choisir : " + ", ".join(erreurs))
@@ -957,6 +961,9 @@ def _lire():
     d = yaml.safe_load(texte) or {}
     for cle in OBSOLETES:
         _retirer(d, cle)
+    civ = lire(d, "identite.civilite")
+    if civ in ANCIENNES_CIVILITES:
+        _poser(d, "identite.civilite", ANCIENNES_CIVILITES[civ])
     return d
 
 
@@ -1073,7 +1080,7 @@ def appliquer(defauts, fichier, p=None):
 
 
 # La civilité du profil (CIVILITES, plus haut) dit aussi comment accorder les intitulés de poste et la lettre.
-ACCORDS_CIVILITE = {"Madame": "feminin", "Monsieur": "masculin", "Mx": "neutre"}
+ACCORDS_CIVILITE = {"Madame": "feminin", "Monsieur": "masculin", "Neutre": "neutre"}
 
 
 def accord(p=None):

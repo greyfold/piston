@@ -295,6 +295,14 @@ def test_profil_complete_sans_rien_ecraser(reg, tmp_path):
     assert any("Italien" in l for l in p["dossier"]["langues"])
 
 
+
+def test_profil_ancienne_civilite_mx_reprise_en_neutre(reg, tmp_path):
+    p = profil.charger()
+    profil._poser_civilite(p, "")
+    profil.ecrire(p)
+    reprise.reprendre(_export(tmp_path, profil_={"identite": {"civilite": "Mx"}}), reg, parcours_mode="non")
+    assert profil.charger()["identite"]["civilite"] == "Neutre"
+
 def test_profil_reconnait_ses_lignes_sous_un_autre_nom():
     profil.ecrire(dict(profil.charger(), dossier={
         "certifications": ["Scrum Product Owner | Scrum Org | 2021"], "langues": ["English | Courant (C1)"],
