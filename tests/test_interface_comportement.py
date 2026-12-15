@@ -1161,3 +1161,67 @@ def test_connexion_ia_copier_le_lien(navigateur, reg, tmp_path, monkeypatch):
             assert not erreurs["console"] and not erreurs["page"], erreurs
         finally:
             context.close()
+
+
+def test_bouton_en_cours_pendant_l_envoi(navigateur, reg, tmp_path, monkeypatch):
+    """Bouton en cours (`button.occupe`, base.html) : tout bouton qui envoie un formulaire est bloqué avec son
+    indicateur, à la place de son icône, jusqu'à la page suivante ; sa valeur part avec l'envoi et un second
+    clic ne renvoie rien. Ce que le JS envoie lui-même (preventDefault), une modale qui se ferme et
+    l'interrupteur restent tels quels."""
+    envois = []
+
+    def sans_page_suivante(route):
+        # 204 : le navigateur reste sur la page, comme pendant une réponse lente, et le bouton reste « en cours ».
+        envois.append(route.request.post_data or "")
+        route.fulfill(status=204, body="")
+
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.route("**/essai-lent", sans_page_suivante)
+            page.goto(f"{srv.url}/", wait_until="networkidle")
+            page.evaluate("""() => {
+              const icone = document.querySelector("svg.icone");
+              document.querySelector("main").insertAdjacentHTML("beforeend", `
+                <form id="lent" method="post" action="/essai-lent"><button class="avec-icone" name="type" value="go">
+                  <span>Envoyer</span></button></form>
+                <form id="js" method="post" action="/essai-js"><button>Par le JS</button></form>
+                <form id="bascule" method="post" action="/essai-bascule"><button class="interrupteur" role="switch"
+                  aria-checked="false">Bascule</button></form>
+                <dialog id="essai-modale"><form method="dialog"><button>Fermer</button></form></dialog>`);
+              document.querySelector("#lent button").prepend(icone.cloneNode(true));
+              document.getElementById("js").addEventListener("submit", e => e.preventDefault());
+              document.getElementById("bascule").addEventListener("submit", e => e.preventDefault());
+              document.getElementById("essai-modale").showModal();
+            }""")
+
+            # Modale qui se ferme : rien ne tourne.
+            page.locator("#essai-modale button").click()
+            expect(page.locator("#essai-modale")).not_to_be_visible()
+            assert "occupe" not in (page.locator("#essai-modale button").get_attribute("class") or "")
+
+            # Envoyé par le JS de la page, ou interrupteur : le bouton reste tel quel.
+            for sel in ("#js button", "#bascule button"):
+                page.locator(sel).click()
+                page.wait_for_timeout(50)
+                assert page.locator(sel).is_enabled()
+                assert page.locator(sel).get_attribute("aria-busy") is None
+
+            # Envoi en cours : bloqué, indicateur à la place de l'icône, valeur du bouton envoyée, une seule fois.
+            # Playwright attend sans fin une navigation que le 204 annule : le bouton se lit par le script.
+            page.locator("#lent button").click(no_wait_after=True)
+            page.wait_for_timeout(300)
+            lire = """() => {
+              const b = document.querySelector('#lent button'), i = b.querySelector('svg.icone');
+              return {occupe: b.classList.contains('occupe'), busy: b.getAttribute('aria-busy'), bloque: b.disabled,
+                      texte: b.textContent.trim(), indicateur: getComputedStyle(b, '::before').content,
+                      icone: getComputedStyle(i).display};
+            }"""
+            assert page.evaluate(lire) == {"occupe": True, "busy": "true", "bloque": True, "texte": "Envoyer",
+                                           "indicateur": '""', "icone": "none"}
+            page.evaluate("() => document.querySelector('#lent button').click()")
+            page.wait_for_timeout(200)
+            assert envois == ["type=go"]
+            assert not erreurs["page"]
+        finally:
+            context.close()

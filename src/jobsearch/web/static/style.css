@@ -430,7 +430,8 @@ nav.onglets-annonce a:hover { text-decoration: none; color: var(--texte); }
 .prepa blockquote p:last-child { margin-bottom: 0; }
 .entretien-prochain.proche { border-color: var(--vert); box-shadow: inset 3px 0 0 var(--vert); }
 
-/* Bouton Claude pendant la session : bloqué, avec un indicateur qui tourne. */
+/* Bouton en cours (Nexus Button, état loading) : bloqué, avec un indicateur qui tourne, de l'envoi d'un formulaire
+   à la page suivante (base.html) ou pendant une session de l'IA ; l'indicateur prend la place de l'icône. */
 button:disabled { cursor: not-allowed; opacity: .6; }
 button.occupe { cursor: progress; opacity: .85; display: inline-flex; align-items: center; gap: .45em; }
 button.go:disabled:hover { background: var(--vert); }
@@ -439,6 +440,7 @@ button.occupe::before {
   border: 2px solid currentColor; border-right-color: transparent; animation: tourne .8s linear infinite;
 }
 @keyframes tourne { to { transform: rotate(360deg); } }
+button.occupe > .icone { display: none; }
 @media (prefers-reduced-motion: reduce) { button.occupe::before { animation-duration: 2.4s; } }
 .echec-tache { display: inline-block; font-size: .82rem; font-weight: 600; color: var(--alerte); background: var(--alerte-pale); border-radius: 999px; padding: .25rem .6rem; }
 .puce.etat-tache { white-space: normal; max-width: 100%; }
