@@ -194,16 +194,29 @@ document.querySelectorAll("[data-recharger]").forEach(function (el) {
   setTimeout(function () { location.replace(location.pathname + location.hash); }, 1000 * el.dataset.recharger);
 });
 
-// Bouton Claude : bloqué avec son indicateur dès le clic, le temps que la session démarre.
-document.querySelectorAll("form[data-occupe]").forEach(function (form) {
-  form.addEventListener("submit", function (ev) {
-    var b = ev.submitter || form.querySelector('button:not([type="button"])');   // pas « Annuler » d'une modale
-    if (!b || b.disabled) return;
-    b.dataset.libelle = b.textContent;
-    b.textContent = form.dataset.occupe;
+// Bouton en cours (button.occupe) : tout bouton qui envoie un formulaire est bloqué avec son indicateur dès le
+// clic, jusqu'à la page suivante ; on voit que l'action est partie, et un second clic ne la relance pas.
+// `data-occupe` sur le formulaire remplace aussi le libellé (« Claude démarre… »). Laissés tels quels : ce que
+// le JS de la page envoie lui-même (preventDefault : il montre sa propre attente), un formulaire qui s'ouvre
+// ailleurs (target), une modale qui se ferme (method="dialog") et l'interrupteur (role="switch").
+document.addEventListener("submit", function (ev) {
+  var form = ev.target, b = ev.submitter;
+  setTimeout(function () {                            // après tous les écouteurs : l'envoi est-il vraiment parti ?
+    if (ev.defaultPrevented || !b || b.disabled || b.tagName !== "BUTTON" || b.matches('[role="switch"]')) return;
+    if ((b.getAttribute("formmethod") || form.getAttribute("method") || "").toLowerCase() === "dialog") return;
+    if (b.getAttribute("formtarget") || form.getAttribute("target")) return;
+    if (form.dataset.occupe) { b.dataset.libelle = b.textContent; b.textContent = form.dataset.occupe; }
     b.classList.add("occupe");
     b.setAttribute("aria-busy", "true");
-    setTimeout(function () { b.disabled = true; });   // une fois l'envoi parti : un second clic ne relance rien
+    b.disabled = true;                                // l'envoi est parti avec la valeur du bouton
+  });
+});
+// Retour arrière (page gardée en mémoire par le navigateur) : les boutons bloqués à l'envoi reviennent.
+window.addEventListener("pageshow", function (ev) {
+  if (!ev.persisted) return;
+  document.querySelectorAll("button.occupe[aria-busy]:not([data-suivi-tache])").forEach(function (b) {
+    if (b.dataset.libelle) { b.textContent = b.dataset.libelle; delete b.dataset.libelle; }
+    b.classList.remove("occupe"); b.removeAttribute("aria-busy"); b.disabled = false;
   });
 });
 // Confirmation d'une action destructrice (macro confirmation, Nexus Modal) : le formulaire du bouton est
