@@ -91,7 +91,7 @@
     {% if evaluation_en_cours %}
       <p class="muet" role="status" data-recharger="10">Évaluation en cours : la note s'affichera ici d'elle-même.</p>
     {% elif ev %}
-      {{ notes(ev) }}
+      {{ notes(ev, "detail", f.langue) }}
       <p class="resume-evaluation">{{ ev.resultat.resume }}</p>
       {{ detail_avis(ev) }}
       <p class="petit muet ligne-carte">Angle : {{ ev.resultat.angle }} · évaluée le {{ ev.cree_le[:10] | date_fr(True) }}{% if f.texte_origine != "plateforme" %} · sur un résumé, pas l'original{% endif %}</p>
@@ -105,16 +105,6 @@
       <details><summary class="petit">Atouts et écarts par catégorie{{ icone("chevron", "icone chevron") }}</summary>{{ detail_categories(ev) }}</details>
       {% endif %}
       {{ alertes(ev) }}
-      {% set sal = ev.resultat.salaire %}
-      {% if sal %}
-      <div class="bloc-salaire">
-        <b>Salaire {{ "indiqué" if sal.annonce_l_indique else "estimé" }} :</b>
-        {{ "{:,}".format(sal.minimum).replace(",", "’") }} – {{ "{:,}".format(sal.maximum).replace(",", "’") }} CHF brut par an à 100 %
-        <span class="muet">(confiance {{ sal.confiance }})</span>
-        {% if sal.extrait %}<q{% if f.langue %} lang="{{ f.langue }}"{% endif %}>{{ sal.extrait }}</q>{% endif %}
-        <div class="petit muet">{{ sal.raisonnement }}</div>
-      </div>
-      {% endif %}
       <details class="detail-criteres"><summary class="petit">Critères et exigences{{ icone("chevron", "icone chevron") }}</summary>
         <div class="tableau"><table><tbody>
           {% for c in ev.resultat.criteres %}<tr><td class="petit">{{ c.critere }}</td><td><span class="puce {{ 'retard' if c.etat == 'ko' else 'B' if c.etat == 'ok' else '' }}">{{ c.etat }}</span></td><td class="petit">{{ c.note }}</td></tr>{% endfor %}

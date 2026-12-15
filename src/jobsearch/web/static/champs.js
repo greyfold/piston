@@ -695,6 +695,29 @@
     var champ = focus && bloc.querySelector("input, textarea, select");
     if (champ) champ.focus();
   }
+  // Info d'un chiffre clé (macro info_chiffre) : la carte s'ouvre sous son icône, alignée sur elle sans sortir
+  // de la fenêtre, et la suit au défilement. Sous 640 px, le CSS la pose en bas de l'écran.
+  document.querySelectorAll(".bulle-info[popover]").forEach(function (carte) {
+    var icone = document.querySelector('[popovertarget="' + carte.id + '"]');
+    if (!icone) return;
+    function placer() {
+      var s = carte.style;
+      if (window.matchMedia("(max-width: 640px)").matches) { s.top = s.left = ""; return; }
+      // Avant l'ouverture, la carte n'a pas encore de taille : sa largeur du CSS (26rem au plus), et dessous.
+      var b = icone.getBoundingClientRect(), l = carte.offsetWidth || Math.min(416, window.innerWidth - 32),
+          h = carte.offsetHeight;
+      s.left = Math.max(16, Math.min(b.left - 12, window.innerWidth - l - 16)) + "px";
+      s.top = (b.bottom + 8 + h > window.innerHeight - 16 && b.top - 8 - h > 16 ? b.top - 8 - h : b.bottom + 8) + "px";
+    }
+    carte.addEventListener("beforetoggle", function (ev) { if (ev.newState === "open") placer(); });
+    carte.addEventListener("toggle", function (ev) {
+      var ouvert = ev.newState === "open";
+      if (ouvert) placer();
+      window[ouvert ? "addEventListener" : "removeEventListener"]("scroll", placer, true);
+      window[ouvert ? "addEventListener" : "removeEventListener"]("resize", placer);
+    });
+  });
+
   document.querySelectorAll("[data-afficher]").forEach(function (b) {
     b.addEventListener("click", function () { afficher(b.dataset.afficher, true); });
   });

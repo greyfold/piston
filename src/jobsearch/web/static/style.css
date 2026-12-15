@@ -111,13 +111,18 @@ main { max-width: calc(1000px + 32px); margin: 0 auto; padding: 1.25rem 16px 4re
 /* Chiffre clé (Nexus Stat) : sans cadre, le chiffre et son libellé posés sur le fond. */
 .chiffre { padding: .25rem 0; }
 .chiffre b { display: block; font-size: 1.35rem; font-variant-numeric: tabular-nums; }
-.chiffre span { color: var(--texte-3); font-size: .82rem; }
+.chiffre > span { color: var(--texte-3); font-size: .82rem; }
+/* Chiffres d'une évaluation (macro `notes`) : trois colonnes égales sur toute la largeur, même sans salaire. */
+.chiffres.trois { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: .6rem; }
+.chiffres.trois .chiffre b { white-space: nowrap; }
+.chiffres.trois .chiffre b small { white-space: normal; }
+@media (max-width: 560px) { .chiffres.trois .chiffre b { font-size: 1.15rem; } }
 .chiffre.chaud b { color: var(--alerte); }
 .chiffre.atteint b { color: var(--vert-fonce); }
 /* Chiffre clé qui mène à sa section (tableau de bord) : il remplace le compteur du titre de la section. */
 a.chiffre { display: block; color: inherit; text-decoration: none; transition: transform .15s ease-out; }
 a.chiffre:hover { text-decoration: none; transform: translateY(-1px); }
-a.chiffre:hover span { color: var(--texte); text-decoration: underline; }
+a.chiffre:hover > span { color: var(--texte); text-decoration: underline; }
 a.chiffre:active { transform: translateY(0); }
 a.chiffre:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { a.chiffre { transition: none; } a.chiffre:hover { transform: none; } }
@@ -277,21 +282,15 @@ dl.champs dd { margin: 0; overflow-wrap: anywhere; }
 .etat-vide .bouton .icone { width: 1rem; height: 1rem; }
 code { font-size: .85em; background: var(--surface-2); padding: .05rem .3rem; border-radius: 4px; }
 
-.notes { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .6rem; }
 .note-glob { font-weight: 700; font-size: 1.05rem; font-variant-numeric: tabular-nums; color: var(--texte-2); }
 .note-glob small { font-size: .7em; font-weight: 500; color: var(--texte-3); margin-left: 1px; }
 .note-glob.haute, .note-glob.haute small { color: var(--lien); }
 .note-glob.moyenne { color: var(--texte-2); }
-.note-profil { font-size: .85rem; font-weight: 600; color: var(--texte-2); font-variant-numeric: tabular-nums; }
 .alertes { margin-top: .6rem; background: var(--alerte-pale); color: var(--alerte); border-radius: var(--rayon-champ); padding: .5rem .7rem; font-size: .86rem; }
 .alertes ul { margin: .3rem 0 0; padding-left: 1.1rem; }
 .alertes li { margin: .2rem 0; color: var(--texte); }
 .alertes li.forte::marker { color: var(--alerte); }
 .alertes q { display: block; color: var(--texte-2); font-style: italic; }
-.salaire { font-size: .85rem; font-weight: 600; color: var(--marine); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.salaire small { font-weight: 500; color: var(--texte-3); margin-left: .15rem; }
-.bloc-salaire { margin-top: .6rem; padding: .5rem .7rem; border-radius: var(--rayon-champ); background: var(--surface-2); font-size: .9rem; }
-.bloc-salaire q { display: block; font-style: italic; color: var(--texte-2); margin-top: .2rem; }
 select { max-width: 100%; text-overflow: ellipsis; }
 .carte { min-width: 0; overflow-wrap: anywhere; }
 .boutons > select, .boutons > .liste-recherche { flex: 1 1 200px; }
@@ -1458,6 +1457,27 @@ form[data-postuler] { display: inline; margin: 0; }
   .carte-retouche[popover] { inset: auto 0 0 0; width: auto; max-height: 75vh; border-radius: var(--rayon) var(--rayon) 0 0; }
 }
 @media (prefers-reduced-motion: reduce) { .carte-retouche[popover]:popover-open { animation: none; } }
+
+/* Info d'un chiffre clé (Nexus Card flottante, comme le fil d'une retouche ; macro `info_chiffre`) : l'icône
+   « info » après le libellé ouvre une carte (popover, placée sous l'icône par champs.js) qui détaille le chiffre.
+   Sous 640 px, elle monte du bas de l'écran sur toute la largeur. */
+.info-chiffre { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  width: 1.5rem; height: 1.5rem; min-height: 0; padding: 0; margin: -.2rem 0 0 .15rem; border: 0; border-radius: 999px;
+  background: none; color: var(--texte-3); }
+.info-chiffre .icone { width: .95rem; height: .95rem; }
+.info-chiffre:hover { background: var(--surface-2); color: var(--texte); }
+.info-chiffre:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.bulle-info[popover] { position: fixed; inset: auto; margin: 0; width: min(26rem, calc(100vw - 2rem));
+  max-height: min(70vh, 30rem); overflow-y: auto; overscroll-behavior: contain; color: var(--texte); font-size: .9rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+.bulle-info[popover]:popover-open { animation: menu-entree 180ms ease-out; }
+.bulle-info > p { margin: 0; }
+.bulle-info > * + * { margin-top: .4rem; }
+.bulle-info q { display: block; font-style: italic; color: var(--texte-2); }
+@media (max-width: 640px) {
+  .bulle-info[popover] { inset: auto 0 0 0; width: auto; border-radius: var(--rayon) var(--rayon) 0 0; }
+}
+@media (prefers-reduced-motion: reduce) { .bulle-info[popover]:popover-open { animation: none; } }
 
 /* Vue liste-détail (maquette Figma « Aujourd'hui — fenêtre Mac, trois volets ») : la liste à gauche, le détail de la
    ligne choisie à droite, chacun défile seul ; macros titre_liste / ligne_liste, partiel _volet_detail.html. Sous
