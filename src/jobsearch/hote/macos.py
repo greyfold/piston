@@ -169,6 +169,11 @@ def partage_lire(racine, sous, nom, fichier, maximum):
     return f(racine, sous, nom, fichier, maximum)
 
 
+def partage_ecrire(racine, sous, nom, fichier, octets):
+    from .posix import partage_ecrire as f
+    return f(racine, sous, nom, fichier, octets)
+
+
 def partage_lister(racine, sous):
     from .posix import partage_lister as f
     return f(racine, sous)

@@ -155,6 +155,12 @@ def partage_lire(racine, sous, nom, fichier, maximum):
     return _impl.partage_lire(racine, sous, nom, fichier, maximum)
 
 
+def partage_ecrire(racine, sous, nom, fichier, octets):
+    """Remplace `racine/sous/nom/fichier` par `octets` (mode 0600), sans suivre aucun lien ; vrai si
+    c'est fait, faux si le dossier manque ou n'est pas un vrai dossier."""
+    return _impl.partage_ecrire(racine, sous, nom, fichier, octets)
+
+
 def partage_lister(racine, sous):
     """Les noms de `racine/sous` du dossier partagé, atteint sans suivre aucun lien ; None s'il manque."""
     return _impl.partage_lister(racine, sous)

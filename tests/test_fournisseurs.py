@@ -349,6 +349,24 @@ def test_filtre_chrome_retire_et_refuse():
     assert r["result"]["isError"] and mcp_vm.refus({"id": 4, "method": "tools/call", "params": {"name": "click"}}) is None
 
 
+def test_filtre_chrome_ni_fichier_local_ni_ecriture_hors_documents():
+    """Le dossier de la tâche (donnees.json, secrets.json) ne s'ouvre pas dans Chrome et ne part pas sur un site."""
+    def appel(nom, **args):
+        return mcp_vm.refus({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": nom, "arguments": args}})
+    for url in ("file:///donnees/taches/2/secrets.json", "view-source:file:///etc/passwd", "chrome://settings",
+                "javascript:alert(1)"):
+        assert appel("navigate_page", url=url)["result"]["isError"]
+        assert appel("new_page", url=url)["result"]["isError"]
+    assert appel("new_page", url="https://exemple.ch/jobs") is None and appel("navigate_page", type="reload") is None
+    assert appel("new_page", url="about:blank") is None
+    assert appel("upload_file", uid="1_2", filePath="/donnees/taches/2/documents/cv.pdf") is None
+    for chemin in ("/donnees/taches/2/secrets.json", "/donnees/taches/2/donnees.json",
+                   "/donnees/taches/2/documents/../secrets.json", "/etc/passwd"):
+        assert appel("upload_file", uid="1_2", filePath=chemin)["result"]["isError"]
+    assert appel("take_screenshot", filePath="/donnees/taches/2/evenements.jsonl")["result"]["isError"]
+    assert appel("take_screenshot") is None
+
+
 def test_filtre_chrome_relaye(tmp_path):
     """Le filtre devant un faux serveur MCP : la liste revient filtrée, l'appel refusé ne part pas."""
     import sys
@@ -391,8 +409,10 @@ def test_serveur_session_note_dans_sa_tache(tmp_path, monkeypatch):
     rep = {m["id"]: m for m in map(json.loads, sortie.getvalue().splitlines())}
     assert 0 not in rep and len(rep) == 7                                  # pas de réponse à une notification
     assert rep[1]["result"]["protocolVersion"] == "2025-03-26"
-    assert {o["name"] for o in rep[2]["result"]["tools"]} == {"preuves_en_attente", "formulaire", "etat_tache",
-                                                              "jobroom_fait", "envoyee"}
+    assert {o["name"] for o in rep[2]["result"]["tools"]} == {
+        "preuves_en_attente", "formulaire", "etat_tache", "jalon", "noter_compte", "saisir_mot_de_passe",
+        "attendre_action_utilisateur", "jobroom_fait", "envoyee",
+    }
     assert "https://x" in rep[3]["result"]["content"][0]["text"] and not rep[3]["result"]["isError"]
     assert rep[4]["result"]["isError"] and rep[6]["result"]["isError"] and rep[7]["result"]["isError"]
     lignes = [json.loads(l) for l in (d / "evenements.jsonl").read_text().splitlines()]

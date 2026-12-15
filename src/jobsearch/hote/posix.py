@@ -110,6 +110,32 @@ def partage_lire(racine, sous, nom, fichier, maximum):
         return fh.read(maximum)
 
 
+def partage_ecrire(racine, sous, nom, fichier, octets):
+    try:
+        ft = _sous_dossier_fd(racine, sous)
+    except OSError:
+        return False
+    try:
+        fd = os.open(nom, _REP, dir_fd=ft)
+    except OSError:
+        return False
+    finally:
+        os.close(ft)
+    try:
+        try:
+            os.unlink(fichier, dir_fd=fd)
+        except FileNotFoundError:
+            pass
+        fe = os.open(fichier, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+        with os.fdopen(fe, "wb") as fh:
+            fh.write(octets)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
 def partage_lister(racine, sous):
     try:
         ft = _sous_dossier_fd(racine, sous)

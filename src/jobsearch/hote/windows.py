@@ -339,6 +339,23 @@ def partage_lire(racine, sous, nom, fichier, maximum):
         return None
 
 
+def partage_ecrire(racine, sous, nom, fichier, octets):
+    d = Path(racine) / sous
+    try:
+        _sans_lien(d, dossier=True)
+        _sans_lien(d / nom, dossier=True)
+        cible = d / nom / fichier
+        if os.path.lexists(cible):
+            if _est_lien(os.lstat(cible)) or not stat.S_ISREG(os.lstat(cible).st_mode):
+                return False
+            os.unlink(cible)
+        with open(cible, "xb") as fh:
+            fh.write(octets)
+        return True
+    except OSError:
+        return False
+
+
 def partage_lister(racine, sous):
     d = Path(racine) / sous
     try:

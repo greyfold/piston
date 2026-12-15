@@ -171,6 +171,10 @@ def test_partage_sans_lien(module, tmp_path):
         module.partage_deposer(racine, "taches", autre, "7")
     assert module.partage_lire(racine, "taches", "7", "evenements.jsonl", 100) == b'{"a": 1}\n'
     assert module.partage_lister(racine, "taches") == ["7"]
+    assert module.partage_ecrire(racine, "taches", "7", "reprise.json", b"{}")
+    assert module.partage_ecrire(racine, "taches", "7", "reprise.json", b'{"b": 2}')
+    assert module.partage_lire(racine, "taches", "7", "reprise.json", 100) == b'{"b": 2}'
+    assert not module.partage_ecrire(racine, "taches", "9", "reprise.json", b"{}")
     secret = tmp_path / "secret.txt"
     secret.write_text("coordonnées", encoding="utf-8")
     try:
