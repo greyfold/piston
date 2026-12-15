@@ -807,3 +807,63 @@ def test_bloc_employeur_complete_quand_son_adresse_arrive():
     assert lettre.poser_entetes(complet, f, IDENTITE) == complet
     corrige = complet.replace("Avenue de la Gare 12", "Case postale 5")                    # corrigé à la main : reste
     assert lettre.poser_entetes(corrige, f, IDENTITE) == corrige
+
+
+FR_ANNONCE = "Nous recherchons une cheffe de projet pour piloter la transformation numérique de nos services. " * 5
+# Assez longs pour que leur langue se détecte (prefilter.langue) : le contrôle CQ-05 juge alors vraiment.
+EN = "- I have led the teams and the roadmap for our products with the people of the company and their clients\n"
+CV_EN, LETTRE_EN = CV + EN * 4, LETTRE.replace("Kind regards", EN * 4 + "Kind regards")
+
+
+def test_langue_du_dossier_choisie_puis_effacee(reg, isole):
+    """La langue du dossier : celle de l'annonce par défaut, celle choisie ensuite ; la langue de l'annonce ou une
+    valeur vide efface le choix ; une langue inconnue ou une annonce introuvable est refusée."""
+    e = annonce(reg, statut="retenue", texte=FR_ANNONCE, langue="fr")
+    assert dossier.langue_dossier(reg.get(e)) == "fr" and dossier.langue_choisie(reg.get(e)) is None
+    assert dossier.choisir_langue(reg, e, " EN ") == "en"
+    f = reg.get(e)
+    assert f["extra"]["langue_dossier"] == "en" and dossier.langue_choisie(f) == "en"
+    assert any("dossier · langue : anglais" in j["texte"] for j in reg.journal(e))
+    assert dossier.choisir_langue(reg, e, "fr") == "fr" and "langue_dossier" not in reg.get(e)["extra"]
+    dossier.choisir_langue(reg, e, "de")
+    assert dossier.choisir_langue(reg, e, "") == "fr" and dossier.langue_choisie(reg.get(e)) is None
+    for mauvaise in ("it", "xx", "<script>"):
+        with pytest.raises(ValueError):
+            dossier.choisir_langue(reg, e, mauvaise)
+    with pytest.raises(ValueError):
+        dossier.choisir_langue(reg, "inconnue", "en")
+    # Une valeur gardée qui n'est pas une langue connue ne compte pas.
+    assert dossier.langue_dossier({"langue": "fr", "extra": {"langue_dossier": "xx"}}) == "fr"
+    assert dossier.langue_dossier({"langue": None, "extra": {}}) is None and dossier.langue_dossier(None) is None
+
+
+def test_dossier_ecrit_dans_la_langue_choisie(reg, isole, monkeypatch):
+    """Annonce en français, dossier choisi en anglais : chaque consigne le dit, le PDF et la date suivent, le
+    contrôle de langue vérifie l'anglais, et la couverture des mots-clés n'est pas mesurée contre l'annonce."""
+    pdfs = []
+    monkeypatch.setattr("jobsearch.apercu.en_pdf", lambda docx, langue="fr": pdfs.append(langue))
+    e = annonce(reg, titre="AI Product Manager", statut="retenue", texte=FR_ANNONCE, langue="fr")
+    dossier.choisir_langue(reg, e, "en")
+    c = FluxFaux([ANALYSE, CV_EN, LETTRE_EN, ENVOI])
+    dossier.produire(reg, e, c=c)
+    for _, message in c.appels:
+        assert "<langue_dossier>" in message and "écrire ce dossier en anglais" in message
+    assert pdfs and set(pdfs) == {"en"}
+    d = dossier.etat(reg, e)
+    controles = {x["cq"][:5]: x for x in d["controles"]}
+    assert controles["CQ-05"]["cq"] == "CQ-05 lettre et CV dans la langue du dossier" and controles["CQ-05"]["ok"]
+    assert controles["CQ-05"]["detail"] == "dossier en, lettre en, CV en"
+    assert controles["CQ-06"]["ok"] and "pas dans la langue de l'annonce" in controles["CQ-06"]["detail"]
+    assert d["couverture"] is None and not (Path(d["chemin"]) / "motscles.json").exists()
+    lettre = (Path(d["chemin"]) / "Lettre.md").read_text()
+    assert "Lausanne, le 24 octobre 2026" not in lettre            # date réécrite au format anglais
+
+
+def test_dossier_dans_la_langue_de_l_annonce_sans_consigne_de_plus(reg, isole):
+    e = annonce(reg, statut="retenue", texte=FR_ANNONCE, langue="fr")
+    c = FluxFaux([ANALYSE, CV_EN, LETTRE_EN, ENVOI])
+    dossier.produire(reg, e, c=c)
+    assert not any("<langue_dossier>" in m for _, m in c.appels)
+    controles = {x["cq"][:5]: x for x in dossier.etat(reg, e)["controles"]}
+    assert controles["CQ-05"]["cq"] == "CQ-05 lettre et CV dans la langue de l'annonce"
+    assert not controles["CQ-05"]["ok"]                 # CV et lettre d'exemple en anglais pour une annonce en français

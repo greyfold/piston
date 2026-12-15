@@ -1368,6 +1368,14 @@ form[data-postuler] { display: inline; margin: 0; }
 
 /* Onglet Dossier : les espacements de l'ancienne page du dossier. */
 .bandeau-dossier { margin-top: 0; }
+/* Refaire le dossier dans une langue (Nexus SelectField + Button) : la liste « Langue » (champs.js) à gauche de
+   « Refaire », dans le bandeau ; en étroit, ils passent ensemble sous le texte. */
+.refaire-dossier { display: flex; align-items: center; gap: .5rem; }
+.refaire-dossier .liste-recherche { width: 12rem; }
+@media (max-width: 640px) {
+  .bandeau-dossier { flex-wrap: wrap; }
+  .bandeau-dossier .refaire-dossier { flex-basis: 100%; justify-content: flex-end; }
+}
 .intro-documents { margin: -.4rem 0 .6rem; }
 .taux-mots-cles { margin: .45rem 0 .8rem; }
 .consigne-mots-cles { margin: 0 0 .35rem; }

@@ -1041,3 +1041,42 @@ def test_relances_sans_relance_due_pas_de_section(web, reg):
             prochaine_action="Considérer comme sans réponse")
     page = web.get("/?ensuite=1").text
     assert 'id="relances"' not in page and "deux relances sans réponse" not in page
+
+
+def test_refaire_le_dossier_dans_une_autre_langue(web, reg, tmp_path, monkeypatch):
+    """Onglet Dossier : la liste « Langue » (celle de l'annonce marquée et choisie par défaut) refait le dossier
+    dans la langue choisie ; une langue inconnue est refusée sans rien relancer ; sans langue, « Refaire » garde
+    celle du dossier."""
+    from jobsearch import dossier as dmod
+    relances = []
+    monkeypatch.setattr(dmod, "produire_en_tache", lambda emp, reg=None: relances.append(emp))
+    e = annonce(reg, statut="retenue", texte=FR, langue="fr")
+    reg.cx.executescript(dmod.SCHEMA)
+    reg.cx.execute("INSERT INTO dossiers (empreinte, etat, chemin) VALUES (?,?,?)", (e, "pret", str(tmp_path)))
+    reg.commit()
+    page = web.get("/annonce/%s?onglet=dossier" % e).text
+    assert '<select name="langue" aria-label="Langue du dossier" required>' in page
+    assert '<option value="fr" selected>Français (annonce)</option>' in page and '<option value="en">Anglais</option>' in page
+    assert "Langue de l'annonce</option>" not in page
+
+    retour = "/annonce/%s?onglet=dossier" % e
+    r = web.post("/dossier/%s/refaire" % e, data={"langue": "en", "retour": retour}, follow_redirects=False)
+    assert r.status_code == 303 and "ok=1" in r.headers["location"] and "en%20anglais" in r.headers["location"]
+    assert relances == [e] and reg.get(e)["extra"]["langue_dossier"] == "en"
+    page = web.get(retour).text
+    assert '<option value="en" selected>Anglais</option>' in page and '<option value="fr">Français (annonce)</option>' in page
+
+    r = web.post("/dossier/%s/refaire" % e, data={"langue": "<script>", "retour": retour}, follow_redirects=False)
+    assert r.status_code == 303 and "ok=0" in r.headers["location"] and "<script>" not in r.headers["location"]
+    assert relances == [e] and reg.get(e)["extra"]["langue_dossier"] == "en"      # rien relancé, rien changé
+
+    web.post("/dossier/%s/refaire" % e, data={"retour": retour}, follow_redirects=False)      # sans liste
+    assert relances == [e, e] and reg.get(e)["extra"]["langue_dossier"] == "en"
+    web.post("/dossier/%s/refaire" % e, data={"langue": "fr", "retour": retour}, follow_redirects=False)
+    assert "langue_dossier" not in reg.get(e)["extra"]
+
+    inconnue = annonce(reg, statut="retenue", texte=FR, titre="Autre poste", langue=None)
+    reg.cx.execute("INSERT INTO dossiers (empreinte, etat, chemin) VALUES (?,?,?)", (inconnue, "pret", str(tmp_path)))
+    reg.commit()
+    page = web.get("/annonce/%s?onglet=dossier" % inconnue).text      # langue de l'annonce inconnue
+    assert '<option value="" selected>Langue de l\'annonce</option>' in page
