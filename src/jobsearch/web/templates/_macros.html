@@ -61,13 +61,45 @@
 {%- endmacro %}
 
 
-{% macro notes(e) -%}
+{# Libellé d'un chiffre clé avec son info (Nexus Card flottante, comme le fil d'une retouche) : une icône « info »
+   après le libellé ouvre une carte (popover, placée sous l'icône par champs.js) qui détaille le chiffre ; Échap ou
+   un clic ailleurs la ferme. À utiliser dans un `.chiffre`, à la place de son `<span>` de libellé, quand le
+   chiffre a une explication qui ne tient pas dans le libellé. #}
+{% macro info_chiffre(id, libelle, nom_info) -%}
+<span>{{ libelle }}<button type="button" class="info-chiffre" popovertarget="{{ id }}" aria-label="{{ nom_info }}">{{ icone("info") }}</button></span>
+<div class="carte bulle-info" id="{{ id }}" popover>{{ caller() }}</div>
+{%- endmacro %}
+
+{# Les trois chiffres d'une évaluation (Nexus Stat, `.chiffres.trois`) : l'adéquation à tes critères (note globale),
+   la part des exigences du poste que le profil couvre, le salaire ; des libellés neutres, le niveau ne se dit
+   que par la couleur de la note. Trois colonnes sur toute la largeur, la troisième vide sans salaire,
+   pour que les cartes s'alignent. Le détail du salaire (montants exacts, confiance, extrait, raisonnement)
+   s'ouvre de l'icône « info » à côté de son libellé (`info_chiffre`). `ou` distingue deux rendus de la même
+   annonce sur une page (carte et détail) ; `langue`, celle de l'annonce, pour l'extrait cité. #}
+{% macro notes(e, ou="carte", langue=none) -%}
 {% if e %}
-<div class="notes">
-  <span class="note-glob {{ 'haute' if e.note_globale >= 80 else 'moyenne' if e.note_globale >= 50 else 'basse' }}" title="Adéquation globale : profil, annonce et critères">{{ e.note_globale }}<small>/100</small></span>
-  <span class="note-profil" title="Exigences couvertes par le profil, pondérées : éliminatoires ×3, complémentaires ×2, atouts ×1">Profil {{ e.adequation_profil }} %</span>
-  {% if e.avis %}<span class="puce {{ e.avis.classe }}" title="Avis tiré de la moyenne de la note et du profil ({{ e.avis.moyenne }} %) : oui dès 50 %">IA : {{ e.avis.libelle | lower }}</span>{% endif %}
-  {% if e.resultat.salaire %}{{ salaire(e.resultat.salaire) }}{% endif %}
+<div class="chiffres trois" role="list" aria-label="Évaluation">
+  <div class="chiffre {{ 'atteint' if e.note_globale >= 80 else 'chaud' if e.note_globale < 50 }}" role="listitem" title="Adéquation globale : profil, annonce et critères">
+    <b>{{ e.note_globale }}<small>/100</small></b>
+    <span>Adéquation à tes critères</span>
+  </div>
+  <div class="chiffre" role="listitem" title="Exigences couvertes par le profil, pondérées : éliminatoires ×3, complémentaires ×2, atouts ×1">
+    <b>{{ e.adequation_profil }}<small> %</small></b>
+    <span>Exigences du poste couvertes</span>
+  </div>
+  {% set sal = e.resultat.salaire %}
+  {% if sal %}
+  <div class="chiffre" role="listitem">
+    <b>{{ "{:,}".format(sal.minimum // 1000).replace(",", "’") }}–{{ "{:,}".format(sal.maximum // 1000).replace(",", "’") }}<small> k&nbsp;CHF</small></b>
+    {% call info_chiffre("salaire-" ~ ou ~ "-" ~ e.empreinte, "Salaire " ~ ("indiqué" if sal.annonce_l_indique else "estimé"), "Détail du salaire") %}
+      <p><span class="fort">Salaire {{ "indiqué" if sal.annonce_l_indique else "estimé" }} :</span>
+        {{ "{:,}".format(sal.minimum).replace(",", "’") }} – {{ "{:,}".format(sal.maximum).replace(",", "’") }} CHF brut par an à 100 %
+        <span class="muet">(confiance {{ sal.confiance }})</span></p>
+      {% if sal.extrait %}<q{% if langue %} lang="{{ langue }}"{% endif %}>{{ sal.extrait }}</q>{% endif %}
+      {% if sal.raisonnement %}<p class="petit muet">{{ sal.raisonnement }}</p>{% endif %}
+    {% endcall %}
+  </div>
+  {% endif %}
 </div>
 {% endif %}
 {%- endmacro %}
@@ -332,12 +364,6 @@
 {%- endmacro %}
 
 
-{% macro salaire(sal) -%}
-<span class="salaire" title="{{ 'Indiqué dans l\'annonce' if sal.annonce_l_indique else 'Estimation du marché, confiance ' ~ sal.confiance }} — {{ sal.raisonnement }}">
-  {{ "{:,}".format(sal.minimum // 1000).replace(",", "’") }}–{{ "{:,}".format(sal.maximum // 1000).replace(",", "’") }} k CHF
-  <small>{{ "annonce" if sal.annonce_l_indique else "estimé" }}</small>
-</span>
-{%- endmacro %}
 
 {# Icônes (tracés Lucide, licence ISC), dessinées avec la couleur du texte. #}
 {% set ICONES = {

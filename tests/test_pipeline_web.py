@@ -432,11 +432,15 @@ def test_cartes_montrent_note_et_alertes(web, reg):
     al = Alerte(gravite="forte", signal="Heures supplémentaires attendues", extrait="flexibilité horaire totale exigée")
     evaluation.evaluer_lot(reg, [reg.get(e)], c=FauxMoteur([_ev(note=84, alertes=[al])]), texte_profil="P")
     page = web.get("/").text
-    assert "84<small>/100</small>" in page and "Profil 100 %" in page       # une exigence, couverte
+    assert "84<small>/100</small>" in page and "100<small> %</small></b>\n    <span>Exigences du poste couvertes" in page   # une exigence, couverte
+    assert 'class="chiffres trois"' in page and "<span>Adéquation à tes critères</span>" in page   # chiffres clés, libellés en mots
+    assert "IA : oui" not in page
     assert "Heures supplémentaires attendues" in page and "flexibilité horaire totale exigée" in page
-    assert "130–150 k CHF" in page
+    assert "130–150<small> k&nbsp;CHF</small></b>" in page and "<span>Salaire estimé<button" in page
+    assert 'popovertarget="salaire-carte-%s"' % e in page and 'id="salaire-carte-%s" popover' % e in page
     detail = web.get("/annonce/" + e).text
     assert "Critères et exigences" in detail and "130’000 – 150’000 CHF" in detail
+    assert 'id="salaire-detail-%s" popover' % e in detail and "bloc-salaire" not in detail   # le détail du salaire, dans l'info
     assert 'aria-label="Adéquation par catégorie"' in detail and "85<small>/100</small>" in detail
     assert 'style="width: 85%"' in detail and "Pas de MLOps" in detail and "Atouts et écarts par catégorie" in detail
     assert "Rien d'exigé dans l'annonce pour : formation." in unescape(detail)
@@ -476,7 +480,7 @@ def test_adequation_montre_le_niveau_des_exigences(web, reg):
     assert "Exigence éliminatoire non couverte : " in detail and "(« indispensable »)" in detail
     assert "Exigences couvertes : éliminatoires 0 sur 1 · complémentaires 0 (+1 en partie) sur 1 · atouts 1 sur 1" in detail
     assert 'title="L\'annonce dit « un atout »">atout</span>' in detail
-    assert "Profil 33 %" in detail
+    assert "33<small> %</small>" in detail
     assert "<script>x</script>" not in web.get("/annonce/" + e + "?onglet=adequation").text     # échappé
 
 

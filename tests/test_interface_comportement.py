@@ -91,6 +91,37 @@ def test_volet_notifications_cookie_et_focus(navigateur, reg, tmp_path, monkeypa
             context.close()
 
 
+def test_info_du_salaire_sous_son_icone(navigateur, reg, tmp_path, monkeypatch):
+    """Chiffres d'une évaluation sur trois colonnes ; l'icône « info » du salaire ouvre son détail sous elle,
+    dans la fenêtre, et Échap le ferme. Sous 640 px, le détail monte du bas de l'écran."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        for largeur in (1280, 390):
+            context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton, viewport=(largeur, 844),
+                                                     reduced_motion="reduce")      # mesure sans animation
+            try:
+                page.goto(f"{srv.url}/annonce/{srv.donnees['a1']}?onglet=adequation", wait_until="networkidle")
+                chiffres = page.locator(".chiffres.trois").first
+                colonnes = chiffres.evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")
+                assert colonnes == 3
+                icone = chiffres.locator(".info-chiffre")
+                info = page.locator(".bulle-info").first
+                expect(info).to_be_hidden()
+                icone.click()
+                expect(info).to_be_visible()
+                assert "CHF brut par an à 100 %" in info.inner_text()
+                b, i = icone.bounding_box(), info.bounding_box()
+                assert i["x"] >= 0 and i["x"] + i["width"] <= largeur
+                if largeur > 640:
+                    assert i["y"] >= b["y"] + b["height"]          # sous l'icône
+                else:
+                    assert abs(i["y"] + i["height"] - 844) < 2      # en bas de l'écran
+                page.keyboard.press("Escape")
+                expect(info).to_be_hidden()
+                assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+            finally:
+                context.close()
+
+
 def test_pile_de_tri_clavier_boutons_glisser_et_erreur(navigateur, reg, tmp_path, monkeypatch):
     """Éprouve `tri.js` : reprise après erreur serveur 500, clavier, glisser, boutons, raisons et bilan final."""
     with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
