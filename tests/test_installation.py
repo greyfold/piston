@@ -164,7 +164,7 @@ def test_identite_listes_calendrier_et_sans_exemples():
     from jobsearch import pays
     c = {x["cle"]: x for x in profil.etape("identite")["champs"]}
     assert not [k for k, x in c.items() if x["exemple"]]                  # aucun exemple dans les champs
-    assert "Mx" in c["identite.civilite"]["choix"] and c["identite.civilite"]["vide"] == "Ne pas préciser"
+    assert c["identite.civilite"]["choix"] == ["Madame", "Monsieur", "Neutre"] and c["identite.civilite"]["vide"] == "Ne pas préciser"
     assert c["identite.pays"]["choix"] == ["Suisse", "France"]
     assert len(pays.TOUS) == 197 and {"Suisse", "Portugal", "Côte d'Ivoire"} <= set(pays.TOUS)
     with pytest.raises(profil.ProfilInvalide):

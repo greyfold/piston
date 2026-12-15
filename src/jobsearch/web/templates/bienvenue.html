@@ -114,9 +114,10 @@
       <div class="aide" id="poste-aide">Un intitulé comme tu le taperais sur un site d'emploi. Tu pourras en ajouter d'autres ensuite.</div>
     </div>
 
-    {# La civilité du profil : elle accorde les intitulés de poste du CV et la lettre (dossier.ACCORDS). #}
-    {{ champ_puces("civilite", "Tes intitulés de poste, au féminin ou au masculin ?", civilites, [civilite], "civilite",
-                   multiple=false, aide="Pour accorder ton CV et tes lettres : « Cheffe de projet » ou « Chef de projet ». Tu pourras le changer dans ton profil.") }}
+    {# La civilité du profil, même champ et mêmes choix : elle accorde les intitulés de poste du CV et la lettre
+       (dossier.ACCORDS) et remplit la liste « Civilité » des formulaires. #}
+    {{ champ_puces("civilite", "Civilité", civilites, [civilite], "civilite",
+                   multiple=false, aide=aide_civilite ~ " Tu pourras la changer dans ton profil.") }}
 
     <fieldset class="cantons" aria-describedby="cantons-aide">
       <legend>Où ? <span class="requis" title="obligatoire">*</span></legend>
