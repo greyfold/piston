@@ -43,3 +43,12 @@ worktree.
   (toutes les fonctionnalités, comportement et rendu visuel clair/sombre/mobile, cas limites), puis
   `plateformes/macos/construire.sh --ouvrir` pour voir le changement dans l'application Mac.
   Windows : `plateformes/windows/README.md` et `plateformes/windows/RECETTE.md`.
+- SmartScreen : dès qu'une construction Windows à distribuer est terminée (brouillon de version GitHub
+  de `publier-windows.yml`, ou `construire.ps1 -Publier`), préparer la soumission de l'installateur à
+  Microsoft, pour que SmartScreen cesse de le bloquer. Récupérer `Piston-X.Y.Z-installation.exe`
+  (`gh release download vX.Y.Z --pattern '*.exe'`) et donner à la personne son chemin, son empreinte
+  SHA-256 et s'il est signé (variable `PISTON_SIGNATURE` du dépôt). Lui rappeler ensuite la démarche :
+  https://www.microsoft.com/wdsi/filesubmission, connexion avec un compte Microsoft, « Software
+  developer », produit « Microsoft Defender SmartScreen », fichier « incorrectly detected ». Soumettre ce
+  fichier précis, celui qui sera déposé sur greyfold.ch (même empreinte) : une nouvelle construction
+  demande une nouvelle soumission. Ne pas soumettre soi-même : l'envoi revient à la personne.
