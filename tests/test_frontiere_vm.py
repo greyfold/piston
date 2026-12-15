@@ -188,30 +188,57 @@ def test_lien_local(lien, attendu):
 
 
 def test_alertes_windows_ouvrent_l_application_jamais_chrome(monkeypatch):
-    """Sous Windows : une notification toast par PowerShell, script par l'entrée standard (jamais en
-    argument), texte échappé ; son bouton et un clic ramènent l'application (piston://), jamais Chrome."""
+    """Sous Windows : une notification toast par l'API de Windows (WinRT), au nom de l'application, sans
+    lancer aucun programme (ni PowerShell) ; texte échappé ; son bouton et un clic ramènent l'application
+    (piston://), jamais Chrome."""
     from jobsearch import hote
     from jobsearch.hote import windows
-    lances = []
+    vus = []
 
-    class Faux:
-        def __init__(self, cmd, **kw):
-            self.cmd, self.stdin = cmd, self
-            lances.append(self)
-            self.recu = ""
+    class Document:
+        def load_xml(self, xml):
+            self.xml = xml
 
-        def write(self, s):
-            self.recu += s
+    class Notification:
+        def __init__(self, document):
+            self.document = document
 
-        def close(self):
-            pass
-    monkeypatch.setattr(windows.subprocess, "Popen", Faux)
+    class Gestionnaire:
+        @staticmethod
+        def create_toast_notifier(application="(paquet)"):
+            class Notifieur:
+                def show(self, notification):
+                    vus.append((application, notification.document.xml))
+            return Notifieur()
+
+    def aucun_programme(*a, **k):
+        raise AssertionError("une notification ne lance aucun programme")
+    monkeypatch.setattr(windows, "_api_toast", lambda: (Document, Notification, Gestionnaire))
+    monkeypatch.setattr(windows, "paquet", lambda: None)
+    monkeypatch.setattr(subprocess, "Popen", aucun_programme)
+    monkeypatch.setattr(subprocess, "run", aucun_programme)
     monkeypatch.setattr(hote, "_impl", windows)
     assert NOTIFIER("Titre", "Texte '@ <b>piège</b>", telephone=False, bouton="Ouvrir l'application")
-    p = lances[0]
-    assert p.cmd[0] == "powershell.exe" and p.cmd[-1] == "-" and "Texte" not in " ".join(p.cmd)
-    assert "piston://ouvrir" in p.recu and "Ouvrir l&apos;application" in p.recu and "app.rechercheemploi.piston" in p.recu
-    assert "&apos;@" in p.recu and "<b>" not in p.recu and "Chrome" not in p.recu and "http" not in p.recu
+    (application, xml), = vus
+    assert application == "app.rechercheemploi.piston"
+    assert "piston://ouvrir" in xml and "Ouvrir l&apos;application" in xml
+    assert "&apos;@" in xml and "<b>" not in xml and "Chrome" not in xml and "http" not in xml
+
+    # Installée par le Microsoft Store : la notification est signée par l'application du paquet.
+    monkeypatch.setattr(windows, "paquet", lambda: "Piston_8wekyb3d8bbwe")
+    assert NOTIFIER("Titre", "Texte", telephone=False)
+    assert vus[-1][0] == "(paquet)" and "piston://ouvrir" in vus[-1][1]
+
+
+def test_alerte_windows_refusee_sans_planter(monkeypatch):
+    """WinRT absent ou notification refusée par Windows : faux, jamais une exception chez l'appelant."""
+    from jobsearch.hote import windows
+
+    def refuse():
+        raise OSError("refusée")
+    assert windows._toast("<toast/>", api=refuse) is False
+    monkeypatch.setattr(windows, "_api_toast", lambda: (_ for _ in ()).throw(ImportError("winrt")))
+    assert windows.notifier("T", "x") is False
 
 
 def test_noter_une_seule_notification_sans_chrome_ni_adresse(reg, monkeypatch):

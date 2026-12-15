@@ -122,6 +122,28 @@ def test_toast_ouvre_la_page_de_la_notification():
     assert "page=%2Fa%3Fb%3D1%26c%3D2\"" in windows.xml_toast("T", "x", lien="/a?b=1&c=2")   # tout encodé
 
 
+def test_toast_par_la_vraie_api_winrt():
+    """Sous Windows seulement (paquets winrt-*) : le XML d'une notification se charge et le notifieur de
+    l'application se crée par les noms d'API qu'emploie `_toast`. Rien n'est affiché (pas de `show`)."""
+    pytest.importorskip("winrt.windows.ui.notifications")
+    XmlDocument, ToastNotification, ToastNotificationManager = windows._api_toast()
+    document = XmlDocument()
+    document.load_xml(windows.xml_toast("Titre", "Texte '@ <b>", urgent=True, bouton="Voir", lien="/a"))
+    assert ToastNotification(document) is not None
+    assert hasattr(ToastNotificationManager.create_toast_notifier(windows.APPLICATION), "show")
+    assert windows.paquet() is None                   # les tests ne tournent pas dans le paquet du Store
+
+
+def test_paquet_du_store():
+    """L'identité du paquet MSIX, ou None : hors du Store, ou si l'API manque (jamais d'exception)."""
+    assert windows.paquet(api=lambda: "Piston_abc") == "Piston_abc"
+    assert windows.paquet(api=lambda: None) is None
+
+    def absente():
+        raise AttributeError("GetCurrentPackageFamilyName")
+    assert windows.paquet(api=absente) is None
+
+
 def test_groupe_windows_par_taskkill():
     vus = []
 

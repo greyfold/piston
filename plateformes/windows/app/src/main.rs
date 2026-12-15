@@ -15,6 +15,8 @@ mod chemins;
 mod dictee;
 mod majs;
 mod navigation;
+mod ouverture;
+mod paquet;
 mod plateau;
 mod superviseur;
 
@@ -78,7 +80,7 @@ fn main() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--cache"]),
+            Some(ouverture::ARGUMENTS.to_vec()),
         ))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init());
@@ -101,8 +103,9 @@ fn main() {
                 occupe: Mutex::new(None),
                 page_en_attente: Mutex::new(None),
             });
+            // piston:// dans le registre du compte ; le paquet du Store le déclare lui-même (paquet.rs).
             #[cfg(windows)]
-            {
+            if paquet::famille().is_none() {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 let _ = app.deep_link().register_all();
             }

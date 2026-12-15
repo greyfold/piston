@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Le paquet MSIX de Piston pour le Microsoft Store, rempli par plateformes/windows/construire.ps1 -Store.
+  Les valeurs entre accolades viennent de la construction : l'identité du paquet (Partner Center, « Identité du
+  produit »), la version, l'architecture.
+
+  - runFullTrust : Piston est une application de bureau (enveloppe Tauri, superviseur Python embarqué).
+  - unvirtualizedResources, et les écritures non virtualisées : les données de la personne restent dans
+    %LOCALAPPDATA%\Recherche emploi, où la machine virtuelle WSL lit le dossier partagé (partage-vm) ; un
+    dossier virtualisé lui serait invisible. Le registre du compte aussi : « Ouvrir à la connexion » et la
+    réouverture après le redémarrage qui active WSL.
+  - le nom affiché, « Piston Emploi » : celui réservé dans Partner Center (« Piston » était pris).
+  - piston:// : un clic sur une notification ramène l'application, à la page voulue.
+  - l'alias piston-emploi.exe : le chemin stable par lequel Piston se rouvre (app/src/paquet.rs).
+  - le micro : la dictée, reconnue sur l'ordinateur ; la voix ne sort jamais.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 desktop desktop6 rescap">
+
+  <Identity Name="{NOM}" Publisher="{EDITEUR}" Version="{VERSION}" ProcessorArchitecture="{ARCH}" />
+
+  <Properties>
+    <DisplayName>Piston Emploi</DisplayName>
+    <PublisherDisplayName>{EDITEUR_AFFICHE}</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
+    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="fr-FR" />
+  </Resources>
+
+  <Applications>
+    <Application Id="Piston" Executable="piston.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Piston Emploi"
+        Description="Recherche d'emploi assistée par ton IA"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="piston">
+            <uap:DisplayName>Piston</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
+        <uap3:Extension Category="windows.appExecutionAlias" EntryPoint="Windows.FullTrustApplication" Executable="piston.exe">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="piston-emploi.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+    <DeviceCapability Name="microphone" />
+  </Capabilities>
+</Package>

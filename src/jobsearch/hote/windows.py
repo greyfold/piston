@@ -25,8 +25,10 @@ LIBELLES = {
 }
 
 APPLICATION = "app.rechercheemploi.piston"
-"""L'AppUserModelID de l'application : l'identifiant de l'enveloppe (plateformes/windows/app/tauri.conf.json),
-posé sur son raccourci par l'installateur ; une notification toast s'affiche à son nom."""
+"""L'AppUserModelID de l'application installée par son installateur : l'identifiant de l'enveloppe
+(plateformes/windows/app/tauri.conf.json), posé sur son raccourci ; une notification toast s'affiche à son nom.
+Installée par le Microsoft Store, l'application a l'identité de son paquet MSIX (`paquet()`) : c'est elle qui
+signe la notification."""
 SCHEMA = "piston"
 """Le schéma d'adresse de l'application (piston://ouvrir?page=/dossier/x) : un clic sur une notification la
 ramène, à la page du tableau de bord qu'elle désigne (plateformes/windows/app/src/navigation.rs)."""
@@ -174,15 +176,9 @@ class Coffre:
 
 # --- Notifications toast ---------------------------------------------------------------------
 
-SCRIPT_TOAST = """$ErrorActionPreference = 'Stop'
-[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
-$x = New-Object Windows.Data.Xml.Dom.XmlDocument
-$x.LoadXml(@'
-%(xml)s
-'@)
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('%(app)s').Show([Windows.UI.Notifications.ToastNotification]::new($x))
-"""
+# Par l'API de Windows (WinRT, paquets winrt-*), dans ce processus : aucun programme n'est lancé. Un PowerShell
+# caché à chaque notification (`-ExecutionPolicy Bypass`, script sur l'entrée standard) était le geste que
+# l'antivirus de Windows soupçonne le plus.
 
 
 def lien_ouvrir(lien="/"):
@@ -193,8 +189,8 @@ def lien_ouvrir(lien="/"):
 
 
 def xml_toast(titre, texte, urgent=False, bouton=None, lien="/"):
-    """Le contenu d'une notification toast. Échappé en XML : ni le titre ni le texte ne peuvent fermer la
-    chaîne PowerShell qui le porte (`'@` devient `&apos;@`). Un clic sur la notification, ou sur son
+    """Le contenu d'une notification toast. Échappé en XML : ni le titre ni le texte ne peuvent y ajouter
+    une balise ou un attribut (`'` devient `&apos;`, `<` `&lt;`). Un clic sur la notification, ou sur son
     bouton, ouvre l'application à la page `lien` (piston://ouvrir?page=…) ; jamais Chrome, jamais une
     adresse web."""
     if titre.startswith(PREFIXE):
@@ -213,30 +209,72 @@ def xml_toast(titre, texte, urgent=False, bouton=None, lien="/"):
             % (attributs, echapper_xml(titre), echapper_xml(texte), son, actions))
 
 
-def _toast(xml, attendre):
-    """Le script passe par l'entrée standard de PowerShell, jamais par sa ligne de commande."""
-    script = SCRIPT_TOAST % {"xml": xml, "app": APPLICATION}
-    cmd = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"]
+def _api_toast():
+    """Les classes WinRT des notifications. Le fil courant rejoint l'appartement COM multithread (WinRT n'est
+    appelable qu'ainsi) ; s'il est déjà dans un appartement, il y reste."""
+    from winrt.runtime import ApartmentType, init_apartment
+    from winrt.windows.data.xml.dom import XmlDocument
+    from winrt.windows.ui.notifications import ToastNotification, ToastNotificationManager
     try:
-        if attendre:
-            r = subprocess.run(cmd, input=script, text=True, capture_output=True, timeout=20,
-                               creationflags=CREATE_NO_WINDOW)
-            return r.returncode == 0
-        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             text=True, creationflags=CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
-        p.stdin.write(script)
-        p.stdin.close()
+        init_apartment(ApartmentType.MULTI_THREADED)
+    except OSError:
+        pass
+    return XmlDocument, ToastNotification, ToastNotificationManager
+
+
+APPMODEL_ERROR_NO_PACKAGE = 15700
+ERROR_INSUFFICIENT_BUFFER = 122
+
+
+def paquet(api=None):
+    """Le nom de famille du paquet MSIX quand l'application vient du Microsoft Store (le superviseur hérite de
+    l'identité de l'enveloppe qui le lance), None sinon (installateur, développement)."""
+    try:
+        famille = api or _famille_du_paquet
+        return famille() or None
+    except Exception:
+        return None
+
+
+def _famille_du_paquet():
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetCurrentPackageFamilyName.argtypes = [ctypes.POINTER(wintypes.UINT), wintypes.LPWSTR]
+    kernel32.GetCurrentPackageFamilyName.restype = wintypes.LONG
+    longueur = wintypes.UINT(0)
+    if kernel32.GetCurrentPackageFamilyName(ctypes.byref(longueur), None) != ERROR_INSUFFICIENT_BUFFER:
+        return None                                   # APPMODEL_ERROR_NO_PACKAGE : pas de paquet
+    tampon = ctypes.create_unicode_buffer(longueur.value)
+    if kernel32.GetCurrentPackageFamilyName(ctypes.byref(longueur), tampon):
+        return None
+    return tampon.value
+
+
+def _toast(xml, api=None, dans_un_paquet=None):
+    """Affiche la notification au nom de l'application. Faux si Windows la refuse : une notification
+    manquée n'arrête jamais ce qui l'a demandée. Dans le paquet du Store, le notifieur est celui de
+    l'application du paquet (sans identifiant : Windows refuse un AppUserModelID étranger au paquet)."""
+    try:
+        XmlDocument, ToastNotification, ToastNotificationManager = (api or _api_toast)()
+        document = XmlDocument()
+        document.load_xml(xml)
+        if paquet() if dans_un_paquet is None else dans_un_paquet:
+            notifieur = ToastNotificationManager.create_toast_notifier()
+        else:
+            notifieur = ToastNotificationManager.create_toast_notifier(APPLICATION)
+        notifieur.show(ToastNotification(document))
         return True
-    except (OSError, subprocess.SubprocessError):
+    except Exception:
         return False
 
 
 def notifier(titre, texte, urgent=False, lien="/", bouton=None):
     """Un clic ramène l'application à la page `lien`. Avec `bouton`, la notification reste jusqu'à ce qu'on
-    réponde et n'est pas attendue."""
+    réponde."""
     if bouton:
-        return _toast(xml_toast(titre, texte[:400], urgent, bouton=bouton, lien=lien), attendre=False)
-    return _toast(xml_toast(titre, texte[:900], urgent, lien=lien), attendre=True)
+        return _toast(xml_toast(titre, texte[:400], urgent, bouton=bouton, lien=lien))
+    return _toast(xml_toast(titre, texte[:900], urgent, lien=lien))
 
 
 # --- Région, réseau --------------------------------------------------------------------
@@ -396,7 +434,9 @@ def en_administrateur(programme, parametres=""):
     """Lance `programme` avec les droits d'administrateur et attend sa fin : Windows demande d'abord l'accord
     de la personne (contrôle de compte d'utilisateur). Rend le code de sortie, ou None si elle a refusé.
     La demande est rattachée à la fenêtre au premier plan (celle de Piston, où l'on vient de cliquer) :
-    sinon Windows la laisse clignoter dans la barre des tâches. Le programme tourne sans fenêtre."""
+    sinon Windows la laisse clignoter dans la barre des tâches. Le programme tourne sans fenêtre : `wsl.exe`
+    est un programme de console, et la montrer ouvrirait un terminal noir pendant l'activation. Rien n'est
+    caché à la personne pour autant : la demande de Windows nomme le programme et son éditeur (Microsoft)."""
     import ctypes
     from ctypes import wintypes
 
@@ -450,14 +490,66 @@ def redemarrage_en_attente():
         return False
 
 
-def redemarrer(rouvrir=None, executer=None):
+EWX_REBOOT = 0x02
+"""ExitWindowsEx : redémarrer, sans EWX_FORCE (0x04) ni EWX_FORCEIFHUNG (0x10) : une application qui a du
+travail non enregistré le dit, comme pour « Redémarrer » du menu Démarrer."""
+RAISON_REDEMARRAGE = 0x80000000 | 0x00040000 | 0x00000002
+"""Prévu (SHTDN_REASON_FLAG_PLANNED), par une application (MAJOR_APPLICATION), pour une installation
+(MINOR_INSTALLATION) : ce que le journal des événements de Windows retient."""
+
+
+def redemarrer(rouvrir=None, api=None):
     """Redémarre le PC. `rouvrir` : le programme à lancer une fois, à la session suivante (RunOnce du compte,
-    sans droits d'administrateur). Sans délai, donc sans forcer : une application qui a du travail non
-    enregistré le dit, comme pour un redémarrage depuis le menu Démarrer."""
+    sans droits d'administrateur). Par l'API de Windows, sans lancer `shutdown.exe` ni aucun autre programme."""
     if rouvrir:
         import winreg
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER,
                               r"Software\Microsoft\Windows\CurrentVersion\RunOnce") as cle:
             winreg.SetValueEx(cle, "Piston", 0, winreg.REG_SZ, '"%s"' % rouvrir)
-    (executer or subprocess.run)(["shutdown.exe", "/r", "/t", "0"], check=True, timeout=60,
-                                 creationflags=CREATE_NO_WINDOW)
+    (api or _redemarrer_api)()
+
+
+def _redemarrer_api():
+    """ExitWindowsEx demande le droit d'arrêter l'ordinateur (SeShutdownPrivilege) : tout compte l'a, mais il
+    est désactivé tant que le processus ne l'active pas."""
+    import ctypes
+    from ctypes import wintypes
+
+    class LUID(ctypes.Structure):
+        _fields_ = [("LowPart", wintypes.DWORD), ("HighPart", wintypes.LONG)]
+
+    class LUID_AND_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [("Luid", LUID), ("Attributes", wintypes.DWORD)]
+
+    class TOKEN_PRIVILEGES(ctypes.Structure):
+        _fields_ = [("PrivilegeCount", wintypes.DWORD), ("Privileges", LUID_AND_ATTRIBUTES * 1)]
+
+    TOKEN_ADJUST_PRIVILEGES, TOKEN_QUERY, SE_PRIVILEGE_ENABLED = 0x20, 0x08, 0x02
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    advapi32.LookupPrivilegeValueW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.POINTER(LUID)]
+    advapi32.AdjustTokenPrivileges.argtypes = [wintypes.HANDLE, wintypes.BOOL, ctypes.POINTER(TOKEN_PRIVILEGES),
+                                               wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+    user32.ExitWindowsEx.argtypes = [wintypes.UINT, wintypes.DWORD]
+
+    jeton = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+                                     ctypes.byref(jeton)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        droit = TOKEN_PRIVILEGES(1)
+        droit.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED
+        if not advapi32.LookupPrivilegeValueW(None, "SeShutdownPrivilege", ctypes.byref(droit.Privileges[0].Luid)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        advapi32.AdjustTokenPrivileges(jeton, False, ctypes.byref(droit), 0, None, None)
+        erreur = ctypes.get_last_error()             # ERROR_NOT_ALL_ASSIGNED (1300) : le droit manque au compte
+        if erreur:
+            raise ctypes.WinError(erreur)
+    finally:
+        kernel32.CloseHandle(jeton)
+    if not user32.ExitWindowsEx(EWX_REBOOT, RAISON_REDEMARRAGE):
+        raise ctypes.WinError(ctypes.get_last_error())

@@ -267,11 +267,20 @@ def test_lima_n_a_rien_a_preparer(monkeypatch):
     assert vm.preparation("activer") is None and not vm.preparer() and not vm.redemarrer_ordinateur()
 
 
-def test_redemarrer_windows_sans_forcer():
+def test_redemarrer_windows_sans_forcer(monkeypatch):
+    """Par l'API de Windows (ExitWindowsEx), sans lancer shutdown.exe ; sans forcer la fermeture des
+    applications, comme « Redémarrer » du menu Démarrer."""
+    import subprocess
     from jobsearch.hote import windows
+
+    def aucun_programme(*a, **k):
+        raise AssertionError("le redémarrage ne lance aucun programme")
+    monkeypatch.setattr(subprocess, "Popen", aucun_programme)
     appels = []
-    windows.redemarrer(executer=lambda cmd, **kw: appels.append(cmd))
-    assert appels == [["shutdown.exe", "/r", "/t", "0"]]       # /t > 0 forcerait la fermeture des applications
+    windows.redemarrer(api=lambda: appels.append("ExitWindowsEx"))
+    assert appels == ["ExitWindowsEx"]
+    assert windows.EWX_REBOOT == 0x02 and not windows.EWX_REBOOT & (0x04 | 0x10)   # ni EWX_FORCE ni FORCEIFHUNG
+    assert windows.RAISON_REDEMARRAGE & 0x80000000                               # prévu
 
 
 def test_copie_du_code_par_tar_sur_l_entree(faux, tmp_path):

@@ -14,6 +14,13 @@ l'application est en essai et peut changer d'une version à l'autre.
 
 ### Corrigé
 
+- **Windows : Piston dans le Microsoft Store** (Suisse). Le Store signe l'application : Windows l'installe
+  sans avertissement, et ses mises à jour passent par le Store.
+- **Windows : l'antivirus signalait Piston comme un virus après l'installation** (fausse alerte). L'application
+  embarque maintenant le Python de python.org, signé par la Python Software Foundation, au lieu d'un Python non
+  signé ; les notifications passent par l'API de Windows au lieu d'un PowerShell caché ; le redémarrage qui finit
+  l'activation de WSL passe par l'API de Windows au lieu de `shutdown.exe`. Rien ne change à l'usage : aucune
+  fenêtre de terminal ne s'ouvre, les notifications et le redémarrage se présentent comme avant.
 - **Windows : la machine virtuelle n'était jamais « prête »** : le lancement échouait au bout d'une minute (« le travailleur ne répond pas sur le
   port 8776 »). Deux causes : WSL arrêtait le travailleur dès la fin de la commande qui le lançait, et le dossier
 - **Signalements refusés (« le serveur des signalements l'a refusé (301) »)** : le site du projet redirigeait

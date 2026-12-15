@@ -23,6 +23,10 @@ dependencies = [
     "pywin32>=311; sys_platform == 'win32'",
     "pyyaml>=6.0.3",
     "uvicorn[standard]>=0.54.0",
+    # Les notifications de Windows par son API (hote/windows.py), sans lancer PowerShell.
+    "winrt-runtime>=4.2.1; sys_platform == 'win32'",
+    "winrt-windows-data-xml-dom>=4!10.0.28000.3231; sys_platform == 'win32'",
+    "winrt-windows-ui-notifications>=4!10.0.28000.3231; sys_platform == 'win32'",
 ]
 
 [project.scripts]

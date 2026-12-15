@@ -3231,6 +3231,7 @@ dependencies = [
 name = "piston"
 version = "0.7.0"
 dependencies = [
+ "auto-launch",
  "cpal",
  "serde",
  "serde_json",
