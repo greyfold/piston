@@ -382,6 +382,7 @@ class Passage:
                 # Sans IA, chaque dossier échouerait et préviendrait la personne, chaque matin.
                 n["ignoree"], n["en_attente"], lot = "IA non connectée", len(lot), []
             n["a_produire"], n["prets"], n["a_revoir"], n["echecs"] = len(lot), 0, 0, 0
+            n["sans_texte"] = [f["entreprise"] for f in dossier.en_attente_du_texte(self.reg)]
             for f in lot:
                 try:
                     n["prets" if dossier.produire(self.reg, f["empreinte"]) == "pret" else "a_revoir"] += 1
@@ -472,6 +473,12 @@ class Passage:
         if ev.get("evaluees"):
             lignes.append("IA : %d annonce(s) notée(s), %d écartée(s) comme hors des postes visés "
                           "(à revoir dans Offres, statut C)." % (ev["evaluees"], ev.get("ecartees", 0)))
+        sans_texte = c("dossiers").get("sans_texte") or []
+        if sans_texte:
+            # Pas une panne : la personne seule peut le faire (Indeed et LinkedIn ne se lisent pas ici).
+            lignes.append("Dossier en attente du texte de l'annonce : %s. Colle-le sur la page de l'annonce "
+                          "(onglet Sources, « Coller le texte »)." % ", ".join(sans_texte[:5])
+                          + (" …" if len(sans_texte) > 5 else ""))
         dbl = c("doublons")
         if dbl.get("fusionnees"):
             lignes.append("Doublons entre plateformes : %d fusionnés." % dbl["fusionnees"])

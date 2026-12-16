@@ -6,7 +6,7 @@
    Le contexte vient de `contexte_annonce` (app.py) : `base_onglets` est l'adresse de la page qui le montre,
    `retour_detail` celle de l'onglet ouvert ; `retour_entete` (lien, nom) et `niveau_titre` sont posés par
    l'appelant. #}
-{% from "_macros.html" import icone, bouton_action, bouton_ajout, meta, decision, notes, detail_avis, categories, detail_categories, alertes, delais, annuler_go, postuler, postuler_ia, puce_statut, entete_page, etat_vide, meme_employeur as bandeau_employeur %}
+{% from "_macros.html" import icone, bouton_action, bouton_ajout, modale_ajout, meta, decision, notes, detail_avis, categories, detail_categories, alertes, delais, annuler_go, postuler, postuler_ia, puce_statut, entete_page, etat_vide, meme_employeur as bandeau_employeur %}
 {% set retour = retour_detail %}
 {% set sep = "&" if "?" in base_onglets else "?" %}
 {% set lien_officiel = f.url_postuler or f.url %}
@@ -202,12 +202,27 @@
     <span>
       {% if f.texte_origine == "extrait" %}Seul un extrait de l'annonce a été lu.
       {% elif f.texte_origine == "introuvable" %}L'annonce originale n'est plus en ligne sur les plateformes connues ; le texte ci-dessous peut n'en être qu'un extrait.
-      {% else %}Texte de l'annonce absent.{% endif %}
+      {% elif f.texte %}Ce texte n'est peut-être qu'un résumé de l'annonce.
+      {% else %}Texte de l'annonce absent : colle-le pour que l'annonce soit notée et son dossier préparé.{% endif %}
     </span>
-    {% if f.texte_origine != "introuvable" and f.ids_source %}
-    <form method="post" action="/annonce/{{ f.empreinte }}/original" class="action-bandeau"><input type="hidden" name="retour" value="{{ base_onglets ~ sep ~ 'onglet=sources' }}"><button class="discret">Recharger l'original</button></form>
-    {% endif %}
+    <div class="boutons action-bandeau">
+      {% if f.texte_origine != "introuvable" and f.ids_source %}
+      <form method="post" action="/annonce/{{ f.empreinte }}/original"><input type="hidden" name="retour" value="{{ base_onglets ~ sep ~ 'onglet=sources' }}"><button class="discret">Recharger l'original</button></form>
+      {% endif %}
+      {{ bouton_ajout("texte-annonce", "Coller le texte", "discret" if f.texte else "") }}
+    </div>
   </div>
+  {% call modale_ajout("texte-annonce", "Coller le texte de l'annonce", "/annonce/" ~ f.empreinte ~ "/texte", libelle="Enregistrer",
+       texte="Ouvre l'annonce, copie tout son texte et colle-le ici : il remplace ce que l'application a lu.", vide_desactive=true) %}
+    <input type="hidden" name="retour" value="{{ base_onglets ~ sep ~ 'onglet=sources' }}">
+    <div class="grille-champs">
+      <div class="champ large">
+        <label for="texte-annonce-texte">Texte de l'annonce</label>
+        <textarea id="texte-annonce-texte" name="texte" rows="12" maxlength="30000"></textarea>
+        {% if f.url %}<span class="aide"><a href="{{ f.url }}" target="_blank" rel="noopener noreferrer">Ouvrir l'annonce</a> dans le navigateur.</span>{% endif %}
+      </div>
+    </div>
+  {% endcall %}
   {% endif %}
   <div class="texte-annonce"{% if f.langue %} lang="{{ f.langue }}"{% endif %}>
     {% if f.texte %}{{ f.texte | annonce_html(f.titre) }}{% else %}<p class="muet">Texte de l'annonce absent.</p>{% endif %}

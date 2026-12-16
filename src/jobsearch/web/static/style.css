@@ -1353,7 +1353,7 @@ form[data-postuler] { display: inline; margin: 0; }
 .detail-criteres .tableau { margin-top: .5rem; }
 .section-suivi + .section-suivi { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--bord); }
 .section-suivi .boutons { margin-top: .4rem; }
-.bandeau .action-bandeau { margin: 0 0 0 auto; }
+.bandeau .action-bandeau { margin: 0 0 0 auto; flex: none; }
 
 /* Fichiers à joindre (Nexus Card) : après « Postuler sur le site », les documents du dossier, un par ligne,
    chacun téléchargeable ; « Tout télécharger » en haut à droite. */

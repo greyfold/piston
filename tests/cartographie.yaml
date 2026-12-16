@@ -183,6 +183,7 @@ fonctionnalites:
       - Source inexistante (/sources/inexistante), URL invalide, erreur HTTP/timeout, JSON/HTML inattendu
       - Rejet d'un accès automatisé sans conditions lues (examen.py)
       - Rechargement des originaux sur offre expirée (404/410) sans écraser un texte existant
+      - "Texte d'annonce collé à la main (Indeed, LinkedIn, extrait) : vide ou trop court refusé, borné, compte comme l'original, retenue sans texte jamais retentée au passage du matin"
     controles_visuels:
       - Bouton d'action dans l'en-tête à droite du titre (.actions-entete), modale d'ajout jamais en accordéon
       - Pilules d'état (.puce.B, .puce.nouvelle, .puce.retard) conformes au design system
@@ -481,6 +482,7 @@ fonctionnalites:
       - /pipeline
       - /annonce/{emp}
       - /annonce/{emp}/original
+      - /annonce/{emp}/texte
     tests:
       - tests/test_actions.py
       - tests/test_matin.py
@@ -492,6 +494,7 @@ fonctionnalites:
       - tests/test_interface_comportement.py::test_filtres_offres_et_etats_vides
       - tests/test_interface_comportement.py::test_tableau_de_bord_detail_et_onglets_annonce
       - tests/test_interface_comportement.py::test_menu_actions_et_filtre_optgroup
+      - tests/test_interface_comportement.py::test_coller_le_texte_d_une_annonce_sans_texte
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
     cas_limites:
       - /trier vide redirige vers / ; erreur réseau sur /action remet la carte en place sans perte

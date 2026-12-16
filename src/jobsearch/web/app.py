@@ -833,6 +833,37 @@ def annonce_original(emp: str, retour: str = Form("")):
         reg.fermer()
 
 
+@app.post("/annonce/{emp}/texte")
+def annonce_texte(emp: str, texte: str = Form(""), retour: str = Form("")):
+    """Le texte de l'annonce collé à la main (Indeed, LinkedIn, un extrait seulement). L'annonce est notée sur
+    ce texte ; retenue sans dossier, son dossier se prépare ensuite."""
+    from .. import originaux
+    reg = _reg()
+    try:
+        if not reg.get(emp):
+            return HTMLResponse("Annonce introuvable.", status_code=404)
+        defaut = "/annonce/%s?onglet=sources" % emp
+        try:
+            originaux.coller(reg, emp, texte)
+        except originaux.TexteRefuse as e:
+            return _vers(retour, defaut, "Texte non enregistré : %s." % e, False)
+        msg = "Texte de l'annonce enregistré."
+        faire_dossier = any(f["empreinte"] == emp for f in dossier.a_produire(reg))
+        lancer = (lambda: dossier.produire_en_tache(emp)) if faire_dossier else None
+        if ajout.a_evaluer(reg, emp) and emp not in ajout.EN_COURS:
+            ajout.evaluer_en_tache(emp, puis=lancer)
+            msg += " Évaluation en cours" + (", puis le dossier." if lancer else ".")
+        elif lancer:
+            try:
+                lancer()
+                msg += " Le dossier se prépare."
+            except evaluation.EvaluationImpossible as e:
+                msg += " Dossier impossible : %s." % e
+        return _vers(retour, defaut, msg, True)
+    finally:
+        reg.fermer()
+
+
 @app.post("/annonce/{emp}/evaluer")
 def annonce_evaluer(emp: str, retour: str = Form("")):
     reg = _reg()

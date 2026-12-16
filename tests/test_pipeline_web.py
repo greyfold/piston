@@ -66,6 +66,19 @@ def test_passage_complet(reg):
     assert etapes == ["ok"] * 12
 
 
+def test_dossier_sans_texte_ne_fait_pas_echouer_le_passage(reg, monkeypatch):
+    """Une retenue sans texte d'annonce : le passage reste complet et son résumé dit quoi faire."""
+    from jobsearch import dossier
+    produits = []
+    monkeypatch.setattr(dossier, "produire", lambda r, emp: produits.append(emp) or "pret")
+    annonce(reg, entreprise="Indeed SA", titre="Chef de projet IT", statut="retenue", texte="", sources=["indeed"])
+    jr = FausseSource("job-room", [Annonce("job-room", "1", "Exemple SA", "AI Product Manager")])
+    r = pipeline.Passage(reg, sources={"job-room": jr}).lancer()
+    assert r["statut"] == "complet", r
+    assert "en attente du texte de l'annonce : Indeed SA" in r["resume"] and "Coller le texte" in r["resume"]
+    assert produits == []
+
+
 def test_route_en_panne_passage_partiel_mais_termine(reg, sans_notification):
     jr = FausseSource("job-room", [Annonce("job-room", "1", "Exemple SA", "AI Product Manager")])
     r = pipeline.Passage(reg, sources={"job-room": jr, "jobup": FausseSource("jobup", panne=True)}).lancer()
@@ -1084,3 +1097,39 @@ def test_refaire_le_dossier_dans_une_autre_langue(web, reg, tmp_path, monkeypatc
     reg.commit()
     page = web.get("/annonce/%s?onglet=dossier" % inconnue).text      # langue de l'annonce inconnue
     assert '<option value="" selected>Langue de l\'annonce</option>' in page
+
+
+def test_coller_le_texte_de_l_annonce(web, reg, monkeypatch):
+    """Sans texte, l'onglet Sources propose de le coller ; enregistré, l'annonce retenue part en dossier."""
+    from jobsearch import ajout, dossier
+    lances = []
+    monkeypatch.setattr(ajout, "a_evaluer", lambda r, emp: False)
+    monkeypatch.setattr(dossier, "produire_en_tache", lambda emp, reg=None: lances.append(emp))
+    e = annonce(reg, statut="retenue", texte="", sources=["indeed"], url="https://ch.indeed.com/viewjob?jk=1")
+    html = web.get("/annonce/%s?onglet=sources" % e).text
+    assert "Coller le texte" in html and 'action="/annonce/%s/texte"' % e in html
+
+    r = web.post("/annonce/%s/texte" % e, data={"texte": "trop court"}, follow_redirects=False)
+    assert r.status_code == 303 and "ok=0" in r.headers["location"] and "onglet=sources" in r.headers["location"]
+    assert reg.get(e)["texte"] == "" and lances == []
+
+    texte = "<script>alert(1)</script> Nous cherchons une personne pour conduire des projets numériques. " * 4
+    r = web.post("/annonce/%s/texte" % e, data={"texte": texte}, follow_redirects=False)
+    assert r.status_code == 303 and "ok=1" in r.headers["location"]
+    assert reg.get(e)["texte_origine"] == "plateforme" and lances == [e]
+    html = web.get("/annonce/%s?onglet=sources" % e).text
+    assert "<script>alert(1)</script>" not in html and "Coller le texte" not in html
+
+    assert web.post("/annonce/inconnue/texte", data={"texte": texte}).status_code == 404
+
+
+def test_coller_le_texte_evalue_puis_lance_le_dossier(web, reg, monkeypatch):
+    from jobsearch import ajout, dossier
+    appels = []
+    monkeypatch.setattr(ajout, "a_evaluer", lambda r, emp: True)
+    monkeypatch.setattr(ajout, "evaluer_en_tache", lambda emp, puis=None: appels.append((emp, puis)))
+    e = annonce(reg, statut="retenue", texte="")
+    r = web.post("/annonce/%s/texte" % e, data={"texte": "Description complète du poste à pourvoir. " * 8},
+                 follow_redirects=False)
+    assert "puis le dossier" in unquote(r.headers["location"])
+    assert appels and appels[0][0] == e and appels[0][1] is not None
