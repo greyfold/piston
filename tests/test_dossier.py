@@ -372,6 +372,16 @@ def test_a_produire(reg, isole):
     assert [f["empreinte"] for f in dossier.a_produire(reg)] == [e]
 
 
+def test_sans_texte_attend_la_personne_au_lieu_d_echouer_chaque_matin(reg, isole):
+    """16.12 : trois annonces Indeed retenues sans texte échouaient à chaque passage du matin."""
+    e = annonce(reg, statut="retenue", texte="x")
+    vide = annonce(reg, entreprise="Indeed SA", statut="retenue", texte="", sources=["indeed"])
+    assert [f["empreinte"] for f in dossier.a_produire(reg)] == [e]
+    assert [f["empreinte"] for f in dossier.en_attente_du_texte(reg)] == [vide]
+    with pytest.raises(dossier.evaluation.EvaluationImpossible, match="Coller le texte"):
+        dossier.produire_en_tache(vide, reg)
+
+
 def test_revision_du_cv_avec_mots_coches(reg, isole):
     e = annonce(reg, entreprise="Exemple SA", titre="AI Product Manager", statut="retenue",
                 texte="We need machine learning and stakeholder management skills. " * 5, langue="en")

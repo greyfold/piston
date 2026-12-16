@@ -365,6 +365,10 @@ def _donnees(f, ev, pieces):
     return "\n\n".join(blocs)
 
 
+TEXTE_ABSENT = ("texte de l'annonce absent, un CV ne se construit pas sur un titre : colle-le sur la page de "
+                "l'annonce (onglet Sources, « Coller le texte »)")
+
+
 class DossierOccupe(evaluation.EvaluationImpossible):
     """Un autre processus (un passage, un autre tableau de bord) prépare déjà ce dossier."""
 
@@ -388,7 +392,7 @@ def demarrer(reg, emp):
     if not f:
         raise evaluation.EvaluationImpossible("annonce introuvable")
     if not f.get("texte"):
-        raise evaluation.EvaluationImpossible("texte de l'annonce absent : un CV ne se construit pas sur un titre")
+        raise evaluation.EvaluationImpossible(TEXTE_ABSENT)
     dossier = DATA / "dossiers" / nom_dossier(f)
     dossier.mkdir(parents=True, exist_ok=True)
     avant = reg.cx.execute("SELECT etat, chemin FROM dossiers WHERE empreinte=?", (emp,)).fetchone()
@@ -890,7 +894,7 @@ def mettre_en_file(reg, emp):
     if not f:
         raise evaluation.EvaluationImpossible("annonce introuvable")
     if not f.get("texte"):
-        raise evaluation.EvaluationImpossible("texte de l'annonce absent : un CV ne se construit pas sur un titre")
+        raise evaluation.EvaluationImpossible(TEXTE_ABSENT)
     d = etat(reg, emp)
     if d and d["etat"] in EN_PREPARATION:
         return False
@@ -1408,10 +1412,22 @@ def libelle(d):
             "importe": "Dossier repris de l'ancienne recherche"}.get(d["etat"], d["etat"])
 
 
-def a_produire(reg):
-    """Retenues sans dossier en cours ni fait : rattrapage au passage du matin."""
+def _sans_dossier(reg):
+    """Retenues sans dossier en cours ni fait."""
     _schema(reg)
     faits = {r["empreinte"] for r in reg.cx.execute("SELECT empreinte, etat, debut FROM dossiers "
                                                     "WHERE etat IN ('en_file','en_cours','pret','a_revoir','importe')")
              if not _interrompu(dict(r))}
     return [f for f in reg.liste(["retenue"]) if f["empreinte"] not in faits and not f.get("cv_genere")]
+
+
+def a_produire(reg):
+    """Retenues sans dossier en cours ni fait, avec le texte de l'annonce : rattrapage au passage du matin.
+    Celles sans texte attendent que la personne le colle (`en_attente_du_texte`) : un CV ne se construit
+    pas sur un titre, et les essayer chaque matin ne ferait qu'une erreur de plus."""
+    return [f for f in _sans_dossier(reg) if f.get("texte")]
+
+
+def en_attente_du_texte(reg):
+    """Retenues dont le dossier attend le texte de l'annonce, à coller sur sa page."""
+    return [f for f in _sans_dossier(reg) if not f.get("texte")]

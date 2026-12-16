@@ -1419,3 +1419,52 @@ def test_bouton_en_cours_pendant_l_envoi(navigateur, reg, tmp_path, monkeypatch)
             assert not erreurs["page"]
         finally:
             context.close()
+
+
+def test_coller_le_texte_d_une_annonce_sans_texte(navigateur, reg, tmp_path, monkeypatch):
+    """Annonce retenue sans texte (Indeed) : le bandeau de l'onglet Sources ouvre la modale « Coller le texte »,
+    dont l'envoi reste bloqué tant que le champ est vide ; enregistré, le texte remplace le bandeau."""
+    from conftest import annonce
+    from jobsearch import ajout, dossier
+    monkeypatch.setattr(ajout, "a_evaluer", lambda r, emp: False)
+    monkeypatch.setattr(dossier, "produire_en_tache", lambda emp, reg=None: None)
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=False) as srv:
+        e = annonce(reg, entreprise="Exemple SA", titre="Cheffe de projet numérique", statut="retenue", texte="",
+                    sources=["indeed"], url="https://ch.indeed.com/viewjob?jk=1")
+        captures = dossier_captures()
+        for schema, taille in (("light", (1280, 800)), ("dark", (1280, 800)), ("light", (390, 844))):
+            context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton, color_scheme=schema, viewport=taille)
+            try:
+                page.goto(f"{srv.url}/annonce/{e}?onglet=sources", wait_until="networkidle")
+                bouton = page.locator('[data-ouvrir-modale="texte-annonce"]')
+                expect(bouton).to_be_visible()
+                bouton.click()
+                modale = page.locator("dialog#texte-annonce")
+                expect(modale).to_be_visible()
+                envoi = modale.locator("button.go")
+                expect(envoi).to_be_disabled()
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "débordement"
+                if captures:
+                    page.wait_for_timeout(400)            # la fin de l'animation d'ouverture
+                    page.screenshot(path=str(captures / ("coller-texte-%s-%d.png" % (schema, taille[0]))))
+                modale.locator("[data-fermer-modale]").click()
+                expect(modale).to_be_hidden()
+                assert not any(erreurs.values()), erreurs
+            finally:
+                context.close()
+
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/annonce/{e}?onglet=sources", wait_until="networkidle")
+            page.locator('[data-ouvrir-modale="texte-annonce"]').click()
+            modale = page.locator("dialog#texte-annonce")
+            modale.locator("textarea").fill("Nous cherchons une personne pour conduire des projets numériques. " * 4)
+            expect(modale.locator("button.go")).to_be_enabled()
+            with page.expect_navigation():
+                modale.locator("button.go").click()
+            assert "Texte de l'annonce enregistré" in page.content()
+            expect(page.locator('[data-ouvrir-modale="texte-annonce"]')).to_have_count(0)
+            assert "Nous cherchons une personne" in page.locator(".texte-annonce").inner_text()
+            assert not any(erreurs.values()), erreurs
+        finally:
+            context.close()
