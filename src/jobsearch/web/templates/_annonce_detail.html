@@ -7,7 +7,7 @@
    Le contexte vient de `contexte_annonce` (app.py) : `base_onglets` est l'adresse de la page qui le montre,
    `retour_detail` celle de l'onglet ouvert ; `retour_entete` (lien, nom) et `niveau_titre` sont posés par
    l'appelant. #}
-{% from "_macros.html" import icone, bouton_action, bouton_ajout, modale_ajout, confirmation, titre_liste, champ_date, meta, decision, notes, detail_avis, categories, detail_categories, alertes, delais, annuler_go, postuler, postuler_ia, puce_statut, entete_page, etat_vide, meme_employeur as bandeau_employeur %}
+{% from "_macros.html" import icone, bouton_action, bouton_ajout, modale_ajout, confirmation, titre_liste, champ_date, meta, decision, notes, detail_avis, categories, detail_categories, alertes, delais, annuler_go, postuler, postuler_ia, puce_statut, entete_page, etat_vide, saisir_jobroom, meme_employeur as bandeau_employeur %}
 {# Les champs d'un entretien, pour l'ajout et la modification (Nexus TextField, DateField). #}
 {% macro champs_entretien(p, e, retour) -%}
 <input type="hidden" name="retour" value="{{ retour }}">
@@ -414,7 +414,8 @@
   <section class="section-suivi" aria-labelledby="suivi-jobroom">
     <h3 class="section-base" id="suivi-jobroom">Job-Room</h3>
     <div class="boutons">
-      {% if envoyee and fonctions.jobroom and not f.jobroom_saisie_le %}{{ bouton_action(f, "jobroom_saisie", "Preuve Job-Room saisie", retour) }}{% endif %}
+      {% if envoyee and fonctions.jobroom and not f.jobroom_saisie_le %}{{ saisir_jobroom("Saisir dans Job-Room", retour, f=f) }}
+      {{ bouton_action(f, "jobroom_saisie", "Preuve Job-Room saisie", retour) }}{% endif %}
       {% if fonctions.jobroom and f.jobroom_maj == "a_faire" %}{{ bouton_action(f, "jobroom_refus", "Refus reporté sur Job-Room", retour) }}{% endif %}
     </div>
   </section>

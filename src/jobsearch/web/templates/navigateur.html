@@ -1,13 +1,21 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icone %}
+{% from "_macros.html" import icone, puce_statut %}
 {% block titre %}Navigateur · Piston{% endblock %}
 {% block contenu %}
 <div class="navigateur-vm">
   {% if compte %}
   <a class="retour" href="/comptes">{{ icone("precedent") }}<span>Comptes des plateformes</span></a>
+  {% elif site == "jobroom" %}
+  <a class="retour" href="/?ensuite=1#jobroom">{{ icone("precedent") }}<span>Aujourd'hui</span></a>
   {% endif %}
   <h1>Navigateur</h1>
-  <p class="intro">{% if compte %}Connexion ouverte sur <b>{{ compte.nom or compte.hote }}</b> ({{ compte.identifiant }}) dans le Chrome de la machine virtuelle.{% else %}Le Chrome de la machine virtuelle : celui où l'IA remplit les formulaires. Connecte-toi ici aux sites qui le demandent : la connexion reste dans la machine virtuelle, ton mot de passe reste à toi.{% endif %}</p>
+  <p class="intro">{% if site == "jobroom" %}Connecte-toi à Job-Room ci-dessous, ton mot de passe reste à toi : l'application saisit ensuite tes preuves, sans rien envoyer à l'ORP.{% elif compte %}Connexion ouverte sur <b>{{ compte.nom or compte.hote }}</b> ({{ compte.identifiant }}) dans le Chrome de la machine virtuelle.{% else %}Le Chrome de la machine virtuelle : celui où l'IA remplit les formulaires. Connecte-toi ici aux sites qui le demandent : la connexion reste dans la machine virtuelle, ton mot de passe reste à toi.{% endif %}</p>
+  {% if site == "jobroom" and tache_jobroom %}
+  {# La pilule suit la saisie toutes les 5 s (base.html) ; la page se recharge quand elle s'arrête. #}
+  <p role="status">{% if tache_jobroom.active %}<span class="puce nouvelle" data-suivi-tache="{{ tache_jobroom.id }}">{{ tache_jobroom.libelle }}</span>
+    {% elif tache_jobroom.etat == "arret" %}{{ puce_statut("Saisie arrêtée" ~ (" : " ~ tache_jobroom.message[:160] if tache_jobroom.message else ""), "retard") }}
+    {% elif tache_jobroom.etat == "fait" %}{{ puce_statut("Job-Room : " ~ (tache_jobroom.message or "fait")[:120], "B") }}{% endif %}</p>
+  {% endif %}
   {% if adresse %}
   <iframe class="ecran-vm" src="{{ adresse }}" title="Écran de la machine virtuelle" allow="clipboard-read; clipboard-write"></iframe>
   {% else %}

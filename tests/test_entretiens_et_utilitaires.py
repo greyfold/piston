@@ -181,15 +181,24 @@ def test_preremplir_vm_jobroom_et_cas_erreurs(monkeypatch):
     monkeypatch.setattr(
         preremplir_vm,
         "donnees",
-        lambda: {"type": "pre-jobroom", "empreinte": "emp456", "valeurs": {}, "jetons": ["a"]},
+        lambda: {"type": "pre-jobroom", "preuves": [{"empreinte": "emp456", "valeurs": {}, "jetons": ["a"]}]},
     )
-    monkeypatch.setattr(
-        preremplir_vm.navigateur,
-        "preremplir_jobroom",
-        lambda v, j, apres_sauvegarde=None: apres_sauvegarde(),
-    )
+
+    def faux_lot(preuves, signaler):
+        signaler({"type": "jobroom_connecte"})
+        signaler({"type": "jobroom_fait", "empreinte": preuves[0]["empreinte"], "deja": False})
+        return "fait", "1 preuve(s) saisie(s)"
+    monkeypatch.setattr(preremplir_vm.navigateur, "saisir_preuves_jobroom", faux_lot)
     assert preremplir_vm.main() == 0
     assert any(e.get("type") == "jobroom_fait" and e["empreinte"] == "emp456" for e in evenements)
+    assert evenements[-1] == {"type": "etat", "etat": "fait", "message": "1 preuve(s) saisie(s)"}
+
+    # Connexion non faite : la saisie s'arrête, code 1
+    evenements.clear()
+    monkeypatch.setattr(preremplir_vm.navigateur, "saisir_preuves_jobroom",
+                        lambda preuves, signaler: ("arret", "connexion à Job-Room non faite"))
+    assert preremplir_vm.main() == 1
+    assert evenements == [{"type": "etat", "etat": "arret", "message": "connexion à Job-Room non faite"}]
 
     # Type inconnu -> arrêt + code 1
     evenements.clear()

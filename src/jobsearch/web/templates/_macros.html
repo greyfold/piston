@@ -179,6 +179,27 @@
   title="{{ t.message or '' }}">{{ ia_active().nom }} : {{ etats.get(t.etat, t.etat) }}{% if t.message %} · {{ t.message[:60] }}{% endif %}</span>{% endif %}
 {%- endmacro %}
 
+{# Saisie des preuves Job-Room, sans IA : ouvre Job-Room dans « Navigateur », où la personne se connecte d'abord ;
+   l'application saisit ensuite toutes les preuves en attente, ou la seule de `f`. Tant que la saisie tourne, le
+   bouton reste bloqué et suit son avancement (comme `claude()`). #}
+{% macro saisir_jobroom(libelle, retour, classe="", tache=none, f=none) -%}
+<form method="post" action="/jobroom/saisir" data-occupe="Job-Room s'ouvre…">
+  <input type="hidden" name="retour" value="{{ retour }}">{% if f %}<input type="hidden" name="empreinte" value="{{ f.empreinte }}">{% endif %}
+  {% if tache and tache.active %}
+  <button class="{{ classe }} occupe" disabled aria-busy="true" data-suivi-tache="{{ tache.id }}">{{ tache.libelle }}</button>
+  {% else %}
+  <button class="{{ classe }}" title="Tu te connectes à Job-Room dans le navigateur intégré, puis l'application saisit tes preuves">{{ libelle }}</button>
+  {% endif %}
+</form>
+{%- endmacro %}
+
+{# Fin de la dernière saisie Job-Room, à côté de son bouton : arrêt (avec la raison) ou résumé. #}
+{% macro etat_jobroom(t) -%}
+{% if t and t.etat == "arret" %}<span class="echec-tache" role="alert">Saisie Job-Room arrêtée{% if t.message %} : {{ t.message[:160] }}{% endif %}</span>
+{% elif t and not t.active and t.etat == "connexion" %}<span class="puce etat-tache retard">Job-Room : connexion non faite</span>
+{% elif t and not t.active and t.etat == "fait" and t.message %}<span class="puce etat-tache B" title="{{ t.message }}">Job-Room : {{ t.message[:80] }}</span>{% endif %}
+{%- endmacro %}
+
 {# Menu d'actions (Nexus DropdownMenu) : un bouton rond à trois points, à droite d'un statut, qui déplie une
    liste d'actions secondaires (`.element-menu`, `.danger` pour une action destructrice). Les actions passent par
    {% call %} : boutons de formulaire, ou bouton qui ouvre une modale ([data-ouvrir-modale]) — la modale se place

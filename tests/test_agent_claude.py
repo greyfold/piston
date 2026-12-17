@@ -72,9 +72,9 @@ def test_marquer_envoyee_lance_la_preuve(reg, monkeypatch):
     monkeypatch.setattr(agent_claude, "lancer", lambda r, t, e=None, executer=None: lances.append(t) or 1)
     e = annonce(reg, statut="retenue")
     actions.appliquer(reg, e, "candidature", {"date": "2026-10-26"})
-    assert agent_claude.apres_envoi(reg, e) == 1 and lances == ["jobroom"]
-    monkeypatch.setattr(agent_claude, "reglage", lambda cle, defaut=True: False)
-    assert agent_claude.apres_envoi(reg, e) is None
+    assert agent_claude.apres_envoi(reg, e) == 1 and lances == ["pre-jobroom"]      # la saisie sans IA
+    monkeypatch.setattr(agent_claude.profil, "option", lambda nom, p=None: False)
+    assert agent_claude.apres_envoi(reg, e) is None and lances == ["pre-jobroom"]
 
 
 def test_formulaire_consigne_ne_pas_envoyer(reg, sans_preparation):

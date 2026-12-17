@@ -185,7 +185,6 @@ def test_saisie_jobroom_dans_le_formulaire_seulement():
             plein: document.getElementById('plein').checked, suspens: document.getElementById('suspens').checked,
             partiel_non: document.getElementById('partiel-non').checked})""")
         erreurs = navigateur.erreurs_formulaire(page)
-        navigateur._sauvegarder(page)
         sauve = page.evaluate("() => !!window.sauve")
         b.close()
     assert lu["entete"] == ""                                        # jamais la recherche du site
@@ -193,7 +192,7 @@ def test_saisie_jobroom_dans_le_formulaire_seulement():
     assert lu["poste"] == "Directeur-trice adjoint-e"
     assert lu["elec"] and not lu["lettre"] and lu["orp_non"] and not lu["orp_oui"] and lu["plein"] and lu["suspens"]
     assert not lu["partiel_non"]                                     # le « Non » de l'ORP, pas un autre
-    assert erreurs == [] and sauve
+    assert erreurs == [] and not sauve and not hasattr(navigateur, "_sauvegarder")   # la sauvegarde reste à la personne
 
 
 LISTE_PUIS_FORMULAIRE = """<!doctype html><html><body><main id="app">
@@ -224,3 +223,124 @@ def test_ne_touche_jamais_la_liste_affichee_avant_le_formulaire():
         faits, _ = navigateur._remplir_jobroom(page, v)
         b.close()
     assert {"date", "entreprise", "poste", "canal électronique", "assignation ORP non"} <= set(faits)
+
+
+# --- La saisie d'un lot de preuves, de la connexion à la vérification, sur un faux Job-Room --------
+
+def _faux_jobroom(contexte, etat):
+    """Un Job-Room minimal servi par Playwright : accueil, connexion (qui se fait toute seule, comme si la
+    personne tapait son mot de passe), liste des recherches d'emploi et formulaire qui enregistre. La
+    personne simulée relit : quand le bandeau « Relis la preuve » paraît, elle clique « Sauvegarder »
+    (sauf `etat["relit"]` faux) ; `etat["clics"]` compte ses clics."""
+    import json as _json
+    from urllib.parse import urlparse
+
+    def page(corps):
+        return "<!doctype html><html><body>%s</body></html>" % corps
+
+    def servir(route):
+        u = urlparse(route.request.url)
+        chemin = u.path.rstrip("/") or "/"
+        if chemin == "/api/clic-auto":
+            etat["clics_auto"] = etat.get("clics_auto", 0) + 1
+            return route.fulfill(status=200, body="{}", content_type="application/json")
+        if chemin == "/api/save":
+            etat["lignes"].append(_json.loads(route.request.post_data))
+            return route.fulfill(status=200, body="{}", content_type="application/json")
+        if chemin == "/login-ok":
+            etat["connecte"] = True
+            return route.fulfill(status=302, headers={"location": "https://www.job-room.ch/dashboard"})
+        if chemin == "/login":
+            corps = ('<form><input type="password" name="mdp"><button type="button">Se connecter</button></form>'
+                     '<script>setTimeout(() => location = "/login-ok", %d)</script>' % etat["delai_connexion"])
+        elif not etat["connecte"]:
+            corps = '<a href="/login">Connexion</a>' + (
+                '<script>setTimeout(() => location = "/login", 200)</script>' if etat["delai_connexion"] else "")
+        elif chemin == "/work-efforts/create":
+            corps = FORM_JOBROOM.replace('onclick="window.sauve = true"', 'onclick="sauver()"') + """<script>
+              const humain = %s;
+              new MutationObserver(() => {
+                if (humain && /Relis la preuve/.test(document.documentElement.innerText) && !window.relu) {
+                  window.relu = true; setTimeout(() => { window.parHumain = true; sauver(); }, 200);
+                }
+              }).observe(document.documentElement, {childList: true, subtree: true, characterData: true});
+              function sauver() {
+                if (!window.parHumain) { fetch('/api/clic-auto', {method: 'POST', body: '{}'}); return; }
+                const v = n => document.querySelector('[formcontrolname=' + n + ']').value;
+                fetch('/api/save', {method: 'POST', body: JSON.stringify({date: v('date'), entreprise: v('name'), poste: v('occupation')})})
+                  .then(() => location = '/work-efforts');
+              }</script>""" % ("true" if etat.get("relit", True) else "false")
+        else:
+            menu = '<nav><a href="/work-efforts">Recherches d\'emploi</a><button>Déconnexion</button></nav>'
+            if chemin == "/work-efforts":
+                lignes = "".join("<tr><td>%(date)s</td><td>%(entreprise)s</td><td>%(poste)s</td></tr>" % x for x in etat["lignes"])
+                corps = menu + "<h1>Preuves de recherches personnelles d'emploi</h1><a href='/work-efforts/create'>+ Saisir</a>" \
+                    "<table>%s</table>" % lignes
+            else:
+                corps = menu + "<h1>Tableau de bord</h1>"
+        route.fulfill(status=200, body=page(corps), content_type="text/html; charset=utf-8")
+
+    contexte.route("https://www.job-room.ch/**", servir)
+
+
+def _lot(etat, preuves, monkeypatch, **attentes):
+    from playwright.sync_api import sync_playwright
+    monkeypatch.setattr(navigateur, "ECHELLE_ATTENTES", 0.02)
+    for nom, valeur in attentes.items():
+        monkeypatch.setattr(navigateur, nom, valeur)
+    signaux = []
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="chrome", headless=True)
+        contexte = b.new_context()
+        _faux_jobroom(contexte, etat)
+        fin = navigateur.saisir_lot(navigateur.Onglets(contexte), preuves, signaux.append, journal=lambda t: None)
+        b.close()
+    return fin, signaux
+
+
+def test_lot_jobroom_connexion_puis_saisie_et_doublon(monkeypatch):
+    etat = {"connecte": False, "delai_connexion": 300,
+            "lignes": [{"date": "02.12.2026", "entreprise": "Beta Sàrl", "poste": "Analyste financier"}]}
+    preuves = [
+        {"empreinte": "alpha", "jetons": ["alpha"],
+         "valeurs": {"date": "10.12.2026", "entreprise": "Alpha SA", "poste": "Chef de projet digital", "lien": "https://x.ch/1"}},
+        {"empreinte": "beta", "jetons": ["beta"],
+         "valeurs": {"date": "12.12.2026", "entreprise": "Beta Sàrl", "poste": "Analyste financier"}},
+    ]
+    (fin, message), signaux = _lot(etat, preuves, monkeypatch)
+    types = [s["type"] for s in signaux]
+    assert fin == "fait" and message.startswith("1 preuve(s) relue(s) et sauvegardée(s), 1 déjà présente")
+    assert types.index("jobroom_connecte") < types.index("jobroom_fait")                # d'abord la connexion
+    assert {"type": "etat", "etat": "connexion", "message": "Connecte-toi à Job-Room dans « Navigateur »"} in signaux
+    assert [s["empreinte"] for s in signaux if s["type"] == "jobroom_fait"] == ["alpha"]
+    assert [s["empreinte"] for s in signaux if s["type"] == "jobroom_doublon"] == ["beta"]
+    assert next(s for s in signaux if s["type"] == "jobroom_fait")["manuel"]
+    assert any(s.get("message", "").startswith("Relis la preuve de Alpha SA") for s in signaux)
+    assert not etat.get("clics_auto")                                         # jamais « Sauvegarder » par l'application
+    alpha = [x for x in etat["lignes"] if x["entreprise"] == "Alpha SA"]
+    assert alpha == [{"date": "10.12.2026", "entreprise": "Alpha SA", "poste": "Chef de projet digital"}]
+    assert len(etat["lignes"]) == 2                                            # rien de plus pour Beta
+
+
+def test_lot_jobroom_sans_connexion_s_arrete(monkeypatch):
+    etat = {"connecte": False, "delai_connexion": 0, "lignes": []}
+    preuve = {"empreinte": "alpha", "jetons": ["alpha"], "valeurs": {"date": "10.12.2026", "entreprise": "Alpha SA", "poste": "X"}}
+    (fin, message), signaux = _lot(etat, [preuve], monkeypatch, ATTENTE_CONNEXION_S=60)
+    assert (fin, message) == ("arret", "connexion à Job-Room non faite")
+    assert not any(s["type"] in ("jobroom_connecte", "jobroom_fait") for s in signaux) and etat["lignes"] == []
+
+
+def test_lot_jobroom_preuve_non_relue_rien_n_est_sauvegarde(monkeypatch):
+    etat = {"connecte": True, "delai_connexion": 0, "lignes": [], "relit": False}
+    preuve = {"empreinte": "alpha", "jetons": ["alpha"],
+              "valeurs": {"date": "10.12.2026", "entreprise": "Alpha SA", "poste": "Chef de projet digital"}}
+    (fin, message), signaux = _lot(etat, [preuve], monkeypatch, ATTENTE_SAISIE_MAIN_S=60)
+    assert fin == "arret" and "pas sauvegardée" in message
+    assert etat["lignes"] == [] and not etat.get("clics_auto") and not any(s["type"] == "jobroom_fait" for s in signaux)
+
+
+def test_lot_jobroom_deja_connecte_sans_preuve(monkeypatch):
+    etat = {"connecte": True, "delai_connexion": 0, "lignes": []}
+    (fin, message), signaux = _lot(etat, [], monkeypatch)
+    assert fin == "fait" and "aucune preuve" in message
+    assert signaux == [{"type": "jobroom_connecte"}]                           # jamais d'attente de connexion

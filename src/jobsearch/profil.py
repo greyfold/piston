@@ -335,11 +335,13 @@ def objectif(p=None):
     return next((o["valeur"] for o in OBJECTIFS if set(o["desactive"]) == off), "fixe")
 
 
-def enregistrer_recherche(valeur_objectif, poste, cantons, rythme=None, civilite=None):
+def enregistrer_recherche(valeur_objectif, poste, cantons, rythme=None, civilite=None, jobroom=None):
     """L'écran « Ta recherche » de l'accueil : un intitulé, des cantons, un objectif. `rythme` : la
     réponse à « As-tu un nombre de postulations à atteindre ? », (semaine, mois) si oui, ("", "") si
     non, None si la question n'a pas été posée (les objectifs restent tels quels). `civilite` : la civilité
-    du profil (CIVILITES, "" pour ne pas préciser), None si la question n'a pas été posée."""
+    du profil (CIVILITES, "" pour ne pas préciser), None si la question n'a pas été posée. `jobroom` : la case
+    « preuves Job-Room », proposée avec l'objectif (vrai ou faux), None si elle n'a pas été montrée ; elle ne
+    s'allume qu'avec un objectif."""
     o = next((x for x in OBJECTIFS if x["valeur"] == valeur_objectif), None)
     poste = re.sub(r"\s+", " ", str(poste or "")).strip()
     cantons = [c for c in dict.fromkeys(str(x).upper() for x in cantons or []) if c in pays.CANTONS]
@@ -349,8 +351,12 @@ def enregistrer_recherche(valeur_objectif, poste, cantons, rythme=None, civilite
     if erreurs:
         raise ProfilInvalide("à choisir : " + ", ".join(erreurs))
     nombres = _valeurs_objectifs(*rythme) if rythme is not None else {}    # lève ProfilInvalide sans rien écrire
+    if jobroom and rythme is not None and not any(nombres.values()):
+        raise ProfilInvalide(SANS_OBJECTIF)
     p = copy.deepcopy(charger())
     _poser_objectifs(p, nombres)
+    if jobroom is not None and (rythme is not None or not jobroom):
+        _poser(p, "interface.jobroom", bool(jobroom))
     if civilite is not None:
         _poser_civilite(p, civilite)
     if not existe():
@@ -630,12 +636,17 @@ def _parcours_termine():
 
 # Fonctions au choix de la personne (page « Fonctions »).
 OPTIONS = [
-    {"id": "jobroom", "titre": "Preuves de recherche Job-Room",
-     "description": "Pour l'ORP : l'application prépare la saisie de chaque postulation dans Job-Room et te rappelle les délais."},
+    # `defaut` : la valeur tant que la personne n'a pas choisi. Job-Room ne sert qu'aux personnes inscrites à
+    # l'ORP : éteint d'office, même pour un profil d'avant l'accueil, et proposé à l'accueil avec l'objectif de
+    # postulations (`demande_objectif` : sans objectif, l'option reste éteinte et ne s'allume pas).
+    {"id": "jobroom", "titre": "Preuves de recherche Job-Room", "defaut": False, "demande_objectif": True,
+     "description": "Pour l'ORP : dès que tu marques une candidature envoyée, Job-Room s'ouvre dans le navigateur "
+                    "intégré ; tu t'y connectes et l'application y saisit la preuve."},
 ]
-# Options coupées dans cette version (version 1 : pas de preuves Job-Room) : toujours éteintes, sans
-# interrupteur ; leur code reste, pour une version suivante.
-HORS_VERSION = {"jobroom"}
+SANS_OBJECTIF = "les preuves Job-Room demandent un objectif de postulations (Ma recherche)"
+# Options coupées dans une version : toujours éteintes, sans interrupteur ; leur code reste, pour une version
+# suivante. Aucune aujourd'hui (les preuves Job-Room l'ont été en version 1).
+HORS_VERSION = set()
 # Le suivi des objectifs n'a pas d'interrupteur : il suit les objectifs saisis dans « Ma recherche ».
 OPTION_OBJECTIFS = "objectifs"
 
@@ -665,17 +676,30 @@ def option(nom, p=None):
         return any(objectifs_rythme().values())
     if nom in HORS_VERSION:
         return False
+    o = next((o for o in OPTIONS if o["id"] == nom), {})
+    if o.get("demande_objectif") and not option(OPTION_OBJECTIFS):
+        return False
     p = charger() if p is None else p
     v = lire(p, "interface." + nom)
-    return (not progressif(p)) if v is None else bool(v)
+    if v is None:
+        return o.get("defaut", not progressif(p))
+    return bool(v)
 
 
 def poser_option(nom, valeur):
-    if nom not in {o["id"] for o in OPTIONS} or nom in HORS_VERSION:
+    o = next((o for o in OPTIONS if o["id"] == nom), None)
+    if o is None or nom in HORS_VERSION:
         raise ProfilInvalide("option inconnue")
+    if valeur and o.get("demande_objectif") and not option(OPTION_OBJECTIFS):
+        raise ProfilInvalide(SANS_OBJECTIF)
     p = copy.deepcopy(charger())
     _poser(p, "interface." + nom, bool(valeur))
     ecrire(p)
+
+
+def options_a_objectif():
+    """Les options qui ne s'allument qu'avec un objectif de postulations."""
+    return [o["id"] for o in OPTIONS if o.get("demande_objectif")]
 
 
 # Apparence de l'interface (page Réglages › Apparence) : auto suit le système, par défaut.
@@ -757,6 +781,9 @@ def _poser_objectifs(p, valeurs):
             _retirer(p, cle)
         else:
             _poser(p, cle, v)
+    if valeurs and not any(valeurs.values()):      # plus d'objectif : ce qui en dépend s'éteint, et le reste
+        for nom in options_a_objectif():
+            _retirer(p, "interface." + nom)
 
 
 VALEURS_SEULES = {"dossier.differenciateur"}       # ce qu'un entretien pose seul, hors de son étape

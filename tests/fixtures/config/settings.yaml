@@ -72,7 +72,6 @@ courrier:
 
 automatisation:
   # Sessions Claude dans le Chrome de la machine virtuelle (`claude` y est connecté).
-  jobroom_par_claude: true      # preuve Job-Room lancée dès qu'une candidature est notée envoyée
   formulaire_par_claude: true   # bouton « Remplir avec Claude » sur les cartes Go
 
 indeed:

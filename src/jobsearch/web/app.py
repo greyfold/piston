@@ -564,7 +564,7 @@ def accueil(request: Request, ensuite: str = "", ouverture: str = ""):
             )
             for f in candidatures_jour
         }
-        tache_jobroom = agent_claude.vue(agent_claude.derniere(reg, "jobroom"))
+        tache_jobroom = agent_claude.vue(agent_claude.derniere(reg, "pre-jobroom"))
         retenues = sorted(
             candidatures_jour,
             key=lambda f: (statuts_postulation[f["empreinte"]]["priorite"], *priorite(f, note(f))),
@@ -1272,6 +1272,9 @@ def annonce_preremplir(request: Request, emp: str, cible: str = Form("employeur"
         else:
             preremplissage.employeur(reg, emp)
         preremplissage.lancer_en_arriere_plan(emp, cible == "jobroom")
+        if cible == "jobroom" and not en_json:
+            return _vers("/navigateur?site=jobroom", "/", "Job-Room s'ouvre ci-dessous : connecte-toi, la saisie de la "
+                         "preuve suit.", True)
         msg, ok = ("Pré-remplissage de %s ouvert dans « Navigateur » (menu de l'application) : relis, puis %s toi-même." % (
             "Job-Room" if cible == "jobroom" else "le formulaire",
             "sauvegarde" if cible == "jobroom" else "envoie")), True
@@ -1807,17 +1810,65 @@ def _adresse_ecran_vm(request):
 
 
 @app.get("/navigateur", response_class=HTMLResponse)
-def navigateur_vm(request: Request, compte: int = 0):
-    """L'écran de la machine virtuelle (noVNC), où tourne le Chrome des sessions."""
+def navigateur_vm(request: Request, compte: int = 0, site: str = ""):
+    """L'écran de la machine virtuelle (noVNC), où tourne le Chrome des sessions. `site=jobroom` : la saisie
+    des preuves y attend la connexion de la personne à Job-Room, et la page suit son avancement."""
+    from .. import agent_claude
     adresse, erreur = _adresse_ecran_vm(request)
-    c = None
-    if compte:
+    c, tache = None, None
+    if compte or site == "jobroom":
         reg = _reg()
         try:
-            c = comptes.lire(reg, compte)
+            if compte:
+                c = comptes.lire(reg, compte)
+            else:
+                tache = agent_claude.vue(agent_claude.derniere(reg, "pre-jobroom"))
         finally:
             reg.fermer()
-    return page(request, "navigateur.html", adresse=adresse, erreur=erreur, compte=c)
+    return page(request, "navigateur.html", adresse=adresse, erreur=erreur, compte=c,
+                site="jobroom" if site == "jobroom" else "", tache_jobroom=tache)
+
+
+# --- Preuves Job-Room : réglage, connexion dans « Navigateur », saisie ---------------------------
+
+
+@app.get("/jobroom", response_class=HTMLResponse)
+def jobroom_page(request: Request):
+    """Réglages › Job-Room : l'option, la dernière connexion constatée, les preuves à saisir et la saisie."""
+    from .. import agent_claude
+    reg = _reg()
+    try:
+        a_saisir = followups.jobroom(reg)["a_saisir"] if profil_mod.option("jobroom") else []
+        tache = agent_claude.vue(agent_claude.derniere(reg, "pre-jobroom"))
+        connecte_le = reg.meta(agent_claude.META_JOBROOM_CONNECTE)
+    finally:
+        reg.fermer()
+    return page(request, "jobroom.html", actif=profil_mod.option("jobroom"), a_saisir=a_saisir,
+                tache_jobroom=tache, connecte_le=connecte_le,
+                objectif=profil_mod.option(profil_mod.OPTION_OBJECTIFS))
+
+
+@app.post("/jobroom/option")
+def jobroom_option(actif: str = Form("")):
+    try:
+        profil_mod.poser_option("jobroom", actif == "1")
+    except profil_mod.ProfilInvalide as e:
+        return _retour("/jobroom", "Impossible d'activer : %s." % e, False)
+    return _retour("/jobroom", "Preuves Job-Room activées : à chaque candidature marquée envoyée, Job-Room s'ouvre "
+                   "dans le navigateur intégré." if actif == "1" else "Preuves Job-Room désactivées.", True)
+
+
+@app.post("/jobroom/saisir")
+def jobroom_saisir(request: Request, empreinte: str = Form(""), retour: str = Form("/jobroom")):
+    """Ouvre Job-Room dans le Chrome de la machine virtuelle et mène à « Navigateur » : la personne s'y
+    connecte, puis l'application saisit les preuves en attente (ou la seule preuve `empreinte`)."""
+    from .. import preremplissage
+    try:
+        preremplissage.lancer_jobroom(empreinte or None)
+    except preremplissage.PreremplissageImpossible as e:
+        return _vers(retour, "/jobroom", "Saisie Job-Room impossible : %s" % e, False)
+    return _vers("/navigateur?site=jobroom", "/", "Job-Room s'ouvre ci-dessous : connecte-toi, la saisie de tes preuves suit.",
+                 True)
 
 
 @app.get("/postuler/{emp}", response_class=HTMLResponse)
@@ -2121,6 +2172,7 @@ GROUPES_REGLAGES = (
         ("/reglages/consommation", "Consommation de l'IA", "consommation", "Les jetons que l'IA a utilisés pour toi, par tâche et par modèle."),
         ("/connecteurs", "Connecteurs", "prise", "Ce que l'application peut lire pour toi : courrier et navigateur."),
         ("/comptes", "Comptes des plateformes", "cle", "Identifiants créés ou enregistrés sur les portails des employeurs."),
+        ("/jobroom", "Job-Room", "candidatures", "Tes preuves de recherche d'emploi pour l'ORP, saisies dans Job-Room."),
     )),
     ("Application", (
         ("/apparence", "Apparence", "contraste", "Clair, sombre, ou comme ton ordinateur."),
@@ -3002,6 +3054,7 @@ def bienvenue_recherche(request: Request):
     return _page_accueil(request, "recherche", objectifs=profil_mod.OBJECTIFS, objectif=profil_mod.objectif(p),
                          civilite=profil_mod.identite(p).get("civilite") or "", civilites=CIVILITES_ACCUEIL, aide_civilite=profil_mod.AIDE_CIVILITE,
                          rythme="oui" if any(o.values()) else "non", semaine=o["semaine"] or "", mois=o["mois"] or "",
+                         jobroom=profil_mod.option("jobroom", p),
                          poste=next((x["intitule"] for x in profil_mod.postes_saisis(p)), ""),
                          cantons_choisis=profil_mod.lire(p, "recherche.cantons") or [],
                          cantons=pays.CANTONS, romands=pays.CANTONS_ROMANDS)
@@ -3019,15 +3072,17 @@ def _bienvenue_recherche_enregistrer(request, form):
     semaine, mois = (str(form.get(c) or "").strip() for c in profil_mod.OBJECTIFS_RYTHME)
     choix = form.get("rythme")
     rythme = None if choix is None else (semaine, mois) if choix == "oui" else ("", "")
+    # La case Job-Room n'existe qu'avec l'objectif : « non » l'éteint, quelle que soit la case.
+    jobroom = None if choix is None else choix == "oui" and form.get("jobroom") == "1"
     try:
         if choix == "oui" and not (semaine.strip("0") or mois.strip("0")):
             raise profil_mod.ProfilInvalide("un nombre de postulations par semaine ou par mois")
         profil_mod.enregistrer_recherche(form.get("objectif"), form.get("poste"), form.getlist("cantons"), rythme,
-                                         form.get("civilite"))
+                                         form.get("civilite"), jobroom)
     except profil_mod.ProfilInvalide as e:
         return _page_accueil(request, "recherche", objectifs=profil_mod.OBJECTIFS, objectif=form.get("objectif") or "fixe",
                              civilite=form.get("civilite") or "", civilites=CIVILITES_ACCUEIL, aide_civilite=profil_mod.AIDE_CIVILITE,
-                             rythme=choix or "non", semaine=semaine, mois=mois,
+                             rythme=choix or "non", semaine=semaine, mois=mois, jobroom=bool(jobroom),
                              poste=form.get("poste") or "", cantons_choisis=form.getlist("cantons"),
                              cantons=pays.CANTONS, romands=pays.CANTONS_ROMANDS,
                              msg="À compléter : %s." % str(e).removeprefix("à choisir : "), ok=False)
@@ -3157,8 +3212,7 @@ def ia_connexion_annuler(tentative: str = Form("")):
 
 
 # La page « Fonctions » (fonctions.html) n'est pas dans la version 1 : son adresse, et celle de l'ancienne
-# page « Interface et objectifs », mènent aux réglages. Sa seule option (preuves Job-Room) est coupée
-# (profil.HORS_VERSION).
+# page « Interface et objectifs », mènent aux réglages. Sa seule option (preuves Job-Room) a sa page, /jobroom.
 @app.get("/fonctions")
 @app.get("/interface")
 def fonctions_page():
@@ -3653,15 +3707,22 @@ def _action(request, form):
         return _vers(retour.split("#")[0], "/", msg, False)
     reg = _reg()
     try:
-        msg, ok = actions.appliquer(reg, emp, type_, donnees), True
+        msg, ok, jobroom_ouvert = actions.appliquer(reg, emp, type_, donnees), True, False
         if type_ == "postuler":
             msg = ("Formulaire officiel ouvert dans ton navigateur : télécharge les fichiers du dossier, "
                    "relis-les, joins-les, puis « Marquer envoyée » ici.")
         if type_ == "candidature":
             dossier.mettre_a_date(reg, emp)        # la lettre prend la date d'envoi, et la garde
             from .. import agent_claude
-            if agent_claude.apres_envoi(reg, emp):
-                msg += " · preuve Job-Room : %s s'en occupe (connecte-toi si Chrome le demande)" % nom_ia()
+            tache = agent_claude.apres_envoi(reg, emp)
+            etat = (agent_claude.lire(reg, tache) or {}).get("etat") if tache else None
+            if etat == "en_file":
+                msg += " · preuve Job-Room : la saisie attend que le navigateur se libère"
+            elif etat in ("en_cours", "connexion"):
+                msg += " · Job-Room s'ouvre ci-dessous : connecte-toi, la preuve est saisie ensuite"
+                jobroom_ouvert = True
+            elif profil_mod.option("jobroom"):
+                msg += " · preuve Job-Room à saisir : « Saisir dans Job-Room » sur Aujourd'hui"
         produit = False
         if type_ == "go" and not (reg.get(emp) or {}).get("cv_genere"):
             try:
@@ -3679,6 +3740,8 @@ def _action(request, form):
         reg.fermer()
     if en_json:
         return JSONResponse({"ok": ok, "msg": msg})
+    if jobroom_ouvert:                          # la connexion à Job-Room se fait tout de suite, dans « Navigateur »
+        return _vers("/navigateur?site=jobroom", "/", msg, True)
     base, _, ancre = retour.partition("#")
     sep = "&" if "?" in base else "?"
     return RedirectResponse("%s%smsg=%s&ok=%d%s" % (base, sep, quote(msg), int(ok),

@@ -227,7 +227,8 @@ def annonce(reg, **champs):
 
 @pytest.fixture
 def jobroom_en_service(monkeypatch):
-    """Les preuves Job-Room sont coupées dans la version 1 (profil.HORS_VERSION) ; leur code reste et
-    ses tests le font tourner avec l'option remise en service."""
+    """Les preuves Job-Room sont au choix de la personne, éteintes d'office (Réglages › Job-Room) : leurs
+    tests les font tourner avec l'option activée."""
     from jobsearch import profil
-    monkeypatch.setattr(profil, "HORS_VERSION", set())
+    option = profil.option
+    monkeypatch.setattr(profil, "option", lambda nom, p=None: True if nom == "jobroom" else option(nom, p))
