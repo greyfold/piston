@@ -588,6 +588,7 @@ body.accueil main { max-width: 36rem; padding-top: .5rem; }
 .notes-entretien { margin-top: .75rem; font-size: .92rem; line-height: 1.55; overflow-wrap: anywhere; max-width: 72ch; }
 .notes-entretien > :first-child { margin-top: 0; }
 .notes-entretien > :last-child { margin-bottom: 0; }
+.carte-entretien .tete > button { flex: none; white-space: nowrap; }   /* « Confirmer la date » ne se coupe pas */
 
 .actions-accueil { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: 1.75rem; flex-wrap: wrap; }
 .actions-accueil.centre { justify-content: center; }

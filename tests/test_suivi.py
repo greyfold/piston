@@ -319,3 +319,134 @@ def test_meme_jour_dans_l_ordre_des_etapes(reg):
     c = suivi.chronologie(reg.get(e), reg.journal(e), [], AUJ)
     assert [x["texte"] for x in c] == ["Annonce trouvée", "Tu as dit oui", "Candidature envoyée", "Refus"]
     assert all(set(x) == {"quand", "texte", "a_venir"} for x in c)
+
+
+# --- Entretiens proposés par mail ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("texte, attendu", [
+    ("Nous vous proposons un entretien le mardi 23 décembre à 14h00 dans nos locaux", ("2026-12-23", "14:00")),
+    ("Entretien le 23.12.2026, 10:30", ("2026-12-23", "10:30")),
+    ("Invitation : 18 décembre 2026 de 9h30 à 10h30", ("2026-12-18", "09:30")),
+    ("RDV 15 déc. vers 14 h", ("2026-12-15", "14:00")),
+    ("Interview on December 22, 2026", ("2026-12-22", None)),
+    ("Suite à votre candidature du 1er décembre, entretien le 5 janvier", ("2027-01-05", None)),
+    ("Quelles sont vos disponibilités la semaine prochaine ?", (None, None)),
+    ("Entretien le 10 juin 2027", (None, None)),                        # trop loin : pas une date de rendez-vous
+    ("", (None, None)),
+])
+def test_rendez_vous_lu_dans_le_mail(texte, attendu):
+    from jobsearch.dates import rendez_vous
+    assert rendez_vous(texte, dt.date(2026, 12, 10)) == attendu
+
+
+def _mail(objet, texte, ident, recu="2026-12-10T10:00:00"):
+    return {"subject": objet, "content_preview": texte, "sender": "RH Exemple <rh@exemple.ch>", "account": "iCloud",
+            "received_date": recu, "internet_message_id": ident, "mail_link": "message://%3C" + ident + "%3E"}
+
+
+def test_invitation_du_courrier_devient_un_entretien_a_confirmer(reg):
+    from jobsearch import courrier
+    e = annonce(reg, entreprise="Exemple SA", titre="Product Manager", statut="candidature", postulee_le="2026-12-01")
+    courrier.traiter(reg, [_mail("Exemple SA - votre entretien",
+                                 "Nous vous proposons un entretien le mardi 23 décembre à 14h00.", "inv-1")])
+    assert reg.get(e)["statut"] == "entretien"
+    [x] = entretiens.tenus(reg, e)
+    assert (x["date"], x["heure"], x["a_confirmer"], x["date_connue"]) == ("2026-12-23", "14:00", True, True)
+    assert x["courrier"]["objet"] == "Exemple SA - votre entretien" and x["courrier"]["lien"].startswith("message://")
+    assert any("entretien proposé par mail du 2026-12-10 · rendez-vous lu : 2026-12-23 14:00" in j["texte"]
+               for j in reg.journal(e))
+    # Un deuxième tour, par un autre mail, alors que la candidature est déjà en entretien : un autre entretien
+    courrier.traiter(reg, [_mail("Exemple SA - second entretien", "Pouvez-vous nous indiquer vos disponibilités ?",
+                                 "inv-2", "2026-12-24T09:00:00")])
+    l = entretiens.liste(reg, e)
+    assert [(x["titre"], x["date"], x["date_connue"]) for x in l] == [
+        ("1er entretien", "2026-12-23", True), ("2e entretien", "2026-12-24", False)]
+    # Le même mail relu n'ajoute rien
+    courrier.traiter(reg, [_mail("Exemple SA - second entretien", "", "inv-2", "2026-12-24T09:00:00")])
+    assert len(entretiens.tenus(reg, e)) == 2
+
+
+def test_invitation_tranchee_a_la_main_et_entretien_deja_note(reg):
+    from jobsearch import courrier
+    e = annonce(reg, entreprise="Exemple SA", titre="Product Manager", statut="candidature", postulee_le="2026-12-01")
+    entretiens.ajouter(reg, e, {"date": "2026-12-18", "notes": "Déjà noté"}); reg.commit()
+    courrier._schema(reg)
+    reg.cx.execute("INSERT INTO courriers (id, recu_le, objet, extrait, empreinte, classe, etat, lu_le) "
+                   "VALUES ('c1', '2026-12-11', 'Rencontre', 'Nous vous attendons le 18 décembre à 9h.', ?, "
+                   "'ambigu', 'a_trancher', '2026-12-11')", (e,))
+    courrier.clore(reg, "c1", "applique", e, "entretien")
+    [x] = entretiens.tenus(reg, e)                    # lié à l'entretien déjà noté ce jour-là, pas doublé
+    assert x["courrier_id"] == "c1" and x["notes"] == "Déjà noté" and not x["a_confirmer"]
+    assert reg.get(e)["statut"] == "entretien"
+
+
+def test_migration_reprend_les_invitations_deja_appliquees(tmp_path):
+    import sqlite3
+    from jobsearch.db import Registre
+    chemin = tmp_path / "ancienne.db"
+    Registre(chemin).fermer()
+    cx = sqlite3.connect(chemin)                     # la table du 17.12 au matin, sans lien aux mails
+    cx.executescript("DROP TABLE entretiens; CREATE TABLE entretiens (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                     "empreinte TEXT NOT NULL, date TEXT NOT NULL, heure TEXT, etape TEXT, avec TEXT, lieu TEXT, "
+                     "notes TEXT, cree_le TEXT NOT NULL, maj_le TEXT NOT NULL);"
+                     "CREATE TABLE courriers (id TEXT PRIMARY KEY, recu_le TEXT, compte TEXT, expediteur TEXT, "
+                     "objet TEXT, extrait TEXT, lien TEXT, empreinte TEXT, classe TEXT, etat TEXT NOT NULL, "
+                     "message TEXT, lu_le TEXT NOT NULL);")
+    cx.execute("INSERT INTO annonces (empreinte, entreprise, titre, statut) VALUES ('e1', 'Exemple SA', 'PM', 'entretien')")
+    cx.executemany("INSERT INTO courriers (id, recu_le, objet, extrait, empreinte, classe, etat, lu_le) "
+                   "VALUES (?,?,?,?,?,?,?,?)", [
+                       ("m1", "2026-12-05", "Votre entretien", "Rendez-vous le 9 décembre à 10h30.", "e1",
+                        "entretien", "applique", "x"),
+                       ("m2", "2026-12-06", "Refus", "", "e1", "refus", "applique", "x"),
+                       ("m3", "2026-12-07", "Entretien ?", "", "e1", "entretien", "a_trancher", "x")])
+    cx.commit(); cx.close()
+    r = Registre(chemin)
+    try:
+        [x] = entretiens.tenus(r, "e1")
+        assert (x["courrier_id"], x["date"], x["heure"], x["a_confirmer"]) == ("m1", "2026-12-09", "10:30", True)
+        Registre(chemin).fermer()                     # une seule fois
+        assert len(entretiens.tenus(r, "e1")) == 1
+    finally:
+        r.fermer()
+
+
+def test_etapes_avec_un_entretien_a_confirmer():
+    f = {"statut": "entretien", "cree_le": "2026-12-01", "postulee_le": "2026-12-02"}
+    passe_a_confirmer = [{"jour": AUJ - dt.timedelta(days=2), "a_confirmer": True}]
+    assert _etats(f, passe_a_confirmer)[3:] == [("Entretien", "en_cours"), ("Réponse", "")]
+    assert suivi.etapes(f, passe_a_confirmer, AUJ)[3]["date"] is None
+
+
+def test_carte_d_un_entretien_propose_par_mail_puis_confirme(web, reg):
+    from jobsearch import courrier
+    e = annonce(reg, entreprise="Exemple SA", titre="Product Manager", statut="candidature", postulee_le=HIER)
+    recu = AUJ.isoformat() + "T08:00:00"
+    courrier.traiter(reg, [_mail("Exemple SA - <votre> entretien", "Merci de nous indiquer vos disponibilités.",
+                                 "inv-web", recu)])
+    page = web.get("/annonce/%s" % e).text
+    assert "date à confirmer" in page and ">Confirmer la date<" in page
+    assert "Exemple SA - &lt;votre&gt; entretien" in page and 'href="message://%3Cinv-web%3E"' in page
+    assert "Invitation à un entretien par mail" in page
+    assert page.count("Invitation à un entretien") == 1          # le clic déclenché par le mail ne se répète pas
+    [x] = entretiens.tenus(_relire(reg), e)
+    modale = page[page.index('id="entretien-%d"' % x["id"]):]
+    assert 'name="date" value=""' in modale[:4000]                # date du mail pas reprise comme rendez-vous
+    r = web.post("/annonce/%s/entretiens/%d" % (e, x["id"]), data={"date": DEMAIN, "heure": "11:00",
+                                                                  "notes": "Préparer l'étude de cas"},
+                 follow_redirects=False)
+    assert "Entretien enregistré" in unquote(r.headers["location"])
+    x = entretiens.un(_relire(reg), e, x["id"])
+    assert not x["a_confirmer"] and x["date"] == DEMAIN and x["courrier"]["objet"] == "Exemple SA - <votre> entretien"
+    assert reg.get(e)["echeance"] == DEMAIN
+    page = web.get("/annonce/%s" % e).text
+    assert "date à confirmer" not in page and "Préparer l&#39;étude de cas" in page and "à venir" in page
+
+
+def test_entretien_a_date_inconnue_vient_apres_les_autres(reg):
+    from jobsearch import courrier
+    e = annonce(reg, statut="entretien")
+    courrier.traiter(reg, [_mail("Exemple SA - second entretien", "Vos disponibilités ?", "inv-3", "2026-12-17T08:00:00")])
+    entretiens.ajouter(reg, e, {"date": "2026-12-17", "heure": "09:30"})        # tenu le jour même du mail
+    l = entretiens.liste(reg, e)
+    assert [(x["titre"], x["a_confirmer"]) for x in l] == [("1er entretien", False), ("2e entretien", True)]

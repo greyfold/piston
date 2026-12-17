@@ -1582,13 +1582,30 @@ def test_suivi_ajouter_un_entretien_et_ses_notes(navigateur, reg, tmp_path, monk
         finally:
             context.close()
 
+        # Une invitation reçue par mail : sa carte montre le mail, « date à confirmer », et « Confirmer la date »
+        # ouvre la modale sans reprendre le jour du mail comme rendez-vous.
+        from jobsearch import courrier
+        courrier.traiter(reg, [{"subject": "Exemple SA - votre second entretien",
+                                "content_preview": "Merci de nous indiquer vos disponibilités pour un second entretien.",
+                                "sender": "RH Exemple <rh@exemple.ch>", "account": "iCloud",
+                                "received_date": dt.date.today().isoformat() + "T08:00:00",
+                                "internet_message_id": "inv-ui", "mail_link": "message://%3Cinv-ui%3E"}])
+        reg.commit()
         for schema, taille in (("light", (1280, 800)), ("dark", (1280, 800)), ("light", (390, 844))):
             context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton, color_scheme=schema, viewport=taille)
             try:
                 page.goto(f"{srv.url}/annonce/{e}?onglet=suivi", wait_until="networkidle")
+                propose = page.locator("article.carte-entretien", has_text="votre second entretien")
+                expect(propose.locator(".puce.nouvelle")).to_have_text("date à confirmer")
+                expect(propose.locator("a[href^='message://']")).to_have_text("ouvrir dans Mail")
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "débordement"
                 if captures:
                     page.screenshot(path=str(captures / ("suivi-%s-%d.png" % (schema, taille[0]))), full_page=True)
+                propose.locator("button", has_text="Confirmer la date").click()
+                confirmer = page.locator("dialog.modale[open]")
+                assert confirmer.locator("input[name=date]").input_value() == ""
+                confirmer.locator("[data-fermer-modale]").click()
+                expect(confirmer).to_have_count(0)
                 page.locator("article.carte-entretien button", has_text="Modifier").click()
                 modale = page.locator("dialog.modale[open]")
                 expect(modale).to_be_visible()

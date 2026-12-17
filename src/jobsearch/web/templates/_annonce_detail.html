@@ -14,7 +14,7 @@
 <div class="grille-champs">
   <div class="champ">
     <label for="{{ p }}-date">Date</label>
-    {{ champ_date(p ~ "-date", "date", e.date or "") }}
+    {{ champ_date(p ~ "-date", "date", e.date if e.date and e.date_connue is not false else "") }}
   </div>
   <div class="champ">
     <label for="{{ p }}-heure">Heure</label>
@@ -301,15 +301,23 @@
     <div class="tete">
       <div>
         <h3 class="titre-carte" id="{{ mid }}-titre">{{ e.titre }}</h3>
-        <p class="meta">{{ e.jour | jour_fr }}{% if e.heure %} à {{ e.heure }}{% endif %}{% if e.avec %} · avec {{ e.avec }}{% endif %}{% if e.lieu %} · {{ e.lieu }}{% endif %}
-          {%- if (e.date | jours_restants) > 0 %} · <span class="puce entretien">à venir</span>{% endif %}</p>
+        <p class="meta">{% if e.date_connue %}{{ e.jour | jour_fr }}{% if e.heure %} à {{ e.heure }}{% endif %}{% endif %}
+          {%- if e.avec %}{{ " · " if e.date_connue }}avec {{ e.avec }}{% endif %}{% if e.lieu %} · {{ e.lieu }}{% endif %}
+          {%- if e.a_confirmer %}{{ " · " if e.date_connue or e.avec or e.lieu }}<span class="puce nouvelle">date à confirmer</span>
+          {%- elif (e.date | jours_restants) > 0 %} · <span class="puce entretien">à venir</span>{% endif %}</p>
       </div>
-      <button type="button" class="discret petit" data-ouvrir-modale="{{ mid }}" aria-haspopup="dialog" aria-controls="{{ mid }}">{{ "Modifier" if e.notes else "Ajouter des notes" }}</button>
+      <button type="button" class="discret petit" data-ouvrir-modale="{{ mid }}" aria-haspopup="dialog" aria-controls="{{ mid }}">{{ "Confirmer la date" if e.a_confirmer else "Modifier" if e.notes else "Ajouter des notes" }}</button>
     </div>
+    {% if e.courrier %}{% set c = e.courrier %}
+    <p class="petit muet ligne-carte">Mail du {{ c.recu_le | date_fr(True) }}{% if c.expediteur %} · {{ c.expediteur }}{% endif %}{% if c.objet %} : « {{ c.objet }} »{% endif %}
+      {%- if c.lien %} · <a href="{{ c.lien }}">ouvrir dans Mail</a>{% endif %}</p>
+    {% if c.extrait %}<p class="extrait">{{ c.extrait }}</p>{% endif %}
+    {% endif %}
     {% if e.notes %}<div class="notes-entretien">{{ e.notes | texte_html }}</div>
     {% else %}<p class="petit muet ligne-carte">Pas encore de notes.</p>{% endif %}
   </article>
-  {% call modale_ajout(mid, e.titre ~ " · " ~ (e.jour | date_fr), "/annonce/" ~ f.empreinte ~ "/entretiens" ~ ("/" ~ e.id if e.id else ""), libelle="Enregistrer") %}
+  {% call modale_ajout(mid, e.titre ~ " · " ~ ((e.jour | date_fr) if e.date_connue else "date à confirmer"), "/annonce/" ~ f.empreinte ~ "/entretiens" ~ ("/" ~ e.id if e.id else ""), libelle="Enregistrer",
+       texte="Proposé par mail : vérifie la date et l'heure du rendez-vous, puis note ce que tu veux." if e.a_confirmer else "") %}
     {{ champs_entretien(mid, e, retour) }}
     {% if e.id %}<div class="boutons"><button type="button" class="lien-danger petit" data-confirmer-modale="{{ mid }}-retirer">Retirer cet entretien</button></div>{% endif %}
   {% endcall %}

@@ -57,14 +57,17 @@ def etapes(f, liste_entretiens, aujourdhui=None):
     en est la candidature) ou « » (à venir, ou sautée : un refus sans entretien)."""
     auj = aujourdhui or dt.date.today()
     st = f["statut"]
-    passes = [e for e in liste_entretiens if e["jour"] and e["jour"] <= auj]
-    futurs = [e for e in liste_entretiens if e["jour"] and e["jour"] > auj]
+    # Un entretien proposé par mail dont la date n'est pas confirmée n'est pas encore tenu : il est à venir.
+    confirmes = [e for e in liste_entretiens if not e.get("a_confirmer")]
+    passes = [e for e in confirmes if e["jour"] and e["jour"] <= auj]
+    futurs = [e for e in confirmes if e["jour"] and e["jour"] > auj] + \
+        [e for e in liste_entretiens if e.get("a_confirmer")]
     envoyee = bool(f.get("postulee_le")) or st in ENVOYEES
 
     ent = {"libelle": "Entretien" if len(liste_entretiens) < 2 else "%d entretiens" % len(liste_entretiens),
            "date": None, "etat": ""}
     if futurs and st not in ("refus", "offre"):
-        ent.update(etat="en_cours", date=futurs[0]["jour"])
+        ent.update(etat="en_cours", date=futurs[0]["jour"] if futurs[0]["jour"] and futurs[0]["jour"] > auj else None)
     elif passes or st in ("entretien", "offre"):
         ent.update(etat="faite", date=passes[-1]["jour"] if passes else None)
     elif st == "candidature":
@@ -103,11 +106,17 @@ def chronologie(f, journal, liste_entretiens, aujourdhui=None):
         quand = f["cree_le"] if str(f.get("cree_le") or "")[:10] == trouvee.isoformat() else trouvee.isoformat()
         ajouter(quand, "Annonce trouvée" + (" sur %s" % ", ".join(f["sources"]) if f.get("sources") else ""), 0)
     oui_au_journal = False
+    # Les invitations reçues par mail : le mail lui-même dit l'étape, le clic qu'il a déclenché ne la répète pas.
+    mails = {str(e["courrier"]["recu_le"])[:10]: e["courrier"] for e in liste_entretiens if e.get("courrier")}
+    for jour, c in mails.items():
+        ajouter(jour, "Invitation à un entretien par mail" + (" : « %s »" % c["objet"] if c.get("objet") else ""))
     for j in journal:
         t = j["texte"]
         m = _TABLEAU.match(t)
         if m and m.group(1).strip() in _ETAPES_JOURNAL:
             cle = m.group(1).strip()
+            if cle == "Entretien" and j["quand"][:10] in mails:
+                continue
             oui_au_journal |= cle == "Oui"
             texte = _ETAPES_JOURNAL[cle]
             if cle == "Refus" and f.get("motif_refus") and f["statut"] == "refus":
@@ -124,7 +133,10 @@ def chronologie(f, journal, liste_entretiens, aujourdhui=None):
     if f.get("accuse_le"):
         ajouter(f["accuse_le"], "Accusé de réception")
     for e in liste_entretiens:
+        if e.get("a_confirmer") and e.get("courrier") and e["date"] == str(e["courrier"]["recu_le"])[:10]:
+            continue                               # date encore inconnue : l'invitation suffit
         ajouter("%s %s" % (e["date"], e["heure"]) if e.get("heure") else e["date"],
-                e["titre"] + (" avec %s" % e["avec"] if e.get("avec") else ""))
+                e["titre"] + (" avec %s" % e["avec"] if e.get("avec") else "")
+                + (" · date à confirmer" if e.get("a_confirmer") else ""))
     out.sort(key=lambda x: (x["quand"][:10], x.pop("_rang"), x["quand"]))
     return out

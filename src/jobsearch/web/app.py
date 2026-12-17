@@ -928,10 +928,17 @@ def _entretien_modifier(emp, ident, form):
                 entretiens.supprimer(reg, emp, ident)
                 msg = "Entretien retiré."
             else:
-                entretiens.modifier(reg, emp, ident, _champs_entretien(form))
+                avant = entretiens.un(reg, emp, ident)
+                champs = _champs_entretien(form)
+                entretiens.modifier(reg, emp, ident, champs)
                 msg = "Entretien enregistré."
+                date = champs["date"].strip()
+                # Une date confirmée ou déplacée, à venir : elle devient l'échéance de la candidature.
+                if avant and (avant["a_confirmer"] or avant["date"] != date) and date >= dt.date.today().isoformat() \
+                        and reg.get(emp)["statut"] == "entretien":
+                    actions.appliquer(reg, emp, "echeance", {"date": date, "prochaine": "Préparer l'entretien"})
             reg.commit()
-        except entretiens.EntretienRefuse as e:
+        except (entretiens.EntretienRefuse, actions.ActionRefusee) as e:
             reg.cx.rollback()
             return _vers(retour, defaut, "Entretien non enregistré : %s." % e, False)
         return _vers(retour, defaut, msg, True)

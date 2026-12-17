@@ -433,7 +433,7 @@ def traiter(reg, messages):
             coups = [f] if f else coups
         etat, message = "a_trancher", None
         if f and classe in ("accuse", "refus", "entretien"):
-            etat, message = _appliquer(reg, f, classe, recu, m)
+            etat, message = _appliquer(reg, f, classe, recu, m, ident)
         elif not f:
             message = "employeur non identifié" if not coups else "plusieurs candidatures possibles"
         else:
@@ -451,10 +451,21 @@ def traiter(reg, messages):
     return bilan
 
 
-def _appliquer(reg, f, classe, recu, m):
-    """Applique un mail sans ambiguïté par les règles du tableau de bord."""
+def _lier_entretien(reg, emp, ident, recu, objet, contenu):
+    """L'invitation prend sa place dans l'onglet Suivi : un entretien lié au mail, au rendez-vous qu'il propose."""
+    from . import entretiens
+    entretiens.depuis_courrier(reg, emp, ident, recu, "%s\n%s" % (objet or "", sans_recommandations(contenu or "")))
+
+
+def _appliquer(reg, f, classe, recu, m, ident=None):
+    """Applique un mail sans ambiguïté par les règles du tableau de bord. Une invitation à un entretien ajoute aussi
+    l'entretien, lié au mail, même quand la candidature est déjà en entretien (un deuxième tour)."""
     statut = reg.get(f["empreinte"])["statut"]
-    if statut in ("refus", "offre") or (classe == "entretien" and statut == "entretien"):
+    if statut in ("refus", "offre"):
+        return "applique", "déjà à jour au registre"
+    if classe == "entretien" and statut == "entretien":
+        if ident:
+            _lier_entretien(reg, f["empreinte"], ident, recu, m.get("subject"), m.get("content_preview"))
         return "applique", "déjà à jour au registre"
     if classe == "accuse" and reg.get(f["empreinte"]).get("accuse_le"):
         return "applique", "accusé déjà noté"
@@ -466,6 +477,8 @@ def _appliquer(reg, f, classe, recu, m):
     try:
         actions.appliquer(reg, f["empreinte"], {"accuse": "accuse", "refus": "refus",
                                                 "entretien": "entretien"}[classe], donnees)
+        if classe == "entretien" and ident:
+            _lier_entretien(reg, f["empreinte"], ident, recu, m.get("subject"), m.get("content_preview"))
         return "applique", None
     except actions.ActionRefusee as e:
         return "a_trancher", str(e)
@@ -602,6 +615,8 @@ def clore(reg, ident, etat="ignore", empreinte=None, classe=None):
         if classe == "refus":
             donnees["motif"] = texte_motif(c["objet"], c["extrait"], c["recu_le"])
         actions.appliquer(reg, emp, classe, donnees)
+        if classe == "entretien":
+            _lier_entretien(reg, emp, ident, c["recu_le"], c["objet"], c["extrait"])
         reg.cx.execute("UPDATE courriers SET etat='applique', empreinte=?, classe=?, message='tranché à la main' "
                        "WHERE id=?", (emp, classe, ident))
     else:

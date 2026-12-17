@@ -567,10 +567,13 @@ fonctionnalites:
       - tests/test_cles.py
       - tests/test_adresses.py
       - tests/test_cas_limites_web.py
+      - tests/test_suivi.py
     tests_interface:
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+      - tests/test_interface_comportement.py::test_suivi_ajouter_un_entretien_et_ses_notes
     cas_limites:
       - Courrier sans lien avec une candidature ouverte jamais enregistré ; classement ambigu à trancher
+      - "Invitation à un entretien (appliquée seule ou tranchée à la main) : un entretien lié au mail dans l'onglet Suivi, au rendez-vous lu dans le mail (trois mois au plus) sinon « date à confirmer » ; deuxième tour ajouté même déjà en entretien ; mail relu sans doublon ; entretien déjà noté ce jour-là lié plutôt que doublé ; anciennes invitations reprises une fois à la migration"
       - Clé enregistrée uniquement en local (depuis_le_mac) ; affichage des 4 derniers caractères seulement
       - Connecteur ou action inconnue ; boîte mail vide ou en panne
 

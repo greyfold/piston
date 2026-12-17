@@ -103,7 +103,8 @@ CREATE TABLE IF NOT EXISTS sources (
 CREATE TABLE IF NOT EXISTS entretiens (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   empreinte TEXT NOT NULL, date TEXT NOT NULL, heure TEXT, etape TEXT, avec TEXT, lieu TEXT,
-  notes TEXT, cree_le TEXT NOT NULL, maj_le TEXT NOT NULL
+  notes TEXT, cree_le TEXT NOT NULL, maj_le TEXT NOT NULL,
+  courrier_id TEXT, a_confirmer INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS entretiens_emp ON entretiens(empreinte, date);
 CREATE TABLE IF NOT EXISTS veilles (date TEXT PRIMARY KEY, origine TEXT);
@@ -181,6 +182,14 @@ class Registre:
                 ref = dt.date.fromisoformat(pub[:10]) if pub and len(pub) >= 10 else None
                 self.cx.execute("UPDATE annonces SET delai_postulation=? WHERE empreinte=?",
                                 (delai_postulation(texte, ref), emp))
+        colonnes_ent = {r[1] for r in self.cx.execute("PRAGMA table_info(entretiens)")}
+        if "courrier_id" not in colonnes_ent:
+            # 17.12 : un entretien peut venir d'un mail d'invitation (date à confirmer). Les invitations déjà
+            # appliquées prennent leur place dans l'onglet Suivi.
+            self.cx.execute("ALTER TABLE entretiens ADD COLUMN courrier_id TEXT")
+            self.cx.execute("ALTER TABLE entretiens ADD COLUMN a_confirmer INTEGER DEFAULT 0")
+            from .entretiens import reprendre_courriers
+            reprendre_courriers(self)
         self.cx.commit()
 
     def fermer(self):

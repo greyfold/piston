@@ -15,6 +15,10 @@ l'application est en essai et peut changer d'une version à l'autre.
   l'impression, la suite), au même endroit. Ajouter un premier entretien fait passer la candidature « en entretien » ;
   un entretien à venir paraît dans « Entretiens à venir » sur Aujourd'hui. L'onglet de la fiche de préparation
   s'appelle désormais « Préparation ».
+- **Les invitations reçues par mail deviennent des entretiens** : quand le courrier reconnaît une invitation, l'entretien
+  apparaît dans l'onglet Suivi, avec le mail (objet, extrait, « ouvrir dans Mail »). La date et l'heure proposées
+  dans le mail sont reprises ; sinon l'entretien attend sa date (« date à confirmer »). « Confirmer la date » ouvre
+  l'entretien pour la vérifier et y écrire ses notes. Les invitations déjà reçues sont reprises.
 - **Écrire soi-même dans son CV et sa lettre** : dans l'onglet Dossier, la pièce s'affiche sur sa page et s'écrit
   directement, comme dans un traitement de texte : corriger, ajouter un paragraphe ou une puce, supprimer, mettre
   en gras. Un seul éditeur, quel que soit le format : tout s'enregistre au fil de l'écriture, le Word et le PDF

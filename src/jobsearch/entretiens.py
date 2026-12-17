@@ -8,8 +8,10 @@ elle se réécrit librement, rien du registre n'en dépend.
 
 Les entretiens eux-mêmes (premier, deuxième, technique…) sont des lignes de la table
 `entretiens` : date, heure, étape, avec qui, où, et les notes de la personne. L'onglet
-« Suivi » de l'annonce les montre, les ajoute et les modifie. L'accueil liste ceux à venir,
-avec le rendez-vous des fiches.
+« Suivi » de l'annonce les montre, les ajoute et les modifie. Un mail d'invitation reconnu
+par le courrier en ajoute un, lié au mail (`courrier_id`), daté par le rendez-vous lu dans
+le mail ou, à défaut, par le jour du mail, et marqué « à confirmer » jusqu'à ce que la
+personne l'enregistre. L'accueil liste ceux à venir, avec le rendez-vous des fiches.
 """
 
 import datetime as dt
@@ -112,21 +114,35 @@ def _nettoyer(donnees):
     return {k: v or None for k, v in d.items()}
 
 
-def _ligne(r):
+def _table_courriers(reg):
+    return reg.cx.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='courriers'").fetchone() is not None
+
+
+def _ligne(r, reg=None):
+    """Un entretien de la table, avec `jour` (date) et, s'il vient d'un mail, `courrier` : {recu_le, expediteur,
+    objet, extrait, lien}."""
     e = dict(r)
     e["jour"] = _date(e["date"])
+    e["a_confirmer"] = bool(e.get("a_confirmer"))
+    e["courrier"] = None
+    if reg is not None and e.get("courrier_id") and _table_courriers(reg):
+        c = reg.cx.execute("SELECT recu_le, expediteur, objet, extrait, lien FROM courriers WHERE id=?",
+                           (e["courrier_id"],)).fetchone()
+        e["courrier"] = dict(c) if c else None
+    # Proposé par mail sans rendez-vous lisible : la date posée est celle du mail, pas celle de l'entretien.
+    e["date_connue"] = not (e["a_confirmer"] and e["courrier"] and e["date"] == str(e["courrier"]["recu_le"])[:10])
     return e
 
 
 def tenus(reg, emp):
     """Les entretiens enregistrés d'une annonce, dans l'ordre des dates."""
-    return [_ligne(r) for r in reg.cx.execute(
+    return [_ligne(r, reg) for r in reg.cx.execute(
         "SELECT * FROM entretiens WHERE empreinte=? ORDER BY date, COALESCE(heure, ''), id", (emp,))]
 
 
 def un(reg, emp, ident):
     r = reg.cx.execute("SELECT * FROM entretiens WHERE id=? AND empreinte=?", (ident, emp)).fetchone()
-    return _ligne(r) if r else None
+    return _ligne(r, reg) if r else None
 
 
 def titre(e, rang):
@@ -142,8 +158,10 @@ def liste(reg, emp, fiche=None):
     if fiche and fiche.get("date") and all(e["jour"] != fiche["date"] for e in out):
         out.append({"id": None, "empreinte": emp, "date": fiche["date"].isoformat(), "jour": fiche["date"],
                     "heure": fiche.get("heure") or None, "etape": None, "avec": fiche.get("avec") or None,
-                    "lieu": fiche.get("lieu") or None, "notes": None, "preparation": True})
-        out.sort(key=lambda e: (e["date"], e["heure"] or ""))
+                    "lieu": fiche.get("lieu") or None, "notes": None, "preparation": True,
+                    "a_confirmer": False, "courrier": None, "date_connue": True})
+    # Un entretien proposé par mail dont la date n'est pas connue vient après les autres : il n'a pas encore eu lieu.
+    out.sort(key=lambda e: (not e["date_connue"], e["date"], e["heure"] or ""))
     for i, e in enumerate(out, 1):
         e["rang"], e["titre"] = i, titre(e, i)
     return out
@@ -156,14 +174,14 @@ def ajouter(reg, emp, donnees, noter=True):
     d = _nettoyer(donnees)
     if not reg.get(emp):
         raise EntretienRefuse("annonce introuvable")
-    existant = reg.cx.execute("SELECT id FROM entretiens WHERE empreinte=? AND date=? ORDER BY id LIMIT 1",
-                              (emp, d["date"])).fetchone()
+    # Le même jour déjà enregistré, sauf une invitation dont la date n'est encore que celle du mail.
+    existant = next((r for r in reg.cx.execute("SELECT * FROM entretiens WHERE empreinte=? AND date=? ORDER BY id",
+                                               (emp, d["date"])).fetchall() if _ligne(r, reg)["date_connue"]), None)
     if existant:
         remplis = {k: v for k, v in d.items() if v and k != "date"}
-        if remplis:
-            reg.cx.execute("UPDATE entretiens SET %s, maj_le=? WHERE id=?" % ", ".join("%s=?" % k for k in remplis),
-                           [*remplis.values(), maintenant(), existant[0]])
-        return existant[0]
+        reg.cx.execute("UPDATE entretiens SET %sa_confirmer=0, maj_le=? WHERE id=?"
+                       % "".join("%s=?, " % k for k in remplis), [*remplis.values(), maintenant(), existant["id"]])
+        return existant["id"]
     quand = maintenant()
     cur = reg.cx.execute("INSERT INTO entretiens (empreinte, date, heure, etape, avec, lieu, notes, cree_le, maj_le) "
                          "VALUES (?,?,?,?,?,?,?,?,?)", (emp, d["date"], d["heure"], d["etape"], d["avec"], d["lieu"],
@@ -178,7 +196,7 @@ def modifier(reg, emp, ident, donnees):
     if not un(reg, emp, ident):
         raise EntretienRefuse("entretien introuvable")
     d = _nettoyer(donnees)
-    reg.cx.execute("UPDATE entretiens SET date=?, heure=?, etape=?, avec=?, lieu=?, notes=?, maj_le=? "
+    reg.cx.execute("UPDATE entretiens SET date=?, heure=?, etape=?, avec=?, lieu=?, notes=?, a_confirmer=0, maj_le=? "
                    "WHERE id=? AND empreinte=?", (d["date"], d["heure"], d["etape"], d["avec"], d["lieu"], d["notes"],
                                                   maintenant(), ident, emp))
 
@@ -190,3 +208,45 @@ def supprimer(reg, emp, ident):
         raise EntretienRefuse("entretien introuvable")
     reg.cx.execute("DELETE FROM entretiens WHERE id=? AND empreinte=?", (ident, emp))
     reg.noter(emp, "entretien retiré · %s%s" % (e["date"], " · " + e["etape"] if e["etape"] else ""))
+
+
+# --- Entretiens proposés par mail -------------------------------------------------------------------------------
+
+
+def depuis_courrier(reg, emp, courrier_id, recu_le, texte):
+    """L'entretien d'un mail d'invitation, lié au mail : daté par le rendez-vous lu dans `texte` (objet et contenu),
+    sinon par le jour du mail, et « à confirmer » jusqu'à ce que la personne l'enregistre. Un mail déjà lié n'en
+    ajoute pas d'autre ; un entretien déjà noté au jour lu est lié au mail plutôt que doublé. Renvoie l'id, ou
+    None si l'annonce n'existe pas. Sans commit."""
+    from .dates import rendez_vous
+    if not reg.get(emp):
+        return None
+    deja = reg.cx.execute("SELECT id FROM entretiens WHERE courrier_id=?", (courrier_id,)).fetchone()
+    if deja:
+        return deja[0]
+    recu = _date(recu_le) or dt.date.today()
+    date, heure = rendez_vous(texte, recu)
+    if date:
+        meme = reg.cx.execute("SELECT id FROM entretiens WHERE empreinte=? AND date=? AND courrier_id IS NULL "
+                              "ORDER BY id LIMIT 1", (emp, date)).fetchone()
+        if meme:
+            reg.cx.execute("UPDATE entretiens SET courrier_id=?, maj_le=? WHERE id=?", (courrier_id, maintenant(), meme[0]))
+            return meme[0]
+    quand = maintenant()
+    cur = reg.cx.execute("INSERT INTO entretiens (empreinte, date, heure, cree_le, maj_le, courrier_id, a_confirmer) "
+                         "VALUES (?,?,?,?,?,?,1)", (emp, date or recu.isoformat(), heure, quand, quand, courrier_id))
+    reg.noter(emp, "entretien proposé par mail du %s%s" % (recu.isoformat(), " · rendez-vous lu : %s%s" % (
+        date, " " + heure if heure else "") if date else " · date à confirmer"))
+    return cur.lastrowid
+
+
+def reprendre_courriers(reg):
+    """Les invitations déjà appliquées avant que les entretiens soient liés aux mails (migration du 17.12)."""
+    if not _table_courriers(reg):
+        return 0
+    n = 0
+    for c in reg.cx.execute("SELECT id, recu_le, empreinte, objet, extrait FROM courriers WHERE classe='entretien' "
+                            "AND etat='applique' AND empreinte IS NOT NULL ORDER BY recu_le").fetchall():
+        if depuis_courrier(reg, c["empreinte"], c["id"], c["recu_le"], "%s\n%s" % (c["objet"] or "", c["extrait"] or "")):
+            n += 1
+    return n
