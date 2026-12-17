@@ -655,14 +655,17 @@ SAISIE = JOBROOM + "work-efforts/create"
 LISTE = JOBROOM + "work-efforts"
 
 # La saisie des preuves commence par la connexion de la personne dans le navigateur intégré
-# (page « Navigateur ») : 20 minutes pour se connecter, puis chaque preuve l'une après l'autre.
+# (page « Navigateur », ouverte directement sur la connexion) : 20 minutes pour se connecter, puis
+# l'application saisit et sauvegarde chaque preuve en arrière-plan ; la personne contrôle la liste à la fin.
 ATTENTE_CONNEXION_S = 20 * 60
-ATTENTE_SAISIE_MAIN_S = 15 * 60          # relecture de chaque preuve : la personne corrige et sauvegarde
+ATTENTE_SAUVEGARDE_S = 30                # le formulaire quitte l'écran une fois la preuve sauvegardée
 ATTENTE_FORMULAIRE_S = 60
 ECHELLE_ATTENTES = 1.0                   # les tests raccourcissent toutes les attentes d'un coup
 
 _LIEN_PREUVES = re.compile(r"recherches d.emploi|preuves de recherches|arbeitsbem|work effort|ricerche d.impiego", re.I)
 _DECONNEXION = re.compile(r"d[ée]connexion|se d[ée]connecter|abmelden|logout|log out|sign out|disconnetti", re.I)
+_BOUTON_CONNEXION = re.compile(r"^\s*(connexion|se connecter|s.identifier|anmelden|einloggen|login|log in|sign in|accedi)\s*$", re.I)
+_SAUVEGARDER = re.compile(r"^\s*(sauvegarder|enregistrer|speichern|salvare|save)\s*$", re.I)
 _SAISIR = re.compile(r"^\s*\+?\s*(saisir|erfassen|registrare|inserire|add|enter)\s*$", re.I)
 
 
@@ -761,6 +764,31 @@ def _ouvrir_saisie(page):
     return False
 
 
+def _ouvrir_connexion(page, journal):
+    """Évite un clic à la personne : sur l'accueil de Job-Room pas encore connecté, ouvre la page de
+    connexion (bouton « Connexion » de l'en-tête). Ne tape jamais rien : le mot de passe reste à elle.
+    Vrai si le bouton a été cliqué."""
+    from urllib.parse import urlparse
+    for _ in range(2):                                    # l'en-tête d'Angular peut arriver après la page
+        _refuser_cookies(page)
+        if not (urlparse(page.url or "").hostname or "").endswith("job-room.ch") or _connecte(page):
+            return False
+        try:
+            if page.locator("input[type=password]").count():
+                return False
+            for role in ("button", "link"):
+                bouton = page.get_by_role(role, name=_BOUTON_CONNEXION)
+                if bouton.count():
+                    _cliquer(page, bouton)
+                    journal("page de connexion de Job-Room ouverte")
+                    return True
+        except Exception as e:
+            journal("bouton de connexion introuvable : %s" % str(e)[:120])
+            return False
+        _pause(page, 3000)
+    return False
+
+
 def _attendre_connexion(ctx, page, signaler, journal):
     """La personne se connecte dans le navigateur intégré. Renvoie l'onglet connecté, ou None après
     ATTENTE_CONNEXION_S (ou si elle ferme l'onglet). Une connexion faite dans un autre onglet se voit au
@@ -779,7 +807,8 @@ def _attendre_connexion(ctx, page, signaler, journal):
             annonce = True
         page = ctx.pages[0]
         _bandeau(page, "Job-Room : connecte-toi", ["Connecte-toi à Job-Room ici (ton mot de passe reste à toi).",
-                                                   "La saisie de tes preuves commence dès que tu es connecté."], "#9a6700")
+                                                   "Ensuite, l'application saisit tes preuves en arrière-plan : "
+                                                   "un message t'avertit à la fin."], "#9a6700")
         if time.monotonic() - rechargee > 30 * ECHELLE_ATTENTES:
             rechargee = time.monotonic()
             try:
@@ -791,24 +820,39 @@ def _attendre_connexion(ctx, page, signaler, journal):
     return None
 
 
-def _attendre_sauvegarde_main(ctx, page):
-    """La personne relit la preuve, la corrige au besoin et clique elle-même « Sauvegarder ». Vrai quand le
-    formulaire a quitté l'écran (sauvegardé ou abandonné : la liste le dira) ; faux si l'onglet est fermé
-    ou après ATTENTE_SAISIE_MAIN_S."""
-    fin = time.monotonic() + ATTENTE_SAISIE_MAIN_S * ECHELLE_ATTENTES
+def _sauvegarder(page):
+    """Clique une fois « Sauvegarder » du formulaire de preuve, et rien d'autre (jamais l'envoi du mois)."""
+    formulaire = page.locator("[data-jobsearch-formulaire='1']")
+    bouton = formulaire.get_by_role("button", name=_SAUVEGARDER)
+    if bouton.count() == 0:
+        bouton = page.get_by_role("button", name=_SAUVEGARDER)
+    if bouton.count() == 0:
+        return False
+    _cliquer(page, bouton)
+    return True
+
+
+def _attendre_sauvegarde(page):
+    """Vrai quand le formulaire a quitté l'écran après « Sauvegarder », faux au bout d'ATTENTE_SAUVEGARDE_S
+    (Job-Room le refuse, ou l'onglet est fermé)."""
+    fin = time.monotonic() + ATTENTE_SAUVEGARDE_S * ECHELLE_ATTENTES
     while time.monotonic() < fin:
         if page.is_closed():
             return False
         if not _formulaire_visible(page):
             return True
-        _pause(page, 2000)
+        _pause(page, 1000)
     return False
 
 
-def _saisir_une(ctx, page, preuve, journal, signaler=lambda e: None):
-    """Une preuve : anti-doublon, remplissage, relecture par la personne, qui clique « Sauvegarder »
-    elle-même (l'application ne sauvegarde jamais), puis la ligne doit apparaître une seule fois dans la liste.
-    Renvoie ("faite", True), ("doublon", ligne) ou ("arret", raison)."""
+ESSENTIELS = ("date", "entreprise", "poste")
+
+
+def _saisir_une(ctx, page, preuve, journal):
+    """Une preuve, en arrière-plan : anti-doublon dans la liste, remplissage, un seul clic sur
+    « Sauvegarder », puis la ligne doit apparaître une seule fois dans la liste. Une preuve incomplète
+    ou refusée par Job-Room n'est pas sauvegardée : la personne la complète elle-même.
+    Renvoie ("faite", True), ("doublon", ligne), ("a_completer", raison) ou ("arret", raison)."""
     v, jetons = preuve["valeurs"], preuve["jetons"]
     jetons_titre = jetons_poste(v.get("poste", ""))
     qui = "%s (%s)" % (v.get("entreprise", "?"), v.get("poste", "?"))
@@ -825,21 +869,21 @@ def _saisir_une(ctx, page, preuve, journal, signaler=lambda e: None):
     erreurs = erreurs_formulaire(page)
     journal("%s : rempli %s | à compléter %s | contrôle %s" % (qui, ", ".join(faits) or "-", ", ".join(restants) or "-",
                                                              "; ".join(erreurs) or "aucune erreur"))
-    # Relecture obligatoire : la preuve se sauvegarde par la main de la personne, jamais par l'application.
-    a_revoir = "; ".join(erreurs or restants)
-    signaler({"type": "etat", "etat": "en_cours",
-              "message": "Relis la preuve de %s, puis clique « Sauvegarder » dans Job-Room" % v.get("entreprise", "")})
-    _bandeau(page, "Relis la preuve : %s" % v.get("entreprise", ""), [
-        "Rempli : " + (", ".join(faits) or "rien"),
-        ("Manque ou erreur : " + a_revoir) if a_revoir else "Tout est rempli : vérifie chaque champ.",
-        "Corrige si besoin, puis clique « Sauvegarder » toi-même : la preuve suivante vient ensuite."],
-        "#9a6700")
-    if not _attendre_sauvegarde_main(ctx, page):
-        return "arret", "preuve de %s pas sauvegardée : relis-la et clique « Sauvegarder » dans Job-Room" % qui
+    manque = [c for c in ESSENTIELS if c not in faits]
+    if erreurs or manque:
+        return "a_completer", "; ".join(erreurs or ["%s non rempli" % c for c in manque])[:200]
+    if not _sauvegarder(page):
+        return "a_completer", "bouton « Sauvegarder » introuvable"
+    journal("%s : « Sauvegarder » cliqué une fois" % qui)
+    parti = _attendre_sauvegarde(page)
+    refus = [] if parti or page.is_closed() else erreurs_formulaire(page)
+    # Jamais un second clic : la liste seule dit si la preuve est enregistrée.
     constat = _compter_apres_sauvegarde(ctx, jetons, jetons_titre)
     journal("%s : vérification après sauvegarde, %d ligne(s)" % (qui, constat["nombre"]))
     if constat["nombre"] == 1:
         return "faite", True
+    if constat["nombre"] == 0 and refus:
+        return "a_completer", ("refusée par Job-Room : %s" % "; ".join(refus))[:200]
     if constat["nombre"] == 0:
         return "arret", "la preuve de %s n'apparaît pas dans la liste après la sauvegarde : vérifie dans Job-Room" % qui
     if constat["nombre"] < 0:
@@ -848,13 +892,16 @@ def _saisir_une(ctx, page, preuve, journal, signaler=lambda e: None):
 
 
 def saisir_lot(ctx, preuves, signaler, journal=_journal):
-    """Connexion par la personne, puis chaque preuve de `preuves` ([{empreinte, valeurs, jetons}]).
+    """Connexion par la personne (la page de connexion s'ouvre d'elle-même), puis chaque preuve de
+    `preuves` ([{empreinte, valeurs, jetons}]), saisie et sauvegardée en arrière-plan.
     `signaler(evenement)` reçoit ce que le Mac doit vérifier et appliquer : jobroom_connecte,
-    jobroom_fait (ligne constatée une seule fois), jobroom_doublon, et les états de la tâche.
-    Renvoie (etat, message) de la fin : « fait » ou « arret ». Ne clique jamais l'envoi du formulaire
-    mensuel à l'ORP : il reste à la personne."""
+    jobroom_fait (ligne constatée une seule fois), jobroom_doublon, jobroom_a_completer et les états
+    de la tâche. Renvoie (etat, message) de la fin : « fait » ou « arret ». Ne clique jamais l'envoi du
+    formulaire mensuel à l'ORP : il reste à la personne, après son contrôle."""
     page = ctx.new_page()
     page.goto(JOBROOM, wait_until="domcontentloaded", timeout=60000)
+    _pause(page, 1500)
+    _ouvrir_connexion(page, journal)
     page = _attendre_connexion(ctx, page, signaler, journal)
     if page is None:
         return "arret", ("connexion à Job-Room non faite" if ctx.pages else "fenêtre de Job-Room fermée")
@@ -862,37 +909,46 @@ def saisir_lot(ctx, preuves, signaler, journal=_journal):
     if not preuves:
         _bandeau(page, "Job-Room : connecté", ["Aucune preuve à saisir pour l'instant."])
         return "fait", "connecté à Job-Room, aucune preuve à saisir"
-    faites, ecartees = [], []
+    faites, ecartees, a_completer = [], [], []
     for i, preuve in enumerate(preuves, 1):
         if page.is_closed():
             return "arret", "fenêtre de Job-Room fermée après %d preuve(s) sauvegardée(s)" % len(faites)
         v = preuve["valeurs"]
         signaler({"type": "etat", "etat": "en_cours",
-                  "message": "Preuve %d sur %d : %s" % (i, len(preuves), v.get("entreprise", ""))})
+                  "message": "Saisie en arrière-plan : preuve %d sur %d (%s)" % (i, len(preuves), v.get("entreprise", ""))})
         _bandeau(page, "Job-Room : preuve %d sur %d" % (i, len(preuves)),
                  ["%s — %s" % (v.get("entreprise", ""), v.get("poste", "")),
-                  "Ne touche à rien pendant le remplissage : tu relis ensuite."])
+                  "La saisie continue en arrière-plan : tu peux revenir à l'application, un message t'avertit à la fin."])
         try:
-            issue, detail = _saisir_une(ctx, page, preuve, journal, signaler)
+            issue, detail = _saisir_une(ctx, page, preuve, journal)
         except Exception as e:
             journal("incident : %s" % str(e)[:200])
             issue, detail = "arret", "saisie interrompue : %s" % str(e)[:160]
         if issue == "faite":
-            signaler({"type": "jobroom_fait", "empreinte": preuve["empreinte"], "deja": False, "manuel": True,
+            signaler({"type": "jobroom_fait", "empreinte": preuve["empreinte"], "deja": False, "manuel": False,
                       "compteur": "ligne constatée une seule fois"})
             faites.append(v.get("entreprise", ""))
         elif issue == "doublon":
             signaler({"type": "jobroom_doublon", "empreinte": preuve["empreinte"], "ligne": detail})
             ecartees.append(v.get("entreprise", ""))
+        elif issue == "a_completer":
+            signaler({"type": "jobroom_a_completer", "empreinte": preuve["empreinte"], "raison": detail})
+            a_completer.append(v.get("entreprise", ""))
         else:
             _bandeau(page, "Job-Room : saisie arrêtée", [detail, "%d preuve(s) sauvegardée(s) avant l'arrêt." % len(faites)],
                      "#b42318")
             return "arret", detail[:280]
-    message = "%d preuve(s) relue(s) et sauvegardée(s)" % len(faites)
+    message = "%d preuve(s) saisie(s), à contrôler" % len(faites)
     if ecartees:
-        message += ", %d déjà présente(s) dans Job-Room (à vérifier)" % len(ecartees)
-    lignes = ["Saisie : %s" % n for n in faites] + ["Déjà présente, rien saisi : %s" % n for n in ecartees]
+        message += ", %d déjà présente(s) dans Job-Room" % len(ecartees)
+    if a_completer:
+        message += ", %d à compléter toi-même" % len(a_completer)
+    lignes = (["Saisie : %s" % n for n in faites] + ["Déjà présente, rien saisi : %s" % n for n in ecartees]
+              + ["À compléter toi-même : %s" % n for n in a_completer])
+    if faites:                                            # ouvre la liste, à comparer avec celle de l'application
+        _ouvrir_liste(page)
     _bandeau(page, "Job-Room : %s" % message, lignes + [
+        "Contrôle chaque ligne avec la liste de l'application (Réglages › Job-Room).",
         "L'envoi du formulaire du mois à l'ORP reste à toi, dans Job-Room."])
     return "fait", message
 

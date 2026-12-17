@@ -648,7 +648,7 @@ fonctionnalites:
   preuves_jobroom:
     nom: Preuves de recherche Job-Room
     domaine: candidatures
-    description: "Option cochée à l'accueil avec l'objectif de postulations (Réglages › Job-Room ensuite) ; « Marquer envoyée » ouvre Job-Room dans le navigateur intégré, la personne s'y connecte, puis saisie sans IA de toutes les preuves en attente : anti-doublon, remplissage, relecture et sauvegarde par la personne (jamais par l'application), ligne constatée une seule fois dans la liste."
+    description: "Option cochée à l'accueil avec l'objectif de postulations (Réglages › Job-Room ensuite) ; « Marquer envoyée » ouvre Job-Room dans le navigateur intégré, directement sur sa page de connexion, la personne s'y connecte, puis saisie sans IA en arrière-plan de toutes les preuves en attente : anti-doublon, remplissage, un seul clic « Sauvegarder », ligne constatée une seule fois dans la liste ; message final et liste à contrôler (détail de l'application, « C'est bon »)."
     fichiers:
       - src/jobsearch/web/templates/jobroom.html
     dependances:
@@ -658,6 +658,7 @@ fonctionnalites:
       - /jobroom
       - /jobroom/option
       - /jobroom/saisir
+      - /jobroom/controle
       - /bienvenue/recherche
       - /action
     tests:
@@ -674,9 +675,12 @@ fonctionnalites:
       - "Marquer envoyée, navigateur occupé : la saisie attend en file, la page ne change pas"
       - "Connexion non faite en 20 minutes, onglet fermé : arrêt, rien n'est noté"
       - "Ligne semblable déjà dans la liste : rien n'est saisi ni noté fait, la personne vérifie"
-      - "Jamais de sauvegarde par l'application : chaque preuve attend la relecture et le clic « Sauvegarder » de la personne"
-      - "Preuve pas sauvegardée en 15 minutes : arrêt, rien n'est noté"
-      - "Après sauvegarde, 0 ou plusieurs lignes : arrêt, rien n'est noté"
+      - "Page de connexion ouverte par l'application (bouton « Connexion ») ; déjà connecté : rien n'est ouvert"
+      - "Un seul clic « Sauvegarder » par preuve, jamais un second"
+      - "Preuve incomplète (date, entreprise ou poste) ou refusée par Job-Room : pas sauvegardée, notée à saisir soi-même, la suivante est tentée"
+      - "Après sauvegarde, 0 ligne sans refus ou plusieurs lignes : arrêt de tout le lot, rien n'est noté"
+      - "Fin de la saisie notée après ses preuves : la saisie suivante en file ne les reprend pas ; un seul message à la fin"
+      - "Liste à contrôler : détail échappé (XSS), « C'est bon » d'une preuve inconnue ou déjà contrôlée refusé"
       - "Événement d'une annonce non confiée à la tâche : ignoré"
     hors_automate:
       - "Parcours complet sur un faux Job-Room dans Chrome : `uv run pytest -m navigateur tests/test_navigateur.py`"

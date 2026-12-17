@@ -147,14 +147,69 @@ def test_releve_connexion_preuves_et_doublon(meme_base, reg, deux_preuves, monke
     assert agent_claude.lire(reg, tache)["etat"] == "fait" and not agent_claude.dossier_tache(tache).exists()
 
 
-def test_preuve_relue_et_sauvegardee_par_la_personne_dite_au_registre(meme_base, reg, deux_preuves, monkeypatch):
+def test_preuve_sauvegardee_par_la_personne_dite_au_registre(meme_base, reg, deux_preuves, monkeypatch):
     e1, _, _ = deux_preuves
     monkeypatch.setattr("jobsearch.notify.notifier", lambda *a, **k: None)
     tache = preremplissage.lancer_jobroom(e1)
     _evenements(tache, {"type": "jobroom_fait", "empreinte": e1, "manuel": True})
     agent_claude.relever(reg)
     assert reg.get(e1)["jobroom_saisie_le"]
-    assert any("relue et sauvegardée par toi" in x["texte"] for x in reg.journal(e1))
+    assert any("sauvegardée par toi" in x["texte"] for x in reg.journal(e1))
+    assert "jobroom_controle" not in (reg.get(e1).get("extra") or {})
+
+
+def test_saisie_en_arriere_plan_puis_liste_a_controler(web, reg, deux_preuves, monkeypatch):
+    e1, e2, _ = deux_preuves
+    notifs, deja_notee = [], []
+    lire = type(reg)(reg.chemin)
+
+    def notifier(*a, **k):
+        notifs.append((a, k))
+        deja_notee.append(bool(lire.get(e1)["jobroom_saisie_le"]))
+    monkeypatch.setattr("jobsearch.notify.notifier", notifier)
+    tache = preremplissage.lancer_jobroom()
+    _evenements(tache,
+                {"type": "jobroom_connecte"},
+                {"type": "jobroom_fait", "empreinte": e1, "deja": False, "manuel": False},
+                {"type": "jobroom_a_completer", "empreinte": e2, "raison": "vide : Lien\nde l'annonce"},
+                {"type": "etat", "etat": "fait", "message": "1 preuve(s) saisie(s), à contrôler, 1 à compléter toi-même"})
+    agent_claude.relever(reg)
+    c = reg.get(e1)["extra"]["jobroom_controle"]
+    assert c["controle_le"] is None and c["valeurs"]["entreprise"] == "Alpha SA" and c["valeurs"]["date"] == "10.12.2026"
+    assert any("sauvegardée par l'application, à contrôler" in x["texte"] for x in reg.journal(e1))
+    assert not reg.get(e2)["jobroom_saisie_le"]                       # reste à saisir, par la personne
+    journal = " ".join(x["texte"] for x in reg.journal(e2))
+    assert "pas sauvegardée" in journal and "vide : Lien de l'annonce" in journal
+    # Un seul message, à la fin : il ouvre la liste à contrôler.
+    assert [a[0] for a, _ in notifs] == ["Job-Room : saisie terminée"]
+    assert notifs[0][1]["lien"] == "/jobroom#controle" and notifs[0][1]["bouton"] == "Contrôler"
+    assert notifs[0][0][1].startswith("1 preuve(s) saisie(s)")
+    assert deja_notee == [True]               # la fin (et la saisie suivante en file) vient après les preuves notées
+    page = web.get("/jobroom").text
+    assert 'id="controle"' in page and "Alpha SA — Chef de projet" in page and "10.12.2026" in page
+    assert "en suspens" in page and "C'est bon" in page and "Beta Sàrl — Analyste" not in page
+    r = web.post("/jobroom/controle", data={"empreinte": e1}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("#controle") and "ok=1" in r.headers["location"]
+    assert reg.get(e1)["extra"]["jobroom_controle"]["controle_le"]
+    assert 'id="controle"' not in web.get("/jobroom").text
+    r = web.post("/jobroom/controle", data={"empreinte": e1}, follow_redirects=False)
+    assert "ok=0" in r.headers["location"]                            # déjà contrôlée
+    r = web.post("/jobroom/controle", data={"empreinte": "inconnue"}, follow_redirects=False)
+    assert "ok=0" in r.headers["location"]
+
+
+def test_liste_a_controler_echappe_ce_qui_vient_des_annonces(web, reg, jobroom_en_service):
+    from jobsearch import followups
+    e = annonce(reg, statut="candidature", entreprise="<script>x</script>", titre="Poste", postulee_le="2026-12-10")
+    extra = dict(reg.get(e).get("extra") or {})
+    extra["jobroom_controle"] = {"saisie_le": "2026-12-17", "controle_le": None,
+                                 "valeurs": {"entreprise": "<img src=x onerror=alert(1)>", "npa": "1200", "ville": "Ville"}}
+    reg.maj(e, extra=extra)
+    reg.commit()
+    [c] = followups.jobroom(reg)["a_controler"]
+    assert ("Adresse", "1200 Ville") in c["details"] and ("Résultat", "en suspens") in c["details"]
+    page = web.get("/jobroom").text
+    assert "<script>x</script>" not in page and "<img src=x" not in page
 
 
 def test_libelle_de_l_attente_de_connexion(reg, jobroom_en_service, meme_base):
@@ -175,7 +230,7 @@ def test_marquer_envoyee_ouvre_job_room_et_saisit_la_preuve(web, reg, jobroom_en
     r = web.post("/action", data={"empreinte": e, "type": "candidature", "retour": "/annonce/" + e},
                  follow_redirects=False)
     assert r.headers["location"].startswith("/navigateur?site=jobroom&")         # la connexion, tout de suite
-    assert "connecte-toi" in unquote(r.headers["location"])
+    assert "connecte-toi" in unquote(r.headers["location"]) and "arrière-plan" in unquote(r.headers["location"])
     (tache, type_, consigne), = agent_claude.LANCEES
     assert type_ == "pre-jobroom" and consigne == ""                              # sans IA
     prevu = json.loads((agent_claude.dossier_tache(tache) / "donnees.json").read_text(encoding="utf-8"))

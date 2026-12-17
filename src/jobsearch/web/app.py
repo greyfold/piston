@@ -1838,13 +1838,18 @@ def jobroom_page(request: Request):
     from .. import agent_claude
     reg = _reg()
     try:
+        try:
+            agent_claude.relever(reg)                    # la saisie en arrière-plan a pu finir
+        except Exception:
+            pass
         a_saisir = followups.jobroom(reg)["a_saisir"] if profil_mod.option("jobroom") else []
+        a_controler = followups.jobroom_a_controler(reg)
         tache = agent_claude.vue(agent_claude.derniere(reg, "pre-jobroom"))
         connecte_le = reg.meta(agent_claude.META_JOBROOM_CONNECTE)
     finally:
         reg.fermer()
     return page(request, "jobroom.html", actif=profil_mod.option("jobroom"), a_saisir=a_saisir,
-                tache_jobroom=tache, connecte_le=connecte_le,
+                tache_jobroom=tache, connecte_le=connecte_le, a_controler=a_controler,
                 objectif=profil_mod.option(profil_mod.OPTION_OBJECTIFS))
 
 
@@ -1858,6 +1863,20 @@ def jobroom_option(actif: str = Form("")):
                    "dans le navigateur intégré." if actif == "1" else "Preuves Job-Room désactivées.", True)
 
 
+@app.post("/jobroom/controle")
+def jobroom_controle(empreinte: str = Form("")):
+    """La personne a comparé la ligne de Job-Room avec le détail de l'application."""
+    from .. import preremplissage
+    reg = _reg()
+    try:
+        f = preremplissage.preuve_controlee(reg, reg.resoudre(empreinte) or empreinte) if empreinte else None
+    finally:
+        reg.fermer()
+    if not f:
+        return _retour("/jobroom", "Cette preuve n'attend pas de contrôle.", False)
+    return _retour("/jobroom#controle", "Preuve contrôlée : %s." % f["entreprise"], True)
+
+
 @app.post("/jobroom/saisir")
 def jobroom_saisir(request: Request, empreinte: str = Form(""), retour: str = Form("/jobroom")):
     """Ouvre Job-Room dans le Chrome de la machine virtuelle et mène à « Navigateur » : la personne s'y
@@ -1867,8 +1886,8 @@ def jobroom_saisir(request: Request, empreinte: str = Form(""), retour: str = Fo
         preremplissage.lancer_jobroom(empreinte or None)
     except preremplissage.PreremplissageImpossible as e:
         return _vers(retour, "/jobroom", "Saisie Job-Room impossible : %s" % e, False)
-    return _vers("/navigateur?site=jobroom", "/", "Job-Room s'ouvre ci-dessous : connecte-toi, la saisie de tes preuves suit.",
-                 True)
+    return _vers("/navigateur?site=jobroom", "/", "Job-Room s'ouvre ci-dessous sur sa page de connexion : connecte-toi, "
+                 "la saisie continue ensuite en arrière-plan et un message t'avertit à la fin.", True)
 
 
 @app.get("/postuler/{emp}", response_class=HTMLResponse)
@@ -3720,7 +3739,8 @@ def _action(request, form):
             if etat == "en_file":
                 msg += " · preuve Job-Room : la saisie attend que le navigateur se libère"
             elif etat in ("en_cours", "connexion"):
-                msg += " · Job-Room s'ouvre ci-dessous : connecte-toi, la preuve est saisie ensuite"
+                msg += (" · Job-Room s'ouvre ci-dessous sur sa page de connexion : connecte-toi, la saisie continue "
+                        "en arrière-plan et un message t'avertit à la fin")
                 jobroom_ouvert = True
             elif profil_mod.option("jobroom"):
                 msg += " · preuve Job-Room à saisir : « Saisir dans Job-Room » sur Aujourd'hui"

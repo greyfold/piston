@@ -188,7 +188,7 @@
   {% if tache and tache.active %}
   <button class="{{ classe }} occupe" disabled aria-busy="true" data-suivi-tache="{{ tache.id }}">{{ tache.libelle }}</button>
   {% else %}
-  <button class="{{ classe }}" title="Tu te connectes à Job-Room dans le navigateur intégré, puis l'application saisit tes preuves">{{ libelle }}</button>
+  <button class="{{ classe }}" title="Tu te connectes à Job-Room dans le navigateur intégré, puis l'application saisit tes preuves en arrière-plan">{{ libelle }}</button>
   {% endif %}
 </form>
 {%- endmacro %}

@@ -21,11 +21,13 @@ l'application est en essai et peut changer d'une version à l'autre.
   l'entretien pour la vérifier et y écrire ses notes. Les invitations déjà reçues sont reprises.
 - **Preuves de recherche Job-Room** : pour les personnes inscrites à l'ORP. L'option se coche à l'accueil, avec
   l'objectif de postulations (sans objectif, elle ne s'allume pas), et se change dans Réglages › Job-Room. Dès
-  qu'une candidature est marquée envoyée, Job-Room s'ouvre dans le navigateur intégré : on s'y connecte
-  soi-même, puis l'application remplit chaque preuve, l'une après l'autre (résultat « en suspens », assignation
-  ORP « non »), après avoir vérifié que la candidature n'est pas déjà dans la liste. Chaque preuve est relue :
-  on corrige au besoin et on clique « Sauvegarder » soi-même, l'application ne sauvegarde jamais. Elle ne note
-  une preuve faite que si elle apparaît une seule fois dans la liste après la sauvegarde. Le bouton « Saisir dans
+  qu'une candidature est marquée envoyée, Job-Room s'ouvre directement sur sa page de connexion dans le
+  navigateur intégré : on s'y connecte soi-même, puis la saisie continue en arrière-plan. L'application remplit
+  et sauvegarde chaque preuve, l'une après l'autre (résultat « en suspens », assignation ORP « non »), après avoir
+  vérifié que la candidature n'est pas déjà dans la liste, et ne la note faite que si elle apparaît une seule fois
+  dans la liste. Une preuve incomplète ou refusée par Job-Room n'est pas sauvegardée : elle reste à saisir soi-même.
+  À la fin, un message invite à contrôler : Réglages › Job-Room liste les preuves saisies avec le détail de ce que
+  l'application a tapé (date, entreprise, adresse, poste, lien…), à comparer avec Job-Room avant « C'est bon ». Le bouton « Saisir dans
   Job-Room » (Aujourd'hui, chaque candidature envoyée, Réglages › Job-Room) lance une saisie à la main. Plus de session de l'IA après l'envoi
   (`jobroom_par_claude` retiré). L'envoi du formulaire du mois à l'ORP reste à la personne.
 - **Écrire soi-même dans son CV et sa lettre** : dans l'onglet Dossier, la pièce s'affiche sur sa page et s'écrit

@@ -49,9 +49,10 @@ def employeur(reg, emp):
     return url, valeurs, documents(chemin, f)
 
 
-def noter_preuve(emp, manuel=True):
-    """Appelé quand la ligne Job-Room est sauvegardée et constatée une seule fois dans la liste. La saisie
-    sans IA laisse toujours la personne relire et cliquer « Sauvegarder » (`manuel`)."""
+def noter_preuve(emp, manuel=True, valeurs=None):
+    """Appelé quand la ligne Job-Room est sauvegardée et constatée une seule fois dans la liste. Saisie en
+    arrière-plan (`manuel` faux) : ce que l'application a tapé (`valeurs`) est gardé pour la liste à contrôler
+    de Réglages › Job-Room, et la fin de la saisie fait un seul message (agent_claude.noter)."""
     import datetime as dt
     from . import actions
     from .db import Registre
@@ -61,14 +62,36 @@ def noter_preuve(emp, manuel=True):
         f = reg.get(emp)
         if f.get("jobroom_saisie_le"):
             return "Déjà notée au registre."
-        actions.appliquer(reg, emp, "jobroom_saisie", {"date": dt.date.today().isoformat(),
+        auj = dt.date.today().isoformat()
+        actions.appliquer(reg, emp, "jobroom_saisie", {"date": auj,
                           "note": "Job-Room : saisie le %s (%s, ligne constatée une fois dans la liste)"
-                          % (dt.date.today().isoformat(), "relue et sauvegardée par toi" if manuel
-                             else "sauvegardée par la session")})
-        notifier("Preuve Job-Room enregistrée", "%s — %s" % (f["entreprise"], f["titre"]))
+                          % (auj, "sauvegardée par toi" if manuel else "sauvegardée par l'application, à contrôler")})
+        if manuel:
+            notifier("Preuve Job-Room enregistrée", "%s — %s" % (f["entreprise"], f["titre"]))
+        else:
+            extra = dict((reg.get(emp) or {}).get("extra") or {})
+            extra["jobroom_controle"] = {"saisie_le": auj, "valeurs": dict(valeurs or {}), "controle_le": None}
+            reg.maj(emp, extra=extra)
+            reg.commit()
         return "Notée au registre : « Saisie faite » le %s." % dt.date.today().strftime("%d.%m.%Y")
     finally:
         reg.fermer()
+
+
+def preuve_controlee(reg, emp):
+    """La personne a comparé la ligne de Job-Room avec le détail de l'application : la preuve quitte la
+    liste à contrôler. Renvoie l'annonce, ou None si elle n'attendait pas de contrôle."""
+    import datetime as dt
+    f = reg.get(emp)
+    c = ((f or {}).get("extra") or {}).get("jobroom_controle")
+    if not c or c.get("controle_le"):
+        return None
+    extra = dict(f["extra"])
+    extra["jobroom_controle"] = {**c, "controle_le": dt.date.today().isoformat()}
+    reg.maj(emp, extra=extra)
+    reg.noter(emp, "Job-Room : ligne contrôlée par toi")
+    reg.commit()
+    return f
 
 
 def canal_depuis(url):

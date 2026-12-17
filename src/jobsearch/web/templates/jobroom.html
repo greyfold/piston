@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import entete_reglage, saisir_jobroom, etat_jobroom %}
 {% block contenu %}
-{% call entete_reglage(reglage) %}Pour l'ORP : dès que tu marques une candidature envoyée, Job-Room s'ouvre dans le navigateur intégré. Tu t'y connectes, puis l'application y saisit la preuve.{% endcall %}
+{% call entete_reglage(reglage) %}Pour l'ORP : dès que tu marques une candidature envoyée, Job-Room s'ouvre sur sa page de connexion dans le navigateur intégré. Tu t'y connectes, puis l'application saisit tes preuves en arrière-plan et t'avertit à la fin.{% endcall %}
 
 {# Lignes de réglage : l'option (Nexus Switch, réglage immédiat), puis la connexion et la saisie. #}
 <ul class="reglages-liste" id="jobroom">
@@ -25,13 +25,36 @@
   {% endif %}
 </ul>
 
+{% if a_controler %}
+<h2 class="section-base" id="controle">À contrôler dans Job-Room</h2>
+<p class="petit muet">L'application a saisi et sauvegardé ces preuves. Ouvre la liste de tes recherches d'emploi dans Job-Room et compare chaque ligne avec ce qui suit : corrige dans Job-Room si besoin, puis clique « C'est bon ». L'envoi du mois à l'ORP reste à toi.</p>
+<p><a class="bouton discret petit" href="/navigateur?site=jobroom">Ouvrir Job-Room dans le navigateur</a></p>
+{% for c in a_controler %}
+<article class="carte" aria-labelledby="controle-{{ c.empreinte }}-titre">
+  <div class="tete">
+    <div>
+      <h3 class="titre-carte" id="controle-{{ c.empreinte }}-titre">{{ c.entreprise }} — {{ c.titre }}</h3>
+      <p class="meta">Saisie dans Job-Room le {{ c.saisie_le | date_fr }}</p>
+    </div>
+    <form method="post" action="/jobroom/controle">
+      <input type="hidden" name="empreinte" value="{{ c.empreinte }}">
+      <button class="petit">C'est bon</button>
+    </form>
+  </div>
+  <dl class="champs ligne-carte">
+    {% for libelle, valeur in c.details %}<dt>{{ libelle }}</dt><dd>{{ valeur }}</dd>{% endfor %}
+  </dl>
+</article>
+{% endfor %}
+{% endif %}
+
 {% if actif %}
 <h2 class="section-base">Comment se passe la saisie</h2>
 <div class="carte"><ol class="petit ligne-carte">
-  <li>Dès que tu marques une candidature envoyée, Job-Room s'ouvre dans le navigateur intégré, et tu t'y connectes.</li>
-  <li>Pour chaque candidature, l'application vérifie qu'elle n'est pas déjà dans ta liste et remplit le formulaire (résultat « en suspens », assignation ORP « non »).</li>
-  <li>Tu relis la preuve, tu corriges ou complètes si besoin, et tu cliques « Sauvegarder » toi-même : l'application ne sauvegarde jamais à ta place. La preuve suivante vient ensuite.</li>
-  <li>Une preuve n'est notée faite que si elle apparaît une seule fois dans ta liste. L'envoi du formulaire du mois à l'ORP reste à toi.</li>
+  <li>Dès que tu marques une candidature envoyée, Job-Room s'ouvre sur sa page de connexion dans le navigateur intégré, et tu t'y connectes.</li>
+  <li>La saisie continue en arrière-plan : tu peux revenir à l'application. Pour chaque candidature, l'application vérifie qu'elle n'est pas déjà dans ta liste, remplit le formulaire (résultat « en suspens », assignation ORP « non ») et le sauvegarde une seule fois.</li>
+  <li>Une preuve n'est notée faite que si elle apparaît une seule fois dans ta liste. Une preuve incomplète ou refusée par Job-Room n'est pas sauvegardée : tu la saisis toi-même.</li>
+  <li>À la fin, un message t'invite à contrôler : compare chaque ligne de Job-Room avec le détail ci-dessus. L'envoi du formulaire du mois à l'ORP reste à toi.</li>
 </ol></div>
 {% endif %}
 {% endblock %}

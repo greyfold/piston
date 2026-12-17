@@ -305,6 +305,11 @@ def peupler_scenario_complet(reg, tmp_path: Path) -> dict[str, Any]:
         prochaine_action="Relancer le recrutement",
         texte="Stratégie produit et analyse de marché.",
     )
+    # Sa preuve Job-Room, saisie par l'application et à contrôler (Réglages › Job-Room).
+    reg.maj(emp_cand, extra={"jobroom_controle": {"saisie_le": aujourd_hui.isoformat(), "controle_le": None, "valeurs": {
+        "date": dt.date.fromisoformat(il_y_a_20j).strftime("%d.%m.%Y"), "entreprise": "Vaudoise Numérique SA",
+        "rue": "Route de l'Exemple", "numero": "12", "npa": "1260", "ville": "Nyon", "poste": "Product Strategist",
+        "lien": "https://exemple.ch/offres/product-strategist-avec-un-lien-tres-long-pour-eprouver-le-retour-a-la-ligne"}}})
 
     # 5. Une annonce écartée (statut C)
     emp_c = annonce(

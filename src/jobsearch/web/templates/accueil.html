@@ -6,7 +6,7 @@
    envoyée. Rien du tout à faire : un état vide remplace la page (la checklist « Bien démarrer » reste au-dessus). #}
 {% set courrier_utile = ouvertes and (courrier_a_trancher or courrier_recent) %}
 {% set jobroom_utile = fonctions.jobroom and (jobroom.a_saisir or jobroom.refus_a_reporter or jobroom.a_verifier
-                                              or (tache_jobroom and tache_jobroom.active)) %}
+                                              or jobroom.a_controler or (tache_jobroom and tache_jobroom.active)) %}
 {% set rien = not (a_trancher or retenues or entretiens or courrier_utile or jobroom_utile or relances.dues) %}
 {# L'IA n'est plus connectée : un bandeau (Nexus Banner) qui ouvre la modale de connexion, jamais la checklist de retour. #}
 
@@ -143,7 +143,8 @@
          actif=f.empreinte == choisie, action=bouton_action(f, "jobroom_refus", "Reporté", "/?ensuite=1#jobroom", "petit")) }}
   {% endfor %}
   </ul>
-  <p class="petit muet pied-liste">Dès que tu marques une candidature envoyée, tu te connectes à Job-Room dans le navigateur intégré, puis l'application remplit chaque preuve (résultat « en suspens », assignation ORP « non »). Tu la relis et cliques « Sauvegarder » toi-même ; elle vérifie ensuite qu'elle figure une fois dans ta liste. L'envoi du formulaire du mois à l'ORP reste à toi.</p>
+  {% if jobroom.a_controler %}<p class="pied-liste" id="jobroom-a-controler"><a href="/jobroom#controle">{{ jobroom.a_controler | length }} preuve{{ "s" if jobroom.a_controler | length > 1 }} saisie{{ "s" if jobroom.a_controler | length > 1 }} par l'application à contrôler</a> : compare chaque ligne de Job-Room avec le détail de l'application.</p>{% endif %}
+  <p class="petit muet pied-liste">Dès que tu marques une candidature envoyée, Job-Room s'ouvre sur sa page de connexion dans le navigateur intégré. Une fois connecté, l'application saisit et sauvegarde chaque preuve en arrière-plan (résultat « en suspens », assignation ORP « non »), sans doublon, puis t'invite à contrôler la liste. L'envoi du formulaire du mois à l'ORP reste à toi.</p>
   {% if jobroom.a_verifier %}<p class="petit muet pied-liste">{{ jobroom.a_verifier | length }} candidatures plus anciennes n'ont pas de preuve inscrite au registre : à vérifier dans Job-Room, voir <a href="/candidatures">Candidatures</a>.</p>{% endif %}
 {% endif %}
 

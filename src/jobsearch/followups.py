@@ -69,7 +69,8 @@ def sans_reponse(reg, aujourdhui=None):
 
 def jobroom(reg, aujourdhui=None):
     """Preuves à saisir (délai en cours), à vérifier (délai passé, aucune trace
-    au registre), et refus à reporter sur la ligne existante."""
+    au registre), refus à reporter sur la ligne existante, et preuves saisies par l'application
+    à contrôler par la personne."""
     from .doublons import meme_poste_engage
     auj = aujourdhui or dt.date.today()
     a_saisir, a_verifier, meme_poste = [], [], []
@@ -88,7 +89,34 @@ def jobroom(reg, aujourdhui=None):
         (a_saisir if lim >= auj else a_verifier).append(f)
     a_saisir.sort(key=lambda f: f["_limite"])
     refus = [f for f in reg.liste(["refus"]) if f.get("jobroom_maj") == "a_faire"]
-    return {"a_saisir": a_saisir, "a_verifier": a_verifier, "refus_a_reporter": refus, "meme_poste": meme_poste}
+    return {"a_saisir": a_saisir, "a_verifier": a_verifier, "refus_a_reporter": refus, "meme_poste": meme_poste,
+            "a_controler": jobroom_a_controler(reg)}
+
+
+# Ce que l'application coche toujours dans une preuve Job-Room (navigateur.CASES_JOBROOM).
+COCHES_JOBROOM = (("Comment", "par voie électronique"), ("Taux", "plein temps"), ("Résultat", "en suspens"),
+                  ("Assigné par l'ORP", "non"))
+
+
+def jobroom_a_controler(reg):
+    """Preuves saisies et sauvegardées par l'application, pas encore contrôlées par la personne, avec ce que
+    l'application a tapé dans Job-Room : [{empreinte, entreprise, titre, saisie_le, details: [(libellé, valeur)]}],
+    les plus récentes d'abord."""
+    out = []
+    for f in reg.liste(ENVOYEES, ordre="postulee_le DESC"):
+        c = (f.get("extra") or {}).get("jobroom_controle")
+        if not c or c.get("controle_le"):
+            continue
+        v = c.get("valeurs") or {}
+        adresse = " ".join(x for x in (v.get("rue"), v.get("numero")) if x)
+        lieu = " ".join(x for x in (v.get("npa"), v.get("ville")) if x)
+        details = [("Date de postulation", v.get("date")), ("Entreprise", v.get("entreprise")),
+                   ("Adresse", ", ".join(x for x in (adresse, lieu) if x)), ("Contact", v.get("contact")),
+                   ("Courriel du contact", v.get("courriel_contact")), ("Poste", v.get("poste")),
+                   ("Lien de l'annonce", v.get("lien"))] + list(COCHES_JOBROOM)
+        out.append({"empreinte": f["empreinte"], "entreprise": f["entreprise"], "titre": f["titre"],
+                    "saisie_le": c.get("saisie_le"), "details": [(k, x) for k, x in details if x]})
+    return out
 
 
 def rythme(reg, aujourdhui=None):
