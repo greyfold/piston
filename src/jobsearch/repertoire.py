@@ -56,7 +56,7 @@ def lister(reg):
         out[r["id"]] = dict(r, manuelle=True)
         if r["connecteur"]:                     # branchée depuis la page Sources
             conn = json.loads(r["connecteur"])
-            out[r["id"]].update(branchee=True, type=conn.get("type"), entreprise=conn.get("entreprise") or r["nom"], actif=bool(r["actif"] if r["actif"] is not None else 1),
+            out[r["id"]].update(branchee=True, type=conn.get("type"), actif=bool(r["actif"] if r["actif"] is not None else 1),
                                 acces="automatique" if (r["actif"] is None or r["actif"]) else "désactivée")
     from . import connecteurs
     for sid in (BRANCHEES | {"jobs-ch"}) & set(out):
