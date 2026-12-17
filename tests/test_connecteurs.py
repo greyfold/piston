@@ -36,11 +36,13 @@ FIL = {"id": "t1", "viewUrl": "https://mail.google.com/fil/t1", "messages": [
 
 
 def test_activation_par_defaut_puis_dans_le_profil():
-    local = connecteurs.courrier_local()                       # Apple Mail sur Mac, Outlook sous Windows
-    assert {"chrome"} | ({local} if local else set()) <= connecteurs.actifs() and "gmail" not in connecteurs.actifs()
+    local = connecteurs.courrier_local()                       # Outlook sous Windows, aucun ailleurs
+    assert {"chrome"} | ({local} if local else set()) <= connecteurs.actifs()
+    assert "gmail" not in connecteurs.actifs() and "icloud" not in connecteurs.actifs()     # iCloud : boîte à ajouter
     connecteurs.activer("gmail")
-    connecteurs.activer("apple-mail", False)
-    assert connecteurs.actif("gmail") and not connecteurs.actif("apple-mail")
+    connecteurs.activer("icloud")
+    connecteurs.activer("icloud", False)
+    assert connecteurs.actif("gmail") and not connecteurs.actif("icloud")
     with pytest.raises(KeyError):
         connecteurs.activer("inconnu")
 
@@ -48,7 +50,7 @@ def test_activation_par_defaut_puis_dans_le_profil():
 def test_seuls_les_outils_de_lecture():
     assert connecteurs.outils("gmail") == ["mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__get_thread"]
     assert connecteurs.outils("indeed") == ["mcp__claude_ai_Indeed__search_jobs", "mcp__claude_ai_Indeed__get_job_details"]
-    assert connecteurs.outils("apple-mail") == []
+    assert connecteurs.outils("icloud") == []                   # lu par l'application, sans l'IA
 
 
 def test_requete_gmail():
@@ -56,7 +58,7 @@ def test_requete_gmail():
     assert q == 'in:inbox after:2026/11/01 subject:(candidature OR "votre dossier" OR Nexthink)'
 
 
-def test_gmail_lu_au_format_d_apple_mail():
+def test_gmail_lu_au_format_commun():
     s = FausseSession([[appel("search_threads", RECHERCHE, query="q")], [appel("get_thread", FIL, threadId="t1")]])
     msgs = gmail.lire(["candidature"], "2026-11-01", ouvrir=lambda: s)
     assert len(msgs) == 1                                       # son propre envoi (SENT) n'est pas lu
@@ -79,18 +81,19 @@ def test_gmail_absent_ou_a_reautoriser():
 
 def test_courrier_reunit_les_boites_et_survit_a_une_panne(reg):
     connecteurs.activer("gmail")
-    apple = [{"subject": "Votre candidature", "sender": "a@b.ch", "received_date": "2026-11-04 08:00:00",
+    connecteurs.activer("icloud")
+    boite = [{"subject": "Votre candidature", "sender": "a@b.ch", "received_date": "2026-11-04 08:00:00",
               "content_preview": "Accusé de réception", "internet_message_id": "<1@b>"}]
     vus = []
-    b = courrier.relever(reg, lire=lambda mots, debut, comptes: vus.append("apple") or apple,
+    b = courrier.relever(reg, lire_icloud_=lambda mots, debut: vus.append("icloud") or boite,
                          lire_gmail_=lambda mots, debut: vus.append("gmail") or [])
-    assert vus == ["apple", "gmail"] and b["boites"] == ["Apple Mail", "Gmail"] and b["lus"] == 1
+    assert vus == ["icloud", "gmail"] and b["boites"] == ["iCloud Mail", "Gmail"] and b["lus"] == 1
 
     def panne(mots, debut):
         raise gmail.GmailImpossible("connecteur Gmail à réautoriser")
-    b = courrier.relever(reg, lire=lambda *a: [], lire_gmail_=panne)
-    assert b["boites"] == ["Apple Mail"] and "réautoriser" in b["pannes"][0]
-    connecteurs.activer("apple-mail", False)
+    b = courrier.relever(reg, lire_icloud_=lambda *a: [], lire_gmail_=panne)
+    assert b["boites"] == ["iCloud Mail"] and "réautoriser" in b["pannes"][0]
+    connecteurs.activer("icloud", False)
     with pytest.raises(courrier.CourrierImpossible, match="réautoriser"):
         courrier.relever(reg, lire_gmail_=panne)
     connecteurs.activer("gmail", False)
@@ -112,7 +115,8 @@ def test_page_connecteurs(monkeypatch, reg):
     monkeypatch.setattr(appmod, "_reg", lambda: type(reg)(reg.chemin))
     web = TestClient(appmod.app)
     page = web.get("/connecteurs").text
-    assert "Gmail" in page and "Apple Mail" in page and "Chrome" in page and "machine virtuelle" in page
+    assert "Gmail" in page and "iCloud Mail" in page and "Chrome" in page and "machine virtuelle" in page
+    assert "Apple Mail" not in page
     assert "Se connecter à Claude" not in page                                  # Claude connecté : pas de bandeau
     assert "Connecté au compte Claude" not in page                              # l'IA a sa page
     r = web.post("/connecteurs/gmail/activer", follow_redirects=False)

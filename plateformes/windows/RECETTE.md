@@ -95,7 +95,8 @@ aide. Noter l'heure de chaque étape : le temps jusqu'au premier dossier est le 
 ## Courrier, clés, dictée
 
 - [ ] Connecteurs : Outlook (classique) se teste, lit les réponses des employeurs sans rien marquer lu ;
-      Apple Mail n'apparaît pas ; Gmail marche avec Claude.
+      iCloud Mail s'ajoute (adresse et mot de passe pour app, rangé dans le gestionnaire d'identification sous
+      « jobsearch-icloud ») et se teste ; Gmail marche avec Claude.
 - [ ] LinkedIn : le jeton Apify se range dans le gestionnaire d'identification (« jobsearch-apify »), ses quatre
       derniers caractères s'affichent ; le retirer l'efface.
 - [ ] Dictée d'un entretien : la première fois, le modèle se télécharge (190 Mo) ; la transcription arrive

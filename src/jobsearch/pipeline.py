@@ -200,12 +200,12 @@ class Passage:
             n["ok"], n["en_panne"] = routes_ok, [s for s in self.sources() if s not in routes_ok]
 
         with self.etape("courrier") as n:
-            # Réponses des employeurs (Apple Mail par MCP, lecture seule), avant le tri.
+            # Réponses des employeurs (iCloud Mail, Outlook, Gmail ; lecture seule), avant le tri.
             if self.p.get("courrier", True) and not getattr(self, "_sans_courrier", False) and not self.leger:
                 try:
                     n.update(courrier.relever(self.reg))
                 except courrier.CourrierNonConfigure as e:
-                    n["ignore"] = str(e)[:200]      # serveur non réglé : étape ignorée, pas un échec
+                    n["ignore"] = str(e)[:200]      # aucune boîte ajoutée : étape ignorée, pas un échec
                 except courrier.CourrierImpossible as e:
                     n["ignore"] = str(e)[:200]
                     self.echecs.append(("courrier", str(e)[:200]))

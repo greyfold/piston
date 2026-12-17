@@ -143,10 +143,11 @@ ALERTE = {"subject": "Job alert : 2 nouvelles offres", "sender": "alertes@jobs.c
 def test_alertes_email(reg, monkeypatch):
     from jobsearch import connecteurs
     connecteurs.activer("gmail", False)
+    connecteurs.activer("icloud")
     moteur = FauxMoteur([page_ia.Offres(offres=[page_ia.Offre(
         titre="Product Manager", url="https://www.jobs.ch/fr/emplois/detail/abc/", entreprise="Ex SA", lieu="Lausanne")])])
     reponse = {"subject": "Votre candidature", "content_preview": "https://x.ch/a"}
-    src = AlertesEmail(reg, client({}), lire=lambda mots, debut, comptes, **k: [ALERTE, reponse], moteur=moteur)
+    src = AlertesEmail(reg, client({}), lire=lambda mots, debut, **k: [ALERTE, reponse], moteur=moteur)
     assert src.tester() == 1
     offres = src.offres()
     assert [(a.source, a.entreprise, a.titre, a.canton) for a in offres] == [("alertes-email", "Ex SA", "Product Manager", "VD")]

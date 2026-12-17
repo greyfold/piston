@@ -104,7 +104,7 @@ un passage resté « démarré » sans verrou est clos « interrompu ».
 ### La frontière Mac / VM
 
 Le **Mac** garde tout ce qui est à la personne et tout ce qui écrit : la base, le profil, les
-dossiers de candidature, les sauvegardes, le trousseau (clé Apify), Apple Mail, le tableau de bord
+dossiers de candidature, les sauvegardes, le trousseau (clé Apify, mot de passe pour app d'iCloud), la lecture du courrier, le tableau de bord
 et l'orchestration du passage. Une base SQLite ne se partage pas entre le Mac et la VM (les verrous
 ne traversent pas le dossier partagé) : seul le Mac l'ouvre.
 
@@ -450,7 +450,7 @@ d'exemple (`tests/fixtures/config`, valeurs fictives), jamais sur `config/` ni s
 | `src/jobsearch/prefilter.py` | Les passes 0 et 1 du pré-tri (règles de `config/criteres.yaml`). |
 | `src/jobsearch/confidentialite.py` | Le masque des coordonnées avant chaque tâche d'IA. |
 | `src/jobsearch/dossier.py`, `lettre.py`, `modeles/` | Le dossier de candidature, la date de la lettre, les modèles Word et la méthode. |
-| `src/jobsearch/courrier.py`, `gmail.py` | Les réponses des employeurs (Apple Mail, Gmail), en lecture seule. |
+| `src/jobsearch/courrier.py`, `icloud.py`, `gmail.py` | Les réponses des employeurs (iCloud Mail par IMAP, Outlook, Gmail), en lecture seule. |
 | `src/jobsearch/followups.py`, `matin.py` | Relances, rythme, alerte du matin. |
 | `src/jobsearch/moteur/` | Le moteur IA : Claude Code, Codex, Antigravity CLI, Grok Build (`fournisseurs.py`). |
 | `src/jobsearch/mcp_vm.py` | Les deux serveurs MCP des sessions Chrome, dans la VM. |

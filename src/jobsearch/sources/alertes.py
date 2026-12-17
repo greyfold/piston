@@ -1,7 +1,7 @@
 """Alertes e-mail des sites d'emploi : une source comme les autres.
 
 L'utilisateur s'abonne aux alertes d'un site (y compris d'un site que la plateforme
-ne lit pas) ; à chaque passage, les connecteurs de courrier actifs (Apple Mail,
+ne lit pas) ; à chaque passage, les connecteurs de courrier actifs (iCloud Mail,
 Gmail) relèvent les alertes reçues depuis le dernier passage, et le moteur en tire
 les offres (page_ia.extraire : seuls les liens présents dans l'e-mail sont gardés).
 Le texte complet de chaque offre est lu ensuite par script, sur sa page.
@@ -49,16 +49,18 @@ class AlertesEmail:
         self.lire, self.lire_gmail, self.moteur = lire, lire_gmail_, moteur
 
     def tester(self):
-        actifs = [n for n in ("apple-mail", "gmail") if connecteurs.actif(n)]
+        actifs = [n for n in ("icloud", "gmail") if connecteurs.actif(n)]
         if not actifs:
             raise RouteCassee("alertes e-mail : aucun connecteur de courrier actif")
         return len(actifs)
 
     def _messages(self, debut):
-        comptes = (reglages().get("courrier") or {}).get("comptes") or []
         out = []
-        if connecteurs.actif("apple-mail"):
-            out += (self.lire or courrier.lire_boite)(MOTS, debut, comptes, limite=40, longueur=20000)
+        if connecteurs.actif("icloud"):
+            try:
+                out += (self.lire or courrier.lire_icloud)(MOTS, debut, limite=40, longueur=20000)
+            except courrier.CourrierNonConfigure:
+                pass                                 # aucune boîte iCloud ajoutée : Gmail seul, s'il est actif
         if connecteurs.actif("gmail"):
             out += (self.lire_gmail or courrier.lire_gmail)(MOTS, debut, longueur=20000)
         return [m for m in out if courrier._PAS_UNE_REPONSE.search(courrier.plier(m.get("subject") or ""))

@@ -127,9 +127,9 @@ def test_releve_par_outlook(reg, monkeypatch):
 def test_catalogue_selon_le_systeme(monkeypatch):
     monkeypatch.setattr(connecteurs, "_systeme", lambda: "windows")
     ids = [c["id"] for c in connecteurs.liste()]
-    assert "outlook" in ids and "apple-mail" not in ids and connecteurs.courrier_local() == "outlook"
+    assert "outlook" in ids and "icloud" in ids and connecteurs.courrier_local() == "outlook"
     monkeypatch.setattr(connecteurs, "_systeme", lambda: "macos")
     ids = [c["id"] for c in connecteurs.liste()]
-    assert "apple-mail" in ids and "outlook" not in ids
+    assert "icloud" in ids and "outlook" not in ids and connecteurs.courrier_local() is None
     monkeypatch.setattr(connecteurs, "_systeme", lambda: "linux")
-    assert connecteurs.courrier_local() is None
+    assert connecteurs.courrier_local() is None and "icloud" in [c["id"] for c in connecteurs.liste()]
