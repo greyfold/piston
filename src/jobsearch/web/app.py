@@ -1687,6 +1687,21 @@ def _source_linkedin(action, plafond):
                                                        else "désactivé"), True)
 
 
+@app.post("/sources/{sid}/employeur")
+def sources_employeur(sid: str, entreprise: str = Form("")):
+    """Change l'employeur d'une page carrière branchée, depuis sa page de source."""
+    from ..sources import ajoutees
+    reg = _reg()
+    try:
+        n = ajoutees.renommer(reg, sid, entreprise)
+        suite = " (%d annonce%s mise%s à jour)" % (n, "s" if n > 1 else "", "s" if n > 1 else "") if n else ""
+        return _retour("/sources/%s" % sid, "Employeur : %s%s." % (" ".join(entreprise.split()), suite), True)
+    except repertoire_mod.SourceRefusee as e:
+        return _retour("/sources/%s" % sid, "Refusé : %s" % e, False)
+    finally:
+        reg.fermer()
+
+
 @app.post("/sources/{sid}/{action}")
 def sources_activer(sid: str, action: str, plafond: str = Form("")):
     from .. import connecteurs

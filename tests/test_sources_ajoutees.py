@@ -198,3 +198,41 @@ def test_page_construite_en_javascript_rendue_par_chrome(monkeypatch):
     e = ajoutees.essayer(client({"ex.ch/vide": "<html><body><a href='/a'>A</a></body></html>"}),
                          "https://ex.ch/vide", "Ex Vide SA", moteur=vide)
     assert not e["ok"] and "même rendue par Chrome" in e["erreur"]
+
+
+def test_modifier_l_employeur_d_une_source(reg):
+    sid = ajoutees.brancher(reg, "Nexthink SA", "https://boards.greenhouse.io/nexthink", {"type": "greenhouse", "org": "nexthink"})
+    reg.enregistrer({"empreinte": "e1", "entreprise": "Nexthink SA", "titre": "PM", "statut": "A", "sources": [sid]})
+    reg.enregistrer({"empreinte": "e2", "entreprise": "Nexthink SA", "titre": "UX", "statut": "A", "sources": ["jobup"]})
+    reg.commit()
+    assert ajoutees.renommer(reg, sid, "  Nexthink   Group ") == 1
+    fiche = repertoire.lister(reg)[sid]
+    assert fiche["nom"] == "Page carrière Nexthink Group" and fiche["entreprise"] == "Nexthink Group"
+    assert json.loads(fiche["connecteur"]) == {"type": "greenhouse", "org": "nexthink", "entreprise": "Nexthink Group"}
+    assert reg.get("e1")["entreprise"] == "Nexthink Group" and reg.get("e2")["entreprise"] == "Nexthink SA"
+    assert any("Nexthink Group" in j["texte"] for j in reg.journal("e1"))
+    assert ajoutees.connecteurs(reg, client({}))[sid].entreprise == "Nexthink Group"
+    assert ajoutees.renommer(reg, sid, "Nexthink Group") == 0                       # rien à changer
+    for mauvais in ("", "   ", "x" * 121):
+        with pytest.raises(repertoire.SourceRefusee):
+            ajoutees.renommer(reg, sid, mauvais)
+    with pytest.raises(repertoire.SourceRefusee):
+        ajoutees.renommer(reg, "inconnue", "X")
+
+
+def test_page_source_modifier_l_employeur(monkeypatch, reg):
+    from fastapi.testclient import TestClient
+    from jobsearch.web import app as appmod
+    monkeypatch.setattr(appmod, "_reg", lambda: type(reg)(reg.chemin))
+    sid = ajoutees.brancher(reg, "Ex SA", "https://boards.greenhouse.io/ex", {"type": "greenhouse", "org": "ex"})
+    web = TestClient(appmod.app)
+    page = web.get("/sources/%s" % sid).text
+    assert "Modifier l&#39;employeur" in page and 'value="Ex SA"' in page
+    r = web.post("/sources/%s/employeur" % sid, data={"entreprise": "Ex <b>Holding</b>"}, follow_redirects=False)
+    assert r.status_code == 303 and "ok=1" in r.headers["location"]
+    page = web.get("/sources/%s" % sid).text
+    assert "Ex &lt;b&gt;Holding&lt;/b&gt;" in page and "<b>Holding</b>" not in page
+    r = web.post("/sources/%s/employeur" % sid, data={"entreprise": ""}, follow_redirects=False)
+    assert "ok=0" in r.headers["location"]
+    r = web.post("/sources/inconnue/employeur", data={"entreprise": "X"}, follow_redirects=False)
+    assert "ok=0" in r.headers["location"]

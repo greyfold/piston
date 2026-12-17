@@ -22,6 +22,11 @@
           <span class="curseur" aria-hidden="true"></span></button>
       </form>
     </li>
+    <li class="reglage-ligne">
+      <span class="texte"><span class="titre">Employeur</span>
+        <span class="description">{{ s.entreprise }} : le nom donné aux annonces de cette page.</span></span>
+      <button type="button" class="discret petit" data-ouvrir-modale="modale-employeur" aria-haspopup="dialog" aria-controls="modale-employeur">Modifier</button>
+    </li>
     {% endif %}
     {% if apify %}
     <li class="reglage-ligne">
@@ -62,6 +67,19 @@
     </li>
   </ul>
 </section>
+
+{% if s.branchee %}
+{% call modale_ajout("modale-employeur", "Modifier l'employeur", "/sources/" ~ (s.id | urlencode) ~ "/employeur", libelle="Enregistrer",
+     texte="Les annonces déjà apportées par cette page prennent le nouveau nom.") %}
+  <div class="grille-champs">
+    <div class="champ large">
+      <label for="source-employeur">Employeur <span class="requis" title="obligatoire">*</span></label>
+      <input type="text" id="source-employeur" name="entreprise" value="{{ s.entreprise }}" maxlength="120" required autofocus aria-describedby="source-employeur-aide">
+      <div class="aide" id="source-employeur-aide">Écrit comme sur Job-Room : une même offre vue par deux sources ne fait qu'une annonce.</div>
+    </div>
+  </div>
+{% endcall %}
+{% endif %}
 
 {% if apify %}
 {% if apify.depuis_le_mac %}

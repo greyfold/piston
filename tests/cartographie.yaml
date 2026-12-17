@@ -164,6 +164,7 @@ fonctionnalites:
       - /sources/examiner
       - /sources/retirer
       - /sources/{sid}
+      - /sources/{sid}/employeur
       - /sources/{sid}/{action}
     tests:
       - tests/test_sources_ingest.py

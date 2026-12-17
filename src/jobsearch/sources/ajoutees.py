@@ -87,3 +87,34 @@ def activer(reg, sid, oui=True):
     reg.commit()
     if not n:
         raise repertoire.SourceRefusee("aucune source branchée sous « %s »" % sid)
+
+
+def renommer(reg, sid, entreprise):
+    """Change l'employeur d'une source branchée : son connecteur, son nom au répertoire, et l'employeur
+    des annonces qu'elle a déjà apportées sous l'ancien nom. L'identifiant de la source ne change pas ;
+    les annonces gardent leur empreinte et sont reconnues au passage suivant par leur identifiant source.
+    Renvoie le nombre d'annonces renommées."""
+    entreprise = " ".join((entreprise or "").split())
+    if not entreprise:
+        raise repertoire.SourceRefusee("le nom de l'employeur est obligatoire")
+    if len(entreprise) > 120:
+        raise repertoire.SourceRefusee("nom de l'employeur trop long (120 caractères au plus)")
+    colonnes(reg)
+    r = reg.cx.execute("SELECT nom, connecteur FROM repertoire WHERE id=? AND connecteur IS NOT NULL", (sid,)).fetchone()
+    if not r:
+        raise repertoire.SourceRefusee("aucune source branchée sous « %s »" % sid)
+    conn = json.loads(r["connecteur"])
+    ancien = conn.get("entreprise") or r["nom"]
+    if ancien == entreprise:
+        return 0
+    conn["entreprise"] = entreprise
+    reg.cx.execute("UPDATE repertoire SET nom=?, connecteur=? WHERE id=?",
+                   ("Page carrière %s" % entreprise, json.dumps(conn, ensure_ascii=False), sid))
+    n = 0
+    for a in reg.cx.execute("SELECT empreinte, sources FROM annonces WHERE entreprise=?", (ancien,)).fetchall():
+        if sid in json.loads(a["sources"] or "[]"):
+            reg.maj(a["empreinte"], entreprise=entreprise)
+            reg.noter(a["empreinte"], "employeur renommé depuis la source : %s → %s" % (ancien, entreprise))
+            n += 1
+    reg.commit()
+    return n
