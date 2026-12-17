@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import entete_reglage, saisir_jobroom, etat_jobroom %}
+{% block contenu %}
+{% call entete_reglage(reglage) %}Pour l'ORP : dès que tu marques une candidature envoyée, Job-Room s'ouvre dans le navigateur intégré. Tu t'y connectes, puis l'application y saisit la preuve.{% endcall %}
+
+{# Lignes de réglage : l'option (Nexus Switch, réglage immédiat), puis la connexion et la saisie. #}
+<ul class="reglages-liste" id="jobroom">
+  <li class="reglage-ligne" id="option-jobroom">
+    <span class="texte"><span class="titre" id="opt-jobroom">Preuves de recherche Job-Room</span>
+      <span class="description">{% if objectif %}La saisie démarre à chaque candidature marquée envoyée. Délai : le 5 du mois suivant la postulation.{% else %}Demande un objectif de postulations : fixe-le d'abord dans <a href="/profil/objectifs">Ma recherche › Objectifs de postulation</a>.{% endif %}</span></span>
+    <form method="post" action="/jobroom/option">
+      <input type="hidden" name="actif" value="{{ '0' if actif else '1' }}">
+      <button class="interrupteur{{ ' actif' if actif }}" role="switch" aria-checked="{{ 'true' if actif else 'false' }}" aria-labelledby="opt-jobroom"{% if not objectif %} disabled{% endif %}>
+        <span class="curseur" aria-hidden="true"></span></button>
+    </form>
+  </li>
+  {% if actif %}
+  <li class="reglage-ligne" id="saisie-jobroom">
+    <span class="texte"><span class="titre">{% if a_saisir %}{{ a_saisir | length }} preuve{{ "s" if a_saisir | length > 1 }} à saisir{% else %}Aucune preuve à saisir{% endif %}
+        <span class="puce {{ 'B' if connecte_le else 'nouvelle' }}">{{ "déjà connecté" if connecte_le else "jamais connecté" }}</span></span>
+      <span class="description">{% if connecte_le %}Dernière connexion à Job-Room le {{ connecte_le[:10] | date_fr }}. Job-Room te déconnecte au bout de quelques heures : chaque saisie commence par ta connexion.{% else %}Commence par te connecter à Job-Room dans le navigateur intégré : ton mot de passe reste à toi.{% endif %}</span>
+      {{ etat_jobroom(tache_jobroom) }}</span>
+    {{ saisir_jobroom("Saisir dans Job-Room" if a_saisir else "Se connecter à Job-Room", "/jobroom", "go" if a_saisir else "", tache_jobroom) }}
+  </li>
+  {% endif %}
+</ul>
+
+{% if actif %}
+<h2 class="section-base">Comment se passe la saisie</h2>
+<div class="carte"><ol class="petit ligne-carte">
+  <li>Dès que tu marques une candidature envoyée, Job-Room s'ouvre dans le navigateur intégré, et tu t'y connectes.</li>
+  <li>Pour chaque candidature, l'application vérifie qu'elle n'est pas déjà dans ta liste et remplit le formulaire (résultat « en suspens », assignation ORP « non »).</li>
+  <li>Tu relis la preuve, tu corriges ou complètes si besoin, et tu cliques « Sauvegarder » toi-même : l'application ne sauvegarde jamais à ta place. La preuve suivante vient ensuite.</li>
+  <li>Une preuve n'est notée faite que si elle apparaît une seule fois dans ta liste. L'envoi du formulaire du mois à l'ORP reste à toi.</li>
+</ol></div>
+{% endif %}
+{% endblock %}

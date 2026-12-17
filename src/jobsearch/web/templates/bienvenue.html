@@ -156,6 +156,11 @@
           <input type="text" id="rythme-mois" name="objectifs.mois_min" value="{{ mois }}" inputmode="numeric" aria-describedby="rythme-nombres-aide"></div>
         <div class="champ large"><div class="aide" id="rythme-nombres-aide">Remplis l'un, l'autre ou les deux.</div></div>
       </div>
+      {# Les preuves Job-Room ne se proposent qu'avec un objectif : à cocher par la personne, jamais d'office. #}
+      <label class="carte-choix" id="rythme-jobroom">
+        <input type="checkbox" name="jobroom" value="1"{% if jobroom %} checked{% endif %}>
+        <span><span class="titre-choix">Saisir mes preuves dans Job-Room</span><span class="description-choix">Pour l'ORP : dès que tu marques une candidature envoyée, Job-Room s'ouvre dans le navigateur intégré. Tu t'y connectes, l'application saisit la preuve.</span></span>
+      </label>
     </fieldset>
 
     {# Aperçu en direct : la recherche devient la sienne avant d'exister. #}
@@ -191,6 +196,7 @@
       var nombres = Array.prototype.some.call(document.querySelectorAll("#rythme-nombres input"),
         function (c) { return parseInt(c.value, 10) > 0; });
       document.getElementById("rythme-nombres").hidden = !vise;
+      document.getElementById("rythme-jobroom").hidden = !vise;
       bouton.disabled = !p || !cantons.length || !objectif || (vise && !nombres);
     }
     form.addEventListener("input", maj);

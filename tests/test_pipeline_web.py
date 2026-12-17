@@ -723,14 +723,14 @@ def test_sans_objectif_sans_rappel(web, reg, sans_notification):
     assert "<span>cette semaine</span>" not in web.get("/").text
 
 
-def test_marquer_envoyee_depuis_le_tableau_de_bord_lance_claude(web, reg, jobroom_en_service):
+def test_marquer_envoyee_depuis_le_tableau_de_bord_ouvre_job_room(web, reg, jobroom_en_service):
     from jobsearch import agent_claude
     e = annonce(reg, statut="retenue")
     r = web.post("/action", data={"empreinte": e, "type": "candidature", "date": "2026-10-26", "canal": "portail"},
                  follow_redirects=False)
-    assert "Claude" in r.headers["location"] or "Claude" in __import__("urllib.parse").parse.unquote(r.headers["location"])
+    assert r.headers["location"].startswith("/navigateur?site=jobroom&")      # la connexion, tout de suite
     reg.cx.rollback()
-    assert agent_claude.derniere(reg, "jobroom")["session"] == "vm"
+    assert agent_claude.derniere(reg, "pre-jobroom") and not agent_claude.derniere(reg, "jobroom")
 
 
 def test_entretien_onglet_et_accueil(web, reg, tmp_path):

@@ -339,7 +339,14 @@ def cmd_preremplir(a):
         if a.jobroom:
             v, jetons = preremplissage.jobroom(reg, a.annonce)
             reg.fermer()
-            navigateur.preremplir_jobroom(v, jetons, apres_sauvegarde=lambda: preremplissage.noter_preuve(a.annonce))
+
+            def signaler(e):
+                if e.get("type") == "jobroom_fait":
+                    print(preremplissage.noter_preuve(a.annonce, bool(e.get("manuel"))))
+            etat, message = navigateur.saisir_preuves_jobroom(
+                [{"empreinte": a.annonce, "valeurs": v, "jetons": jetons}], signaler)
+            print("Job-Room : %s" % message)
+            return 0 if etat == "fait" else 1
         else:
             url, valeurs, docs = preremplissage.employeur(reg, a.annonce)
             reg.fermer()

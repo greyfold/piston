@@ -19,6 +19,15 @@ l'application est en essai et peut changer d'une version à l'autre.
   apparaît dans l'onglet Suivi, avec le mail (objet, extrait, « ouvrir dans Mail »). La date et l'heure proposées
   dans le mail sont reprises ; sinon l'entretien attend sa date (« date à confirmer »). « Confirmer la date » ouvre
   l'entretien pour la vérifier et y écrire ses notes. Les invitations déjà reçues sont reprises.
+- **Preuves de recherche Job-Room** : pour les personnes inscrites à l'ORP. L'option se coche à l'accueil, avec
+  l'objectif de postulations (sans objectif, elle ne s'allume pas), et se change dans Réglages › Job-Room. Dès
+  qu'une candidature est marquée envoyée, Job-Room s'ouvre dans le navigateur intégré : on s'y connecte
+  soi-même, puis l'application remplit chaque preuve, l'une après l'autre (résultat « en suspens », assignation
+  ORP « non »), après avoir vérifié que la candidature n'est pas déjà dans la liste. Chaque preuve est relue :
+  on corrige au besoin et on clique « Sauvegarder » soi-même, l'application ne sauvegarde jamais. Elle ne note
+  une preuve faite que si elle apparaît une seule fois dans la liste après la sauvegarde. Le bouton « Saisir dans
+  Job-Room » (Aujourd'hui, chaque candidature envoyée, Réglages › Job-Room) lance une saisie à la main. Plus de session de l'IA après l'envoi
+  (`jobroom_par_claude` retiré). L'envoi du formulaire du mois à l'ORP reste à la personne.
 - **Écrire soi-même dans son CV et sa lettre** : dans l'onglet Dossier, la pièce s'affiche sur sa page et s'écrit
   directement, comme dans un traitement de texte : corriger, ajouter un paragraphe ou une puce, supprimer, mettre
   en gras. Un seul éditeur, quel que soit le format : tout s'enregistre au fil de l'écriture, le Word et le PDF

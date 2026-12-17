@@ -9,7 +9,8 @@ remplir au fil des étapes (portails en plusieurs pages) jusqu'à ce que la pers
 l'onglet.
 
 Ce qu'elle ne fait jamais : cliquer Envoyer, Soumettre, Postuler ou
-Sauvegarder ; cocher un consentement ou une case ; toucher un champ de mot de
+Sauvegarder (la preuve Job-Room remplie, la personne la relit et clique « Sauvegarder » elle-même ;
+l'envoi du formulaire du mois à l'ORP reste à elle aussi) ; cocher un consentement ou une case ; toucher un champ de mot de
 passe ; créer un compte ; résoudre un captcha. Les champs se remplissent sans
 recevoir le focus (le gestionnaire de mots de passe ouvre sinon une
 fenêtre qui bloque la page, constat de la fiche « Envoi assisté »). Le seul
@@ -541,18 +542,6 @@ def erreurs_formulaire(page):
         return ["vérification impossible : %s" % e]
 
 
-def _sauvegarder(page):
-    """Clique « Sauvegarder » du formulaire de preuve (et rien d'autre)."""
-    bouton = page.locator("[data-jobsearch-formulaire='1'] button[type=submit]").filter(
-        has_text=re.compile(r"sauvegarder|speichern|salvare|save", re.I))
-    if bouton.count() == 0:
-        bouton = page.locator("[data-jobsearch-formulaire='1']").get_by_role(
-        "button", name=re.compile(r"^\s*(sauvegarder|enregistrer|speichern|salvare|save)\s*$", re.I)).first
-    if bouton.count() == 0:
-        bouton = page.get_by_role("button", name=re.compile(r"^\s*(sauvegarder|speichern|salvare|save)\s*$", re.I)).first
-    _cliquer(page, bouton)
-
-
 def _remplir_jobroom(page, v, journal=None):
     """Remplit le formulaire de saisie, et lui seul. Renvoie (faits, restants)."""
     faits, restants = [], []
@@ -665,28 +654,63 @@ def lignes_identiques(page, jetons_employeur, jetons_titre):
 SAISIE = JOBROOM + "work-efforts/create"
 LISTE = JOBROOM + "work-efforts"
 
+# La saisie des preuves commence par la connexion de la personne dans le navigateur intégré
+# (page « Navigateur ») : 20 minutes pour se connecter, puis chaque preuve l'une après l'autre.
+ATTENTE_CONNEXION_S = 20 * 60
+ATTENTE_SAISIE_MAIN_S = 15 * 60          # relecture de chaque preuve : la personne corrige et sauvegarde
+ATTENTE_FORMULAIRE_S = 60
+ECHELLE_ATTENTES = 1.0                   # les tests raccourcissent toutes les attentes d'un coup
+
+_LIEN_PREUVES = re.compile(r"recherches d.emploi|preuves de recherches|arbeitsbem|work effort|ricerche d.impiego", re.I)
+_DECONNEXION = re.compile(r"d[ée]connexion|se d[ée]connecter|abmelden|logout|log out|sign out|disconnetti", re.I)
+_SAISIR = re.compile(r"^\s*\+?\s*(saisir|erfassen|registrare|inserire|add|enter)\s*$", re.I)
+
+
+def _pause(page, ms):
+    page.wait_for_timeout(ms * ECHELLE_ATTENTES)
+
 
 def _connecte(page):
-    """Sur Job-Room et plus sur une page de connexion (eIAM, AGOV, CH-Login)."""
-    url = page.url
-    return "job-room.ch" in url and page.locator("input[type=password]").count() == 0 and \
-        "/home/job-seeker" not in url or "work-efforts" in url or "dashboard" in url
+    """Connecté à Job-Room : sur job-room.ch (pas sur une page de connexion eIAM, AGOV, CH-Login), sans
+    champ de mot de passe, et la page le montre : l'espace des recherches d'emploi ou le tableau de bord
+    (lus dans le chemin seul : une adresse de retour passée en paramètre à la connexion ne compte pas),
+    un bouton de déconnexion ou le lien « Recherches d'emploi » du menu de la personne inscrite."""
+    from urllib.parse import urlparse
+    u = urlparse(page.url or "")
+    if not (u.hostname or "").endswith("job-room.ch"):
+        return False
+    try:
+        if page.locator("input[type=password]").count():
+            return False
+        if "/work-efforts" in u.path or "/dashboard" in u.path:
+            return True
+        return any(page.get_by_role(r, name=x).count() for r in ("button", "link") for x in (_DECONNEXION, _LIEN_PREUVES))
+    except Exception:
+        return False
+
+
+def _ouvrir_liste(page):
+    """« Recherches d'emploi » par le menu (l'adresse directe renvoie parfois au tableau de bord).
+    Vrai si la liste s'affiche."""
+    from urllib.parse import urlparse
+    page.goto(JOBROOM, wait_until="domcontentloaded", timeout=60000)
+    _pause(page, 3000)
+    lien = page.get_by_role("link", name=_LIEN_PREUVES)
+    if lien.count():
+        _cliquer(page, lien)
+    else:
+        page.goto(LISTE, wait_until="domcontentloaded", timeout=60000)
+    _pause(page, 5000)                                    # liste chargée par l'application
+    chemin = urlparse(page.url).path
+    return "work-efforts" in chemin and "create" not in chemin
 
 
 def _verifier_doublon(ctx, jetons_doublon, jetons_titre, journal):
     """Ouvre la liste des recherches d'emploi dans un onglet à part, cherche une ligne avec le même
-    employeur ET le même poste, referme l'onglet. Renvoie la ligne trouvée, ou None."""
+    employeur ET le même poste, referme l'onglet. Renvoie la ligne trouvée, None, ou "NON_VERIFIE"."""
     onglet = ctx.new_page()
     try:
-        onglet.goto(JOBROOM, wait_until="domcontentloaded", timeout=60000)
-        onglet.wait_for_timeout(3000)
-        lien = onglet.get_by_role("link", name=re.compile(r"recherches d.emploi|preuves de recherches|arbeitsbem|work effort", re.I))
-        if lien.count():
-            _cliquer(onglet, lien)
-        else:
-            onglet.goto(LISTE, wait_until="domcontentloaded", timeout=60000)
-        onglet.wait_for_timeout(5000)                        # liste chargée par l'application
-        if "work-efforts" not in onglet.url or "create" in onglet.url:
+        if not _ouvrir_liste(onglet):
             journal("anti-doublon NON VÉRIFIÉ : la liste ne s'est pas affichée (%s)" % onglet.url[:80])
             return "NON_VERIFIE"
         ligne = doublon(onglet, jetons_doublon, jetons_titre)
@@ -696,139 +720,191 @@ def _verifier_doublon(ctx, jetons_doublon, jetons_titre, journal):
         onglet.close()
 
 
-def preremplir_jobroom(v, jetons_doublon, journal=_journal, apres_sauvegarde=None):
-    """Connexion par la personne (la seule chose qu'on lui demande), contrôle anti-doublon sur la liste,
-    saisie de https://www.job-room.ch/work-efforts/create, puis sauvegarde automatique si tout est
-    sûr : anti-doublon vérifié, aucun champ manquant ni en erreur. Après la sauvegarde, la ligne doit
-    apparaître une seule fois dans la liste ; alors seulement `apres_sauvegarde()` note la preuve."""
+def _compter_apres_sauvegarde(ctx, jetons_doublon, jetons_titre):
+    """{nombre, texte} : les lignes du même poste dans la liste, relue dans un onglet à part."""
+    onglet = ctx.new_page()
+    try:
+        if not _ouvrir_liste(onglet):
+            return {"nombre": -1, "texte": None}
+        return lignes_identiques(onglet, jetons_doublon, jetons_titre)
+    finally:
+        onglet.close()
+
+
+def _formulaire_visible(page):
+    try:
+        return bool(page.evaluate(_JS_CHAMPS_FORM)["trouve"])
+    except Exception:
+        return False
+
+
+def _ouvrir_saisie(page):
+    """De la liste au formulaire de saisie (« + Saisir »). Vrai dès que la question « Quand avez-vous
+    postulé ? » est à l'écran : Job-Room affiche parfois la liste sous l'adresse /create avant le formulaire."""
+    _ouvrir_liste(page)
+    for role in ("link", "button"):
+        saisir = page.get_by_role(role, name=_SAISIR)
+        if saisir.count():
+            _cliquer(page, saisir)
+            break
+    else:
+        try:
+            _cliquer(page, "a[href*='work-efforts/create']", attente=2000)
+        except Exception:
+            page.goto(SAISIE, wait_until="domcontentloaded", timeout=60000)
+    fin = time.monotonic() + ATTENTE_FORMULAIRE_S * ECHELLE_ATTENTES
+    while time.monotonic() < fin:
+        if _formulaire_visible(page):
+            _pause(page, 1500)
+            return True
+        _pause(page, 1000)
+    return False
+
+
+def _attendre_connexion(ctx, page, signaler, journal):
+    """La personne se connecte dans le navigateur intégré. Renvoie l'onglet connecté, ou None après
+    ATTENTE_CONNEXION_S (ou si elle ferme l'onglet). Une connexion faite dans un autre onglet se voit au
+    rechargement de la page d'accueil de Job-Room, toutes les 30 secondes."""
+    fin = time.monotonic() + ATTENTE_CONNEXION_S * ECHELLE_ATTENTES
+    annonce, rechargee = False, time.monotonic()
+    while time.monotonic() < fin and ctx.pages:
+        for pg in ctx.pages:
+            _refuser_cookies(pg)
+            if _connecte(pg):
+                journal("connecté à Job-Room (%s)" % pg.url[:80])
+                return pg
+        if not annonce:
+            signaler({"type": "etat", "etat": "connexion", "message": "Connecte-toi à Job-Room dans « Navigateur »"})
+            journal("en attente de la connexion à Job-Room")
+            annonce = True
+        page = ctx.pages[0]
+        _bandeau(page, "Job-Room : connecte-toi", ["Connecte-toi à Job-Room ici (ton mot de passe reste à toi).",
+                                                   "La saisie de tes preuves commence dès que tu es connecté."], "#9a6700")
+        if time.monotonic() - rechargee > 30 * ECHELLE_ATTENTES:
+            rechargee = time.monotonic()
+            try:
+                if "job-room.ch" in page.url and page.locator("input[type=password]").count() == 0:
+                    page.reload(wait_until="domcontentloaded", timeout=30000)
+            except Exception:
+                pass
+        _pause(page, 2000)
+    return None
+
+
+def _attendre_sauvegarde_main(ctx, page):
+    """La personne relit la preuve, la corrige au besoin et clique elle-même « Sauvegarder ». Vrai quand le
+    formulaire a quitté l'écran (sauvegardé ou abandonné : la liste le dira) ; faux si l'onglet est fermé
+    ou après ATTENTE_SAISIE_MAIN_S."""
+    fin = time.monotonic() + ATTENTE_SAISIE_MAIN_S * ECHELLE_ATTENTES
+    while time.monotonic() < fin:
+        if page.is_closed():
+            return False
+        if not _formulaire_visible(page):
+            return True
+        _pause(page, 2000)
+    return False
+
+
+def _saisir_une(ctx, page, preuve, journal, signaler=lambda e: None):
+    """Une preuve : anti-doublon, remplissage, relecture par la personne, qui clique « Sauvegarder »
+    elle-même (l'application ne sauvegarde jamais), puis la ligne doit apparaître une seule fois dans la liste.
+    Renvoie ("faite", True), ("doublon", ligne) ou ("arret", raison)."""
+    v, jetons = preuve["valeurs"], preuve["jetons"]
+    jetons_titre = jetons_poste(v.get("poste", ""))
+    qui = "%s (%s)" % (v.get("entreprise", "?"), v.get("poste", "?"))
+    ligne = _verifier_doublon(ctx, jetons, jetons_titre, journal)
+    if ligne == "NON_VERIFIE":
+        return "arret", ("la liste de tes recherches d'emploi ne s'est pas affichée : sans contrôle anti-doublon, "
+                         "rien n'est saisi")
+    if ligne:
+        return "doublon", ligne.replace("\n", " · ")[:200]
+    if not _ouvrir_saisie(page):
+        return "arret", "le formulaire de saisie de Job-Room ne s'est pas affiché"
+    faits, restants = _remplir_jobroom(page, v, journal)
+    _pause(page, 1500)
+    erreurs = erreurs_formulaire(page)
+    journal("%s : rempli %s | à compléter %s | contrôle %s" % (qui, ", ".join(faits) or "-", ", ".join(restants) or "-",
+                                                             "; ".join(erreurs) or "aucune erreur"))
+    # Relecture obligatoire : la preuve se sauvegarde par la main de la personne, jamais par l'application.
+    a_revoir = "; ".join(erreurs or restants)
+    signaler({"type": "etat", "etat": "en_cours",
+              "message": "Relis la preuve de %s, puis clique « Sauvegarder » dans Job-Room" % v.get("entreprise", "")})
+    _bandeau(page, "Relis la preuve : %s" % v.get("entreprise", ""), [
+        "Rempli : " + (", ".join(faits) or "rien"),
+        ("Manque ou erreur : " + a_revoir) if a_revoir else "Tout est rempli : vérifie chaque champ.",
+        "Corrige si besoin, puis clique « Sauvegarder » toi-même : la preuve suivante vient ensuite."],
+        "#9a6700")
+    if not _attendre_sauvegarde_main(ctx, page):
+        return "arret", "preuve de %s pas sauvegardée : relis-la et clique « Sauvegarder » dans Job-Room" % qui
+    constat = _compter_apres_sauvegarde(ctx, jetons, jetons_titre)
+    journal("%s : vérification après sauvegarde, %d ligne(s)" % (qui, constat["nombre"]))
+    if constat["nombre"] == 1:
+        return "faite", True
+    if constat["nombre"] == 0:
+        return "arret", "la preuve de %s n'apparaît pas dans la liste après la sauvegarde : vérifie dans Job-Room" % qui
+    if constat["nombre"] < 0:
+        return "arret", "la liste ne s'est pas affichée après la sauvegarde de %s : vérifie dans Job-Room" % qui
+    return "arret", "la preuve de %s apparaît %d fois dans la liste : vérifie dans Job-Room" % (qui, constat["nombre"])
+
+
+def saisir_lot(ctx, preuves, signaler, journal=_journal):
+    """Connexion par la personne, puis chaque preuve de `preuves` ([{empreinte, valeurs, jetons}]).
+    `signaler(evenement)` reçoit ce que le Mac doit vérifier et appliquer : jobroom_connecte,
+    jobroom_fait (ligne constatée une seule fois), jobroom_doublon, et les états de la tâche.
+    Renvoie (etat, message) de la fin : « fait » ou « arret ». Ne clique jamais l'envoi du formulaire
+    mensuel à l'ORP : il reste à la personne."""
+    page = ctx.new_page()
+    page.goto(JOBROOM, wait_until="domcontentloaded", timeout=60000)
+    page = _attendre_connexion(ctx, page, signaler, journal)
+    if page is None:
+        return "arret", ("connexion à Job-Room non faite" if ctx.pages else "fenêtre de Job-Room fermée")
+    signaler({"type": "jobroom_connecte"})
+    if not preuves:
+        _bandeau(page, "Job-Room : connecté", ["Aucune preuve à saisir pour l'instant."])
+        return "fait", "connecté à Job-Room, aucune preuve à saisir"
+    faites, ecartees = [], []
+    for i, preuve in enumerate(preuves, 1):
+        if page.is_closed():
+            return "arret", "fenêtre de Job-Room fermée après %d preuve(s) sauvegardée(s)" % len(faites)
+        v = preuve["valeurs"]
+        signaler({"type": "etat", "etat": "en_cours",
+                  "message": "Preuve %d sur %d : %s" % (i, len(preuves), v.get("entreprise", ""))})
+        _bandeau(page, "Job-Room : preuve %d sur %d" % (i, len(preuves)),
+                 ["%s — %s" % (v.get("entreprise", ""), v.get("poste", "")),
+                  "Ne touche à rien pendant le remplissage : tu relis ensuite."])
+        try:
+            issue, detail = _saisir_une(ctx, page, preuve, journal, signaler)
+        except Exception as e:
+            journal("incident : %s" % str(e)[:200])
+            issue, detail = "arret", "saisie interrompue : %s" % str(e)[:160]
+        if issue == "faite":
+            signaler({"type": "jobroom_fait", "empreinte": preuve["empreinte"], "deja": False, "manuel": True,
+                      "compteur": "ligne constatée une seule fois"})
+            faites.append(v.get("entreprise", ""))
+        elif issue == "doublon":
+            signaler({"type": "jobroom_doublon", "empreinte": preuve["empreinte"], "ligne": detail})
+            ecartees.append(v.get("entreprise", ""))
+        else:
+            _bandeau(page, "Job-Room : saisie arrêtée", [detail, "%d preuve(s) sauvegardée(s) avant l'arrêt." % len(faites)],
+                     "#b42318")
+            return "arret", detail[:280]
+    message = "%d preuve(s) relue(s) et sauvegardée(s)" % len(faites)
+    if ecartees:
+        message += ", %d déjà présente(s) dans Job-Room (à vérifier)" % len(ecartees)
+    lignes = ["Saisie : %s" % n for n in faites] + ["Déjà présente, rien saisi : %s" % n for n in ecartees]
+    _bandeau(page, "Job-Room : %s" % message, lignes + [
+        "L'envoi du formulaire du mois à l'ORP reste à toi, dans Job-Room."])
+    return "fait", message
+
+
+def saisir_preuves_jobroom(preuves, signaler, journal=_journal):
+    """Dans le Chrome de la VM, celui de la page « Navigateur » : un onglet à lui, la connexion de la
+    personne, puis les preuves (saisir_lot). L'onglet reste ouvert à la fin, sur le résumé."""
     from playwright.sync_api import sync_playwright
     verrou = _verrou()
     try:
         with sync_playwright() as p:
-            ctx = _ouvrir(p)
-            page = ctx.pages[0] if ctx.pages else ctx.new_page()
-            page.goto(SAISIE, wait_until="domcontentloaded", timeout=60000)
-            debut, etape, faits, restants, derniere = time.monotonic(), "connexion", [], [], None
-            non_verifie = False
-            while time.monotonic() - debut < DUREE_MAX_S and ctx.pages:
-                page = next((pg for pg in ctx.pages if "work-efforts/create" in pg.url), ctx.pages[-1])
-                if (etape, page.url) != derniere:
-                    derniere = (etape, page.url)
-                    journal("%s | étape %s | page %s" % (dt.datetime.now().strftime("%H:%M:%S"), etape, page.url[:110]))
-                try:
-                    if etape == "connexion":
-                        _refuser_cookies(page)
-                        if _connecte(page) and "job-room.ch" in page.url:
-                            etape = "doublon"
-                        else:
-                            _bandeau(page, "Job-Room", ["Connecte-toi à Job-Room (le mot de passe reste à toi).",
-                                                        "Le pré-remplissage reprend tout seul ensuite."], "#9a6700")
-                    elif etape == "doublon":
-                        ligne = _verifier_doublon(ctx, jetons_doublon, jetons_poste(v.get("poste", "")), journal)
-                        non_verifie = ligne == "NON_VERIFIE"
-                        if non_verifie:
-                            ligne = None
-                        if non_verifie:
-                            _bandeau(page, "Anti-doublon impossible : rien n'est saisi", [
-                                "La liste de tes recherches d'emploi ne s'est pas affichée : sans ce contrôle, "
-                                "pas de saisie automatique (règle anti-doublon).",
-                                "Ferme la fenêtre et relance « Pré-remplir » ; si ça se répète, dis-le-moi."], "#b42318")
-                            etape = "arret"
-                        elif ligne:
-                            _bandeau(page, "Doublon : rien n'est rempli", [
-                                "Ce poste chez cet employeur figure déjà dans tes recherches d'emploi :",
-                                ligne.replace("\n", " · ")[:160],
-                                "Une preuve en double est une fausse déclaration. Si c'est vraiment une autre "
-                                "candidature, saisis-la à la main."], "#b42318")
-                            etape = "arret"
-                        else:
-                            etape = "saisie"
-                            if "work-efforts/create" not in page.url:
-                                # L'adresse directe renvoie au tableau de bord : liste, puis « + Saisir ».
-                                lien = page.get_by_role("link", name=re.compile(r"recherches d.emploi", re.I))
-                                _cliquer(page, lien) if lien.count() else page.goto(LISTE)
-                                page.wait_for_timeout(5000)
-                                saisir = page.get_by_role("link", name=re.compile(r"^\s*\+?\s*saisir\s*$", re.I))
-                                if saisir.count():
-                                    saisir.first.click(timeout=5000)
-                                    page.wait_for_timeout(3000)
-                    elif etape == "saisie":
-                        if "work-efforts/create" not in page.url:
-                            _bandeau(page, "Job-Room", ["Ouvre la page de saisie : « Recherches d'emploi » puis « Saisir ».",
-                                                        "Le formulaire se remplira dès qu'il s'affiche."], "#9a6700")
-                            try:
-                                _cliquer(page, "a[href*='work-efforts/create']", attente=2000)
-                            except Exception:
-                                pass
-                        elif not faits:
-                            # Job-Room affiche parfois la liste sous l'adresse /create avant le formulaire :
-                            # rien n'est touché tant que la question « Quand avez-vous postulé ? » n'est pas visible.
-                            if not page.evaluate(_JS_CHAMPS_FORM)["trouve"]:
-                                _bandeau(page, "Job-Room", ["En attente du formulaire de saisie…"], "#9a6700")
-                                time.sleep(2)
-                                continue
-                            page.wait_for_timeout(1500)
-                            faits, restants = _remplir_jobroom(page, v, journal)
-                            journal("rempli : %s | à compléter : %s" % (", ".join(faits) or "-", ", ".join(restants) or "-"))
-                            page.wait_for_timeout(1500)
-                            erreurs = erreurs_formulaire(page)
-                            journal("contrôle avant sauvegarde : %s" % ("; ".join(erreurs) or "aucune erreur"))
-                            if erreurs or "date" not in faits or "entreprise" not in faits or "poste" not in faits:
-                                etape = "incomplet"
-                                restants = erreurs or restants
-                            else:
-                                _sauvegarder(page)
-                                journal("%s | Sauvegarder cliqué" % dt.datetime.now().strftime("%H:%M:%S"))
-                                page.wait_for_timeout(5000)
-                                etape = "verification"
-                            try:
-                                etiquettes = page.evaluate("""() => [...document.querySelectorAll('label, mat-label, legend')]
-                                    .map(e => e.innerText.trim()).filter(t => t && t.length < 80)""")
-                                journal("étiquettes du formulaire : %s" % " | ".join(etiquettes)[:1500])
-                            except Exception:
-                                pass
-                    elif etape == "verification":
-                        erreurs = erreurs_formulaire(page) if "work-efforts/create" in page.url else []
-                        if erreurs:
-                            journal("refus du formulaire après sauvegarde : %s" % "; ".join(erreurs))
-                            restants, etape = erreurs, "incomplet"
-                            continue
-                        onglet = ctx.new_page()
-                        try:
-                            onglet.goto(JOBROOM, wait_until="domcontentloaded", timeout=60000)
-                            onglet.wait_for_timeout(3000)
-                            lien = onglet.get_by_role("link", name=re.compile(r"recherches d.emploi|preuves de recherches|arbeitsbem|work effort", re.I))
-                            _cliquer(onglet, lien) if lien.count() else onglet.goto(LISTE)
-                            onglet.wait_for_timeout(5000)
-                            constat = lignes_identiques(onglet, jetons_doublon, jetons_poste(v.get("poste", "")))
-                        finally:
-                            onglet.close()
-                        journal("vérification après sauvegarde : %d ligne(s)" % constat["nombre"])
-                        if constat["nombre"] == 1:
-                            message = apres_sauvegarde() if apres_sauvegarde else "Preuve enregistrée."
-                            _bandeau(page, "Preuve Job-Room enregistrée ✓", [
-                                message, constat["texte"].replace("\n", " · ")[:160], "Tu peux fermer cette fenêtre."])
-                            etape = "fini"
-                        else:
-                            _bandeau(page, "À vérifier dans Job-Room", [
-                                "Après la sauvegarde, la liste montre %d ligne(s) pour ce poste au lieu d'une." % constat["nombre"],
-                                "Ouvre « Recherches d'emploi » et vérifie la ligne. Rien n'est noté au registre."], "#b42318")
-                            etape = "arret"
-                    elif etape in ("incomplet", "fini", "arret"):
-                        if etape == "incomplet":
-                            _bandeau(page, "Saisie Job-Room incomplète : pas de sauvegarde", [
-                                "Rempli : " + (", ".join(faits) or "rien"),
-                                "Manque ou erreur : " + ("; ".join(restants) or "?"),
-                                "Complète ces champs puis clique « Sauvegarder » toi-même, ou dis-le-moi pour que j'ajuste."],
-                                "#9a6700")
-                except Exception as e:
-                    journal("%s | étape %s | incident : %s" % (dt.datetime.now().strftime("%H:%M:%S"), etape, str(e)[:200]))
-                time.sleep(2)
-            journal("Job-Room terminé : %s" % ", ".join(faits))
-            try:
-                ctx.close()
-            except Exception:
-                pass
+            return saisir_lot(_ouvrir(p), preuves, signaler, journal)
     finally:
         verrou.close()
 

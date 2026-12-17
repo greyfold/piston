@@ -11,6 +11,9 @@ Tâches :
   journal de l'annonce ; mettre la tâche en pause si une action de la personne est requise
   (lien de confirmation e-mail, code, captcha) et reprendre dès confirmation ; notifier quand
   c'est prêt à vérifier pour que la personne clique elle-même sur Envoyer.
+- « pre-jobroom » : saisir les preuves Job-Room sans IA (navigateur.saisir_lot). La personne se
+  connecte d'abord à Job-Room dans « Navigateur » ; l'application saisit ensuite toutes les preuves
+  en attente (ou une seule), l'une après l'autre.
 - « pre-reconnexion » : ouvrir un portail enregistré et y reconnecter le compte du trousseau
   dans le Chrome de la machine virtuelle.
 
@@ -82,8 +85,8 @@ CONSIGNE_JOBROOM = """Tâche {tache} : saisir dans Job-Room les preuves de reche
 4. Pour chaque preuve, l'une après l'autre et toujours dans ce même onglet :
    a. Anti-doublon : dans le mois de la date de postulation, cherche une ligne avec le même employeur ET le même poste (une autre candidature chez le même employeur n'est pas un doublon). Si elle existe : jobroom_fait avec l'empreinte et deja vrai, et passe à la suivante. Note le « Nombre saisi » du mois.
    b. Clique « + Saisir ». Remplis : date de postulation (format jj.mm.aaaa, celle fournie, jamais la date du jour), « Par voie électronique », Entreprise, Rue, N° (si fournis), Pays Suisse, NPA / Lieu (tape le NPA, choisis la suggestion correspondant au lieu), Désignation du poste (exacte), Lien vers le formulaire en ligne, « Avez-vous postulé à la suite d'une assignation par l'ORP ? » : Non, « A plein temps », résultat « En suspens ». Laisse vides les champs dont tu n'as pas la valeur.
-   c. Vérifie que chaque champ contient la bonne valeur et qu'aucune erreur n'est affichée, puis clique « Sauvegarder ».
-   d. Dans la fenêtre de confirmation, clique « Vers l'aperçu ». Vérifie que le « Nombre saisi » du mois a augmenté d'exactement 1 et que la ligne apparaît une seule fois.
+   c. Vérifie que chaque champ contient la bonne valeur. Ne clique JAMAIS « Sauvegarder » : {prenom} relit la preuve et la sauvegarde lui-même. Appelle etat_tache « en_cours » avec le message « Relis la preuve de <entreprise>, puis clique « Sauvegarder » dans Job-Room », puis regarde la page toutes les 30 secondes, 15 minutes au plus, jusqu'à ce que le formulaire ait disparu. Au bout de 15 minutes : etat_tache « arret » avec le message « preuve pas sauvegardée », et arrête tout.
+   d. Si une fenêtre de confirmation reste ouverte, clique « Vers l'aperçu ». Vérifie que le « Nombre saisi » du mois a augmenté d'exactement 1 et que la ligne apparaît une seule fois.
    e. Si tout est conforme : jobroom_fait avec l'empreinte et le compteur « <avant> → <après> ». Sinon : etat_tache « arret » avec ce qui ne va pas, et arrête tout.
 5. À la fin : etat_tache « fait » avec le message « <n> preuve(s) saisie(s) »."""
 
@@ -103,6 +106,7 @@ CONSIGNE_FORMULAIRE = """Tâche {tache} : remplir le formulaire de candidature d
 
 
 FICHIER_SECRETS = "secrets.json"
+META_JOBROOM_CONNECTE = "jobroom_connecte_le"     # dernière connexion à Job-Room constatée par la saisie
 
 
 def partage():
@@ -196,7 +200,7 @@ def lancer(reg, type_, empreinte=None, executer=None, reprise=None):
     """Démarre la session en arrière-plan et renvoie l'identifiant de la tâche. Si une autre
     session tient Chrome, la tâche attend en file et démarre quand celle-ci se termine."""
     if type_ in ("jobroom", "pre-jobroom") and not profil.option("jobroom"):
-        raise LancementImpossible("les preuves Job-Room ne sont pas dans cette version")
+        raise LancementImpossible("les preuves Job-Room sont désactivées (Réglages › Job-Room)")
     _schema(reg)
     deja = en_cours(reg, type_, empreinte)
     if deja and not reprise:
@@ -298,7 +302,8 @@ def preparer(reg, tache, type_, empreinte):
         shutil.rmtree(d, ignore_errors=True)
         raise
     # Ce que la tâche peut noter, gardé côté Mac : jamais relu dans le partage.
-    permis = ([p["empreinte"] for p in contenu.get("preuves", [])] if type_ == "jobroom" else [empreinte])
+    permis = ([p["empreinte"] for p in contenu.get("preuves", [])] if type_ in ("jobroom", "pre-jobroom")
+              else [empreinte])
     reg.poser_meta("tache_%d_permis" % int(tache), json.dumps(permis))
     reg.commit()
     return contenu
@@ -320,8 +325,19 @@ def _preparer_dans(reg, d, tache, type_, empreinte, preremplissage):
                             "anti_doublon": {"employeur": jetons, "poste": jetons_poste(v.get("poste", ""))}})
         contenu = {"type": "jobroom", "preuves": preuves}
     elif type_ == "pre-jobroom":
-        v, jetons = preremplissage.jobroom(reg, empreinte)
-        contenu = {"type": type_, "empreinte": empreinte, "valeurs": v, "jetons": jetons}
+        # Toutes les preuves dont le délai court encore, ou la seule demandée (elle doit passer les contrôles).
+        from . import followups
+        cibles = [empreinte] if empreinte else [f["empreinte"] for f in followups.jobroom(reg)["a_saisir"]]
+        preuves = []
+        for emp in cibles:
+            try:
+                v, jetons = preremplissage.jobroom(reg, emp)
+            except preremplissage.PreremplissageImpossible:
+                if empreinte:
+                    raise
+                continue
+            preuves.append({"empreinte": emp, "valeurs": v, "jetons": jetons})
+        contenu = {"type": type_, "preuves": preuves}
     else:                                                       # formulaire, pre-formulaire
         from . import comptes
         url, valeurs, docs = preremplissage.employeur(reg, empreinte)
@@ -380,7 +396,8 @@ def _demarrer(reg, tache, type_, empreinte, executer=None):
         preparer(reg, tache, type_, empreinte)
         (executer or lancer_dans_la_vm)(tache, type_, consigne)
     except Exception as e:                       # préparation, VM éteinte, moteur non connecté…
-        message = "L'IA n'a pas démarré dans la machine virtuelle : %s" % str(e)[:200]
+        message = ("Le navigateur de la machine virtuelle n'a pas démarré : %s" if type_.startswith("pre-")
+                   else "L'IA n'a pas démarré dans la machine virtuelle : %s") % str(e)[:200]
         purger(tache)
         noter(reg, tache, "arret", message)
         raise LancementImpossible(message) from e
@@ -416,7 +433,7 @@ def relever(reg):
             continue
         cle = "tache_%d_lus" % t["id"]
         lus = int(reg.meta(cle) or 0)
-        if t["type"] == "jobroom":
+        if t["type"] in ("jobroom", "pre-jobroom"):
             try:
                 permis = set(json.loads(reg.meta("tache_%d_permis" % t["id"]) or "[]"))
             except ValueError:
@@ -464,7 +481,15 @@ def relever(reg):
                     else:
                         reg.noter(t["empreinte"], "postulation · connecté au compte %s" % cible)
             elif e.get("type") == "jobroom_fait" and t["type"] == "pre-jobroom" and e.get("empreinte") in permis:
-                apres.append((preremplissage.noter_preuve, (e["empreinte"],)))
+                apres.append((preremplissage.noter_preuve, (e["empreinte"], bool(e.get("manuel")))))
+            elif e.get("type") == "jobroom_connecte" and jobroom:
+                reg.poser_meta(META_JOBROOM_CONNECTE, maintenant())
+            elif e.get("type") == "jobroom_doublon" and jobroom and e.get("empreinte") in permis:
+                # Ne vaut pas preuve : la ligne trouvée est peut-être une autre candidature. La personne vérifie.
+                ligne = " ".join(str(e.get("ligne") or "").split())[:160]
+                reg.noter(e["empreinte"], "Job-Room : une ligne semblable figure déjà dans tes recherches d'emploi%s. "
+                          "Rien n'est saisi : vérifie, puis « Saisie faite » si c'est bien cette candidature."
+                          % (" (%s)" % ligne if ligne else ""))
             elif e.get("type") == "jobroom_fait" and jobroom and e.get("empreinte") in permis:
                 note = ("Job-Room : déjà présente dans la liste (constaté par l'IA), pas de nouvelle saisie"
                         if e.get("deja") else
@@ -547,7 +572,7 @@ def noter(reg, tache, etat, message=None):
     reg.commit()
     # Une seule notification par étape : son bouton ouvre l'application là où agir (« Navigateur » pour
     # le Chrome de la VM, l'annonce sinon). L'ordinateur ne lance jamais Chrome.
-    sujet = "Job-Room" if t["type"] == "jobroom" else "Formulaire"
+    sujet = "Job-Room" if t["type"] in ("jobroom", "pre-jobroom") else "Formulaire"
     annonce = "/annonce/%s" % t["empreinte"] if t["empreinte"] else "/"
     postuler = "/postuler/%s" % t["empreinte"] if t["empreinte"] else "/navigateur"
     if etat == "connexion":
@@ -632,7 +657,9 @@ def active(t, minutes=40):
     redevient cliquable. En `action_requise`, la page s'arrête de tourner pour offrir « Reprendre »."""
     if not t or t["etat"] not in ("en_file", "en_cours", "connexion"):
         return False
-    return t["debut"] >= _depuis(minutes * (2 if t["etat"] == "en_file" else 1))
+    # La saisie Job-Room attend la connexion puis enchaîne les preuves : elle vit tant qu'elle donne des nouvelles.
+    depuis = (t.get("maj") or t["debut"]) if t["type"] == "pre-jobroom" else t["debut"]
+    return depuis >= _depuis(minutes * (2 if t["etat"] == "en_file" else 1))
 
 
 def vue(t):
@@ -640,7 +667,10 @@ def vue(t):
     if not t:
         return t
     libelle = ETATS.get(t["etat"], t["etat"])
-    if t["type"].startswith("pre-") and t["etat"] == "en_cours":
+    if t["type"] == "pre-jobroom" and t["etat"] in ("en_cours", "connexion"):
+        libelle = (t.get("message") or "Job-Room s'ouvre dans « Navigateur »") if t["etat"] == "en_cours" \
+            else "En attente de ta connexion à Job-Room"
+    elif t["type"].startswith("pre-") and t["etat"] == "en_cours":
         libelle = "Pré-remplissage ouvert dans « Navigateur »"
     return {**t, "libelle": libelle, "active": active(t)}
 
@@ -735,10 +765,14 @@ def statut_postulation(f, d=None, t=None):
 
 
 def apres_envoi(reg, emp):
-    """Une candidature vient d'être notée envoyée : la preuve Job-Room part toute seule."""
-    if not reglage("jobroom_par_claude") or not profil.option("jobroom"):   # option « Preuves Job-Room »
+    """Une candidature vient d'être notée envoyée : la saisie Job-Room démarre toute seule (option « Preuves
+    Job-Room », choisie à l'accueil avec l'objectif de postulations). Job-Room s'ouvre dans le Chrome de la VM,
+    la personne s'y connecte dans « Navigateur », puis toutes les preuves en attente sont saisies, celle-ci
+    comprise. Chrome tenu par une autre tâche : la saisie attend en file. Une saisie déjà en cours garde sa
+    liste : la nouvelle preuve reste à saisir (bouton « Saisir dans Job-Room »). Renvoie la tâche, ou None."""
+    if not profil.option("jobroom"):
         return None
     try:
-        return lancer(reg, "jobroom")
+        return lancer(reg, "pre-jobroom")
     except LancementImpossible:
         return None

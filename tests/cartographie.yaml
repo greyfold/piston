@@ -645,6 +645,43 @@ fonctionnalites:
     hors_automate:
       - "Tests Playwright sur formulaires externes dans Chrome : `uv run pytest -m navigateur`"
 
+  preuves_jobroom:
+    nom: Preuves de recherche Job-Room
+    domaine: candidatures
+    description: "Option cochée à l'accueil avec l'objectif de postulations (Réglages › Job-Room ensuite) ; « Marquer envoyée » ouvre Job-Room dans le navigateur intégré, la personne s'y connecte, puis saisie sans IA de toutes les preuves en attente : anti-doublon, remplissage, relecture et sauvegarde par la personne (jamais par l'application), ligne constatée une seule fois dans la liste."
+    fichiers:
+      - src/jobsearch/web/templates/jobroom.html
+    dependances:
+      - preremplissage_et_sessions_chrome
+      - pipeline_et_echeances
+    routes:
+      - /jobroom
+      - /jobroom/option
+      - /jobroom/saisir
+      - /bienvenue/recherche
+      - /action
+    tests:
+      - tests/test_jobroom.py
+      - tests/test_preremplissage.py
+      - tests/test_frontiere_vm.py
+      - tests/test_installation.py
+      - tests/test_navigateur.py
+    tests_interface:
+      - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
+    cas_limites:
+      - "Option éteinte d'office, même pour un profil d'avant l'accueil ; saisie refusée tant qu'elle l'est"
+      - "Sans objectif de postulations : interrupteur désactivé, case de l'accueil ignorée ; objectif retiré : option éteinte"
+      - "Marquer envoyée, navigateur occupé : la saisie attend en file, la page ne change pas"
+      - "Connexion non faite en 20 minutes, onglet fermé : arrêt, rien n'est noté"
+      - "Ligne semblable déjà dans la liste : rien n'est saisi ni noté fait, la personne vérifie"
+      - "Jamais de sauvegarde par l'application : chaque preuve attend la relecture et le clic « Sauvegarder » de la personne"
+      - "Preuve pas sauvegardée en 15 minutes : arrêt, rien n'est noté"
+      - "Après sauvegarde, 0 ou plusieurs lignes : arrêt, rien n'est noté"
+      - "Événement d'une annonce non confiée à la tâche : ignoré"
+    hors_automate:
+      - "Parcours complet sur un faux Job-Room dans Chrome : `uv run pytest -m navigateur tests/test_navigateur.py`"
+      - "Sur le vrai Job-Room : connexion eIAM/AGOV et saisie d'une preuve réelle (pas automatisable)"
+
   postulation_automatique:
     nom: Postulation automatique et comptes des plateformes
     domaine: candidatures

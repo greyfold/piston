@@ -62,6 +62,8 @@ def _routes_a_auditer(donnees: dict) -> list[tuple[str, str]]:
         ("ia", "/ia"),
         ("reglages_consommation", "/reglages/consommation"),
         ("connecteurs", "/connecteurs"),
+        ("jobroom", "/jobroom"),
+        ("navigateur_jobroom", "/navigateur?site=jobroom"),
         ("confidentialite", "/confidentialite"),
         ("sante", "/sante"),
         ("conditions", "/conditions"),

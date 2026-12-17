@@ -86,7 +86,7 @@ def test_accueil_recherche_ia_offres_puis_checklist(neuve, monkeypatch, reg):
     page = web.get("/bienvenue/recherche").text
     assert 'class="menu-lateral"' not in page and 'aria-current="step"' in page and "Ta recherche" in page
     assert page.index("Ta recherche") < page.index("Tes sources") < page.index("Ton IA") < page.index("Premières offres")
-    assert "Passer pour l'instant" in page and page.split('<dialog class="modale large signalement"')[0].count('class="carte-choix"') == 5
+    assert "Passer pour l'instant" in page and page.split('<dialog class="modale large signalement"')[0].count('class="carte-choix"') == 6
     # Objectifs de postulations : facultatifs, « non » par défaut ; « oui » demande au moins un nombre.
     assert 'name="rythme" value="non" checked' in page and 'name="objectifs.mois_min"' in page
     base = {"objectif": "partiel", "poste": "Product designer", "cantons": ["GE"]}
@@ -318,18 +318,28 @@ def test_interface_qui_s_ouvre_et_options(neuve, monkeypatch, reg):
     assert 'value="go"' not in page
     r = web.post("/action", data={"empreinte": emp, "type": "go", "retour": "/"}, follow_redirects=False)
     assert "postuler" in unquote(r.headers["location"]) and reg.get(emp)["statut"] == "A"   # refusé côté serveur aussi
-    # Version 1 : ni page « Fonctions » (ni l'ancienne « Interface »), ni preuves Job-Room, même d'un profil d'avant.
+    # Pas de page « Fonctions » (ni l'ancienne « Interface ») ; les preuves Job-Room, au choix de la personne
+    # (Réglages › Job-Room), restent éteintes tant qu'elle ne les active pas, même d'un profil d'avant.
     for adresse in ("/fonctions", "/interface"):
         assert web.get(adresse, follow_redirects=False).headers["location"] == "/reglages"
     assert 'href="/fonctions"' not in web.get("/?ensuite=1").text
-    with pytest.raises(profil.ProfilInvalide):
-        profil.poser_option("jobroom", True)
     assert not profil.option("jobroom") and "preuves Job-Room" not in web.get("/").text
     from jobsearch import agent_claude, preremplissage
-    with pytest.raises(preremplissage.PreremplissageImpossible, match="pas dans cette version"):
+    with pytest.raises(preremplissage.PreremplissageImpossible, match="désactivées"):
         preremplissage.jobroom(reg, emp)
-    with pytest.raises(agent_claude.LancementImpossible, match="pas dans cette version"):
+    with pytest.raises(agent_claude.LancementImpossible, match="désactivées"):
         agent_claude.lancer(reg, "jobroom")
+    # Sans objectif de postulations, l'option ne s'allume pas ; avec, oui ; l'objectif retiré, elle s'éteint.
+    with pytest.raises(profil.ProfilInvalide, match="objectif de postulations"):
+        profil.poser_option("jobroom", True)
+    profil.enregistrer_objectifs("2", "")
+    profil.poser_option("jobroom", True)
+    assert profil.option("jobroom")
+    profil.enregistrer_objectifs("", "")
+    assert not profil.option("jobroom") and profil.lire(profil.charger(), "interface.jobroom") is None
+    profil.enregistrer_objectifs("", "8")
+    assert not profil.option("jobroom")                      # l'objectif revenu ne la rallume pas
+    profil.poser_option("jobroom", False)
     # Le profil de Camille (d'avant l'accueil) garde tout ; le suivi des objectifs suit les objectifs saisis.
     assert all(profil.fonctions({"identite": {"prenom": "J"}})[k] for k in ("offres", "noter", "postuler"))
     assert not profil.fonctions({"identite": {"prenom": "J"}})["jobroom"]
