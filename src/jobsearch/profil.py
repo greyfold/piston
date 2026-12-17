@@ -221,7 +221,8 @@ ETAPES = [
                aide="Nombre de postulations dans le mois civil. Facultatif : vide, pas d'objectif."),
      ]},
 ]
-# Les comptes Apple Mail se choisissent sur la page Connecteurs (`poser_comptes_courrier`).
+# Les comptes d'Outlook se choisissent sur la page Connecteurs (`poser_comptes_courrier`) ; la boîte iCloud,
+# sous « courrier.icloud », aussi (icloud.py).
 COMPTES_COURRIER = "courrier.comptes"
 
 # Clé du profil → (fichier de config qu'elle remplace, clé dans ce fichier).
@@ -872,7 +873,7 @@ def retirer_photo_cv():
 
 
 def poser_comptes_courrier(texte):
-    """Les comptes Apple Mail où chercher les réponses des employeurs (page Connecteurs), un par ligne.
+    """Les comptes d'Outlook où chercher les réponses des employeurs (page Connecteurs), un par ligne.
     Les mêmes que config/ : retirés du profil, le fichier de config reste maître."""
     vus, comptes = set(), []
     for ligne in str(texte or "").splitlines():

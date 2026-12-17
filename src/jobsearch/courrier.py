@@ -1,8 +1,9 @@
 """Courrier des employeurs : les réponses aux candidatures, et rien d'autre.
 
-Décision du 24.10 (piste D1). La plateforme se connecte au serveur MCP Apple
-Mail installé sur le Mac et n'appelle que son outil `search_emails`, en
-lecture seule : rien n'est déplacé, marqué lu, supprimé ni envoyé.
+Les boîtes lues, chacune en lecture seule (rien n'est déplacé, marqué lu,
+supprimé ni envoyé) : iCloud Mail par IMAP (`icloud.py`, sur tous les systèmes),
+Outlook classique sous Windows (`hote/outlook.py`) et Gmail par le connecteur
+du compte Claude (`gmail.py`).
 
 Seuls les messages liés aux postes sont lus : la recherche ne porte que sur
 les objets qui contiennent le nom d'un employeur d'une candidature ouverte ou
@@ -17,19 +18,14 @@ message ambigu va dans « Courrier à trancher ». Une décision de la personne 
 dans le tableau de bord l'emporte toujours sur un mail.
 """
 
-import asyncio
 import datetime as dt
 import hashlib
-import json
-import os
 import re
 
 from . import actions
 from .config import reglages
 from .db import maintenant
 from .prefilter import plier
-
-OUTIL_AUTORISE = "search_emails"          # le seul outil du serveur que la plateforme appelle
 
 # Vocabulaire des objets de mails de candidature (recherche côté Mail).
 MOTS_OBJET = ["candidature", "postulation", "application", "applying", "votre dossier",
@@ -142,7 +138,7 @@ class CourrierImpossible(Exception):
 
 
 class CourrierNonConfigure(CourrierImpossible):
-    """Le serveur MCP d'Apple Mail n'est pas réglé : ce n'est pas une panne, l'étape est ignorée."""
+    """Aucune boîte iCloud n'est ajoutée : ce n'est pas une panne, l'étape est ignorée."""
 
 
 SCHEMA = """
@@ -301,69 +297,6 @@ def extrait(contenu, n=2):
     return " ".join(phrases[:n])[:400]
 
 
-# --- Client MCP ---------------------------------------------------------------------
-
-
-def commande_serveur():
-    """Le script du serveur MCP d'Apple Mail, tel que le réglage courrier.serveur_mcp le donne.
-    Aucune recherche dans un dossier extérieur à l'application (cache de plugins de Claude Code) :
-    sans réglage, erreur claire."""
-    chemin = os.path.expanduser(str((reglages().get("courrier") or {}).get("serveur_mcp") or "").strip())
-    if not chemin:
-        raise CourrierNonConfigure("serveur MCP Apple Mail non réglé (courrier.serveur_mcp : chemin de son script de démarrage)")
-    if not os.path.isfile(chemin):
-        raise CourrierImpossible("serveur MCP Apple Mail introuvable : %s" % chemin)
-    return chemin
-
-
-async def _chercher(args):
-    """Une session par recherche : le serveur tient mal deux longues recherches d'affilée."""
-    from mcp import ClientSession
-    from mcp.client.stdio import StdioServerParameters, stdio_client
-    params = StdioServerParameters(command="/bin/bash", args=[commande_serveur()])
-    async with stdio_client(params) as (lecture, ecriture):
-        async with ClientSession(lecture, ecriture) as session:
-            await session.initialize()
-            r = await session.call_tool(OUTIL_AUTORISE, args)
-            texte = "".join(getattr(c, "text", "") for c in r.content)
-            if getattr(r, "is_error", False) or not texte.lstrip().startswith("{"):
-                raise CourrierImpossible("Apple Mail : %s" % texte[:200])
-            return json.loads(texte).get("items", [])
-
-
-def _une_recherche(args, delai_s):
-    try:
-        return asyncio.run(asyncio.wait_for(_chercher(args), delai_s))
-    except asyncio.TimeoutError as e:
-        raise CourrierImpossible("Apple Mail ne répond pas (délai dépassé)") from e
-    except Exception as e:  # serveur absent, Mail fermé, autorisation refusée…
-        while isinstance(e, BaseExceptionGroup) and e.exceptions:
-            e = e.exceptions[0]
-        if isinstance(e, CourrierImpossible):
-            raise e
-        raise CourrierImpossible("Apple Mail injoignable : %s: %s" % (type(e).__name__, e)) from e
-
-
-def lire_boite(mots_objet, depuis, comptes, limite=80, delai_s=600, erreurs=None, longueur=1500):
-    """Messages dont l'objet contient un des mots, reçus depuis `depuis`, dans INBOX.
-    Un compte en panne n'empêche pas de lire les autres ; tous en panne : exception."""
-    messages, pannes = [], []
-    for compte in comptes:
-        try:
-            messages += _une_recherche({"account": compte, "mailbox": "INBOX", "subject_keywords": mots_objet,
-                                        "date_from": depuis, "include_content": True, "max_content_length": longueur,
-                                        "output_format": "json", "limit": limite, "sort": "date_desc"}, delai_s)
-        except CourrierNonConfigure:
-            raise                                    # serveur non réglé : valable pour tous les comptes
-        except CourrierImpossible as e:
-            pannes.append("%s : %s" % (compte, e))
-    if pannes and erreurs is not None:
-        erreurs.extend(pannes)
-    if pannes and len(pannes) == len(comptes):
-        raise CourrierImpossible(" ; ".join(pannes))
-    return messages
-
-
 # --- Passage ------------------------------------------------------------------------
 
 
@@ -494,8 +427,19 @@ def mots_recherche(reg):
     return mots
 
 
+def lire_icloud(mots, debut, limite=80, longueur=1500):
+    """iCloud Mail par IMAP, en lecture seule (icloud.py)."""
+    from . import icloud
+    try:
+        return icloud.lire(mots, debut, limite=limite, longueur=longueur)
+    except icloud.IcloudNonConfigure as e:
+        raise CourrierNonConfigure(str(e)) from e
+    except icloud.IcloudImpossible as e:
+        raise CourrierImpossible("iCloud Mail : %s" % e) from e
+
+
 def lire_gmail(mots, debut, longueur=1500):
-    """Gmail par le connecteur du compte Claude : sur ce Mac, ou dans la machine virtuelle."""
+    """Gmail par le connecteur du compte Claude : sur cet ordinateur, ou dans la machine virtuelle."""
     from .travailleur import client as travailleur
     if travailleur.distant():
         return travailleur.Distant.depuis_reglages().gmail(mots, debut, longueur=longueur)
@@ -514,24 +458,19 @@ def lire_outlook(mots, debut, comptes, erreurs=None):
         raise CourrierImpossible("Outlook injoignable : %s: %s" % (type(e).__name__, e)) from e
 
 
-def relever(reg, lire=None, lire_gmail_=None):
-    """Relève le courrier lié aux postes et l'applique, dans chaque connecteur de courrier
-    actif (Apple Mail sur Mac, Outlook sous Windows, Gmail). Un connecteur en panne n'empêche pas
-    de lire l'autre. `lire` (le courrier de l'ordinateur) et `lire_gmail_` sont remplaçables pour les tests."""
+def lire_boites(mots, debut, lire=None, lire_gmail_=None, lire_icloud_=None):
+    """Lit chaque connecteur de courrier actif (iCloud Mail, Outlook sous Windows, Gmail), sans rien écrire.
+    Un connecteur en panne n'empêche pas de lire les autres. Renvoie (messages, lues, pannes, ignorées).
+    `lire` (Outlook), `lire_gmail_` et `lire_icloud_` sont remplaçables pour les tests."""
     from . import connecteurs
-    r = reglages().get("courrier") or {}
-    comptes = r.get("comptes") or []                 # choisis dans le profil ; aucun par défaut
-    debut = depuis(reg)
-    mots = mots_recherche(reg)
+    comptes = (reglages().get("courrier") or {}).get("comptes") or []     # Outlook : choisis dans le profil
     messages, pannes, lus, ignores = [], [], [], []
-    if connecteurs.actif("apple-mail") and not comptes:
-        pannes.append("Apple Mail : aucun compte choisi dans le profil")
-    elif connecteurs.actif("apple-mail"):
+    if connecteurs.actif("icloud"):
         try:
-            messages += (lire or lire_boite)(mots, debut, comptes)
-            lus.append("Apple Mail")
+            messages += (lire_icloud_ or lire_icloud)(mots, debut)
+            lus.append("iCloud Mail")
         except CourrierNonConfigure as e:
-            ignores.append(str(e))                   # pas une panne : Apple Mail n'est pas installé côté réglages
+            ignores.append(str(e))                   # pas une panne : aucune boîte iCloud ajoutée
         except CourrierImpossible as e:
             pannes.append(str(e))
     if connecteurs.actif("outlook"):
@@ -546,6 +485,14 @@ def relever(reg, lire=None, lire_gmail_=None):
             lus.append("Gmail")
         except Exception as e:
             pannes.append("Gmail : %s" % e)
+    return messages, lus, pannes, ignores
+
+
+def relever(reg, lire=None, lire_gmail_=None, lire_icloud_=None):
+    """Relève le courrier lié aux postes dans chaque connecteur de courrier actif et l'applique.
+    Tous en panne : CourrierImpossible ; aucun de lu sans panne : l'étape est ignorée."""
+    debut = depuis(reg)
+    messages, lus, pannes, ignores = lire_boites(mots_recherche(reg), debut, lire, lire_gmail_, lire_icloud_)
     if pannes and not lus:
         raise CourrierImpossible(" ; ".join(pannes))
     if not lus:
@@ -626,9 +573,10 @@ def clore(reg, ident, etat="ignore", empreinte=None, classe=None):
 
 def completer_motifs(reg, lire=None, essai=False, sauf=()):
     """Refus notés avant que le motif ne soit lu (« Refus reçu par e-mail le … ») : relit leurs
-    mails dans Apple Mail et note le motif. Renvoie [(entreprise, ancien, nouveau)]."""
+    mails dans les boîtes actives et note le motif. Renvoie [(entreprise, ancien, nouveau)].
+    `lire(mots, debut)` : les messages (les tests en donnent de faux)."""
     _schema(reg)
-    lire = lire or lire_boite
+    lire = lire or (lambda mots, debut: lire_boites(mots, debut)[0])
     vieux = {r["empreinte"]: dict(r) for r in reg.cx.execute(
         "SELECT c.*, a.entreprise, a.motif_refus FROM courriers c JOIN annonces a ON a.empreinte=c.empreinte "
         "WHERE c.classe='refus' AND c.etat='applique' AND a.statut='refus' "
@@ -639,9 +587,8 @@ def completer_motifs(reg, lire=None, essai=False, sauf=()):
     par_id = {c["id"]: c for c in vieux.values()}
     mots = list(MOTS_OBJET) + sorted({j for c in vieux.values() for j in jetons_employeur(c["entreprise"])[:1]
                                       if j not in _FOURNISSEURS})
-    comptes = (reglages().get("courrier") or {}).get("comptes") or []
     debut = min(c["recu_le"] for c in vieux.values())
-    messages = {_ident(m): m for m in lire(mots, debut, comptes)}
+    messages = {_ident(m): m for m in lire(mots, debut)}
     faits = []
     for ident, c in par_id.items():
         m = messages.get(ident)

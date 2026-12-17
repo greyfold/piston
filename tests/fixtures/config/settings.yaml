@@ -60,17 +60,15 @@ jobs_ch:
   actif: true               # jobs.ch, même route que jobup, mêmes requêtes et mêmes lieux
 
 alertes_email:
-  # Alertes d'emploi reçues par e-mail (Apple Mail, Gmail) : le moteur en tire les offres.
+  # Alertes d'emploi reçues par e-mail (iCloud Mail, Gmail) : le moteur en tire les offres.
   # Chaque alerte lue est une tâche Claude sur l'abonnement : désactivé par défaut.
   actif: false
   mails_par_passage: 5
 
 
 courrier:
-  # Réponses des employeurs, par le serveur MCP Apple Mail (lecture seule).
-  # serveur_mcp : chemin du script de démarrage du serveur MCP ; vide = erreur claire, aucun repli.
+  # Réponses des employeurs (lecture seule) ; comptes d'Outlook choisis dans le profil.
   comptes: [iCloud, Google]
-  serveur_mcp: ""
 
 automatisation:
   # Sessions Claude dans le Chrome de la machine virtuelle (`claude` y est connecté).

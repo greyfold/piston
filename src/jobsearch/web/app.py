@@ -1881,16 +1881,47 @@ def api_etat():
 
 @app.get("/connecteurs", response_class=HTMLResponse)
 def connecteurs_page(request: Request):
-    from .. import connecteurs
+    from .. import connecteurs, icloud
     from ..travailleur import client as travailleur
     a_faire = _a_configurer()
+    mac = depuis_le_mac(request)
     # Gmail et Indeed : connecteurs du compte Claude
     return page(request, "connecteurs.html", connecteurs=connecteurs.liste(), roles=connecteurs.ROLES,
                 moteur=etat_ia("claude"), distant=travailleur.distant(), a_configurer=a_faire,
-                etats={c["id"]: c for c in a_faire}, comptes_mail=profil_mod.comptes_courrier())
+                etats={c["id"]: c for c in a_faire}, comptes_mail=profil_mod.comptes_courrier(),
+                icloud=icloud.etat(avec_coffre=mac), depuis_le_mac=mac)
 
 
-@app.post("/connecteurs/apple-mail/comptes")
+@app.post("/connecteurs/icloud/ajouter")
+def connecteurs_icloud_ajouter(request: Request, adresse: str = Form(""), mot_de_passe: str = Form("")):
+    """La boîte iCloud : essayée chez Apple, puis rangée (mot de passe au coffre, adresse au profil) et activée.
+    Seulement depuis l'ordinateur : depuis le téléphone, le mot de passe traverserait le réseau local en clair."""
+    from .. import connecteurs, icloud
+    if not depuis_le_mac(request):
+        return _retour("/connecteurs#icloud", "Le mot de passe pour app se saisit %s uniquement." % hote.libelle("sur"), False)
+    try:
+        msg = icloud.enregistrer(adresse, mot_de_passe)
+    except icloud.IcloudImpossible as e:
+        return _retour("/connecteurs#icloud", "iCloud Mail : %s." % e, False)
+    connecteurs.activer("icloud", True)
+    reg = _reg()
+    try:
+        connecteurs.noter_test(reg, "icloud", True)
+    finally:
+        reg.fermer()
+    return _retour("/connecteurs#icloud", "iCloud Mail : %s." % msg, True)
+
+
+@app.post("/connecteurs/icloud/retirer")
+def connecteurs_icloud_retirer(request: Request):
+    from .. import connecteurs, icloud
+    if not depuis_le_mac(request):
+        return _retour("/connecteurs#icloud", "La boîte iCloud se retire %s uniquement." % hote.libelle("sur"), False)
+    msg = icloud.retirer()
+    connecteurs.activer("icloud", False)
+    return _retour("/connecteurs#icloud", "iCloud Mail : %s." % msg, True)
+
+
 @app.post("/connecteurs/outlook/comptes")
 async def connecteurs_comptes_mail(request: Request):
     form = await request.form()
@@ -1898,11 +1929,10 @@ async def connecteurs_comptes_mail(request: Request):
 
 
 def _connecteurs_comptes_mail(request, form):
-    """Les comptes de Mail où chercher les réponses des employeurs."""
+    """Les comptes d'Outlook où chercher les réponses des employeurs."""
     comptes = profil_mod.poser_comptes_courrier("\n".join(form.getlist("comptes")))
-    msg = "%s : %s." % (hote.libelle("courrier") or "Courrier", "comptes enregistrés" if comptes else "aucun compte choisi")
-    ancre = "outlook" if request.url.path.startswith("/connecteurs/outlook") else "apple-mail"
-    return RedirectResponse("/connecteurs?msg=%s&ok=1#%s" % (quote(msg), ancre), status_code=303)
+    msg = "Outlook : %s." % ("comptes enregistrés" if comptes else "aucun compte choisi")
+    return RedirectResponse("/connecteurs?msg=%s&ok=1#outlook" % quote(msg), status_code=303)
 
 
 _ETAT_IA = {"t": 0.0, "v": None}

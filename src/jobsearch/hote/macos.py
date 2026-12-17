@@ -16,7 +16,7 @@ LIBELLES = {
     "ordinateur": "Mac", "ton": "ton Mac", "le": "le Mac", "du": "du Mac", "sur": "sur ton Mac",
     "coffre": "trousseau", "reglages": "Réglages Système", "gestionnaire": "Moniteur d'activité",
     "systeme": "macOS", "en": "your Mac", "de": "Ihrem Mac", "de_gen": "Ihres Macs",
-    "dictee": "Dictée du Mac : Fn deux fois", "cmd": "⌘", "courrier": "Apple Mail",
+    "dictee": "Dictée du Mac : Fn deux fois", "cmd": "⌘", "courrier": "",
     "barre": "la barre des menus",
 }
 

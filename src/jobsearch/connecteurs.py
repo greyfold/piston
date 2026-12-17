@@ -1,8 +1,8 @@
 """Les connecteurs MCP : catalogue, activation, test.
 
 Chaque connecteur a un rôle (courrier, source, navigateur) et un lieu :
-- « mac » : il ne vit que sur le Mac (Apple Mail pilote l'application Mail ; le navigateur
-  est le Chrome de la machine virtuelle, piloté par chrome-devtools-mcp, jamais celui du Mac) ;
+- « mac » : il est lu depuis l'ordinateur, sans l'IA (iCloud Mail par IMAP, Outlook par COM) ;
+- « vm » : le Chrome de la machine virtuelle, piloté par chrome-devtools-mcp, jamais celui de l'ordinateur ;
 - « compte » : un connecteur du compte Claude de l'utilisateur (claude.ai), joint
   par une session Claude Code ; il suit la connexion jusque dans la machine
   virtuelle.
@@ -15,18 +15,20 @@ Un connecteur de rôle « source » (Indeed) est une source d'annonces : il se r
 page de source (/sources/<id>), pas sur la page Connecteurs, qui ne montre que les autres.
 
 L'activation vit dans le profil (`connecteurs.actifs`) ; sans profil, l'état par
-défaut reprend les réglages d'avant (Apple Mail et Chrome actifs, Indeed selon
-`indeed.actif`, Gmail inactif).
+défaut reprend les réglages d'avant (Chrome actif, Outlook sous Windows, Indeed selon
+`indeed.actif` ; iCloud Mail s'active quand on y ajoute sa boîte, Gmail à la main).
 """
 
 from . import hote, profil
 from .config import reglages
 
 CATALOGUE = {
-    "apple-mail": {
-        "nom": "Apple Mail", "role": "courrier", "lieu": "mac", "systemes": ["macos"],
-        "usage": "Réponses des employeurs (refus, entretiens), lues dans les comptes de Mail.",
-        "activer": "Autoriser l'application à piloter Mail (Réglages Système › Confidentialité › Automatisation).",
+    "icloud": {
+        "nom": "iCloud Mail", "role": "courrier", "lieu": "mac",
+        "usage": "Réponses des employeurs (refus, entretiens) et alertes d'emploi, lues dans ta boîte iCloud, "
+                 "en lecture seule.",
+        "activer": "Ajouter ta boîte iCloud ci-dessous : ton adresse et un mot de passe pour app, créé sur "
+                   "account.apple.com (Connexion et sécurité › Mots de passe pour app).",
     },
     "outlook": {
         "nom": "Outlook", "role": "courrier", "lieu": "mac", "systemes": ["windows"],
@@ -63,12 +65,12 @@ def _systeme():
 
 
 def courrier_local():
-    """Le connecteur du courrier de l'ordinateur : Apple Mail sur Mac, Outlook sous Windows, aucun sous Linux."""
-    return {"macos": "apple-mail", "windows": "outlook"}.get(_systeme())
+    """Le connecteur du courrier propre au système : Outlook sous Windows ; aucun ailleurs (iCloud Mail marche partout)."""
+    return {"windows": "outlook"}.get(_systeme())
 
 
 def disponible(nom):
-    """Le connecteur existe sur ce système (Apple Mail sur Mac, Outlook sous Windows ; les autres partout)."""
+    """Le connecteur existe sur ce système (Outlook sous Windows ; les autres partout)."""
     s = _systeme()
     return s in CATALOGUE[nom].get("systemes", [s])
 
@@ -127,13 +129,9 @@ def tester(nom):
     """(ok, message). Un connecteur du compte se teste en ouvrant une session Claude Code
     qui ne fait rien : son état se lit au démarrage (connecté, à réautoriser, absent)."""
     c = CATALOGUE[nom]
-    if nom == "apple-mail":
-        from .courrier import CourrierImpossible, commande_serveur
-        try:
-            commande_serveur()
-        except CourrierImpossible as e:
-            return False, str(e)
-        return True, "serveur MCP Apple Mail présent ; Mail doit être ouvert au moment du passage"
+    if nom == "icloud":
+        from . import icloud
+        return icloud.tester()
     if nom == "outlook":
         from .hote import outlook
         try:

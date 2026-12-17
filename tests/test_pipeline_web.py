@@ -42,7 +42,7 @@ def sans_api(monkeypatch):
 @pytest.fixture(autouse=True)
 def sans_courrier(monkeypatch):
     from jobsearch import courrier
-    monkeypatch.setattr(courrier, "lire_boite", lambda *a, **k: [])     # jamais le vrai Mail en test
+    monkeypatch.setattr(courrier, "lire_icloud", lambda *a, **k: [])     # jamais le vrai iCloud en test
 
 
 @pytest.fixture(autouse=True)
@@ -885,17 +885,18 @@ def test_page_confidentialite_montre_ce_que_l_ia_recoit(web, monkeypatch):
     assert "(1 dans ton profil)" in html
 
 
-def test_reglages_sans_dossier_et_comptes_mail_dans_connecteurs(web):
+def test_reglages_sans_dossier_et_comptes_mail_dans_connecteurs(web, monkeypatch):
     profil_page = web.get("/profil").text                                         # la liste des étapes
     assert 'href="/profil/dossier"' not in profil_page and 'href="/profil/objectifs"' in profil_page
     assert "Objectifs de postulation" in profil_page
     assert 'name="courrier.comptes"' not in web.get("/profil/objectifs").text
-    r = web.post("/connecteurs/apple-mail/comptes", data={"comptes": "iCloud\nTravail"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].endswith("#apple-mail")
+    r = web.post("/connecteurs/outlook/comptes", data={"comptes": "iCloud\nTravail"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("#outlook")
     assert profil.comptes_courrier() == ["iCloud", "Travail"]
+    monkeypatch.setattr("jobsearch.connecteurs._systeme", lambda: "windows")     # les comptes : ceux d'Outlook
     page = web.get("/connecteurs").text                                           # une valeur par champ (champ_lignes)
     assert 'name="comptes" value="iCloud"' in page and 'name="comptes" value="Travail"' in page and "<textarea" not in page.split('<dialog class="modale large signalement"')[0]
-    web.post("/connecteurs/apple-mail/comptes", data={"comptes": ["iCloud", "", "Perso"]})
+    web.post("/connecteurs/outlook/comptes", data={"comptes": ["iCloud", "", "Perso"]})
     assert profil.comptes_courrier() == ["iCloud", "Perso"]
     assert web.get("/premiers-pas/dossier?formulaire=1").status_code == 200       # toujours l'entretien
 

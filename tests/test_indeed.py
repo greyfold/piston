@@ -198,7 +198,7 @@ def test_passage_indeed_en_panne_n_emporte_pas_les_autres(reg, monkeypatch):
     from jobsearch import courrier, evaluation, pipeline
     from jobsearch.sources.base import Annonce
     from test_pipeline_web import FausseSource
-    monkeypatch.setattr(courrier, "lire_boite", lambda *a, **k: [])
+    monkeypatch.setattr(courrier, "lire_icloud", lambda *a, **k: [])
     monkeypatch.setattr(pipeline, "notifier", lambda *a, **k: None)
     monkeypatch.setattr("jobsearch.moteur.ouvrir", lambda: (_ for _ in ()).throw(evaluation.EvaluationImpossible("test")))
     s = FausseSession()
@@ -212,7 +212,7 @@ def test_passage_indeed_en_panne_n_emporte_pas_les_autres(reg, monkeypatch):
 def test_passage_ingere_indeed_sans_relire_le_detail(reg, monkeypatch, claude_dans_la_vm):
     from jobsearch import courrier, evaluation, pipeline
     from test_pipeline_web import FausseSource
-    monkeypatch.setattr(courrier, "lire_boite", lambda *a, **k: [])
+    monkeypatch.setattr(courrier, "lire_icloud", lambda *a, **k: [])
     monkeypatch.setattr(pipeline, "notifier", lambda *a, **k: None)
     monkeypatch.setattr("jobsearch.moteur.ouvrir", lambda: (_ for _ in ()).throw(evaluation.EvaluationImpossible("test")))
     r = pipeline.Passage(reg, sources={"job-room": FausseSource("job-room"), "indeed": _src(FausseSession())}).lancer()

@@ -541,9 +541,10 @@ fonctionnalites:
   courrier_et_connecteurs:
     nom: Courrier des employeurs, connecteurs, clés et adresses
     domaine: candidatures
-    description: Lecture seule Apple Mail / Outlook / Gmail, classement des réponses employeurs, gestion des clés (Apify) en coffre et recherche d'adresses (Zefix).
+    description: Lecture seule iCloud Mail (IMAP) / Outlook / Gmail, classement des réponses employeurs, gestion des clés (Apify) en coffre et recherche d'adresses (Zefix).
     fichiers:
       - src/jobsearch/courrier.py
+      - src/jobsearch/icloud.py
       - src/jobsearch/gmail.py
       - src/jobsearch/connecteurs.py
       - src/jobsearch/cles.py
@@ -554,14 +555,15 @@ fonctionnalites:
       - pipeline_et_echeances
     routes:
       - /connecteurs
-      - /connecteurs/apple-mail/comptes
+      - /connecteurs/icloud/ajouter
+      - /connecteurs/icloud/retirer
       - /connecteurs/outlook/comptes
       - /connecteurs/{nom}/{action}
       - /cles/{nom}/{action}
       - /courrier/{ident}
     tests:
       - tests/test_courrier.py
-      - tests/test_courrier_serveur.py
+      - tests/test_icloud.py
       - tests/test_connecteurs.py
       - tests/test_outlook.py
       - tests/test_cles.py
@@ -576,6 +578,7 @@ fonctionnalites:
       - "Invitation à un entretien (appliquée seule ou tranchée à la main) : un entretien lié au mail dans l'onglet Suivi, au rendez-vous lu dans le mail (trois mois au plus) sinon « date à confirmer » ; deuxième tour ajouté même déjà en entretien ; mail relu sans doublon ; entretien déjà noté ce jour-là lié plutôt que doublé ; anciennes invitations reprises une fois à la migration"
       - Clé enregistrée uniquement en local (depuis_le_mac) ; affichage des 4 derniers caractères seulement
       - Connecteur ou action inconnue ; boîte mail vide ou en panne
+      - iCloud, identifiant refusé puis repli sur la partie avant @, mot de passe pour app mal formé, réseau coupé, saisie depuis le téléphone refusée ; jamais d'écriture dans la boîte (EXAMINE, BODY.PEEK)
 
   pipeline_et_echeances:
     nom: Passage quotidien, échéances, notifications et page Système

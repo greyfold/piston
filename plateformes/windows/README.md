@@ -31,7 +31,7 @@ La même application que sur Mac, sur Windows 11 (x64 d'abord, ARM64 ensuite). T
   (`%USERPROFILE%\.wslconfig`), que l'application ne touche pas ; `vm.cpus` et `vm.memoire` n'ont pas d'effet.
 - **Dictée** : whisper.cpp sur le PC (modèle « small » multilingue, 190 Mo, téléchargé à la première dictée,
   empreinte vérifiée). La reconnaissance de Windows enverrait la voix à Microsoft.
-- **Courrier** : Outlook (classique) en lecture seule à la place d'Apple Mail ; Gmail par le connecteur Claude.
+- **Courrier** : Outlook (classique) en lecture seule, en plus d'iCloud Mail (IMAP, comme sur Mac) ; Gmail par le connecteur Claude.
 - **Coffre à clés** : le gestionnaire d'identification de Windows (jeton Apify).
 - **Notifications** : toasts Windows, au nom de Piston, par l'API de Windows (WinRT, paquets `winrt-*`) dans le
   processus Python : aucun PowerShell n'est lancé (l'antivirus de Windows le soupçonnait) ; un clic ramène l'application à la page de la notification
