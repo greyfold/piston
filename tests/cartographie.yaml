@@ -456,7 +456,7 @@ fonctionnalites:
   actions_tri_et_suivi:
     nom: Tri (pile), Aujourd'hui, Offres, Candidatures, relances et entretiens
     domaine: candidatures
-    description: Décisions (go/pasgo/attendre/envoyée/relance/refus/entretien), pile de tri interactive, vue liste-détail Aujourd'hui, filtres Offres, pipeline Candidatures, fiches d'entretien et onglet Suivi (étapes, entretiens et leurs notes).
+    description: Décisions (go/pasgo/attendre/envoyée/relance/refus/entretien), pile de tri interactive, vue liste-détail Aujourd'hui, filtres Offres, pipeline Candidatures (recherche, filtre par étape, ordre), fiches d'entretien et onglet Suivi (étapes, entretiens et leurs notes).
     fichiers:
       - src/jobsearch/actions.py
       - src/jobsearch/followups.py
@@ -496,6 +496,7 @@ fonctionnalites:
     tests_interface:
       - tests/test_interface_comportement.py::test_pile_de_tri_clavier_boutons_glisser_et_erreur
       - tests/test_interface_comportement.py::test_filtres_offres_et_etats_vides
+      - tests/test_interface_comportement.py::test_filtres_candidatures_recherche_statut_et_ordre
       - tests/test_interface_comportement.py::test_tableau_de_bord_detail_et_onglets_annonce
       - tests/test_interface_comportement.py::test_menu_actions_et_filtre_optgroup
       - tests/test_interface_comportement.py::test_coller_le_texte_d_une_annonce_sans_texte
@@ -508,6 +509,7 @@ fonctionnalites:
       - Fiches d'entretien avec heure YAML entière (810 -> 13:30), dates passées ou candidature refusée exclues
       - Redirections /registre -> /offres et /pipeline -> /candidatures ; protection contre redirection externe dans retour
       - Filtres en listes HTML (.liste-recherche.sans-recherche) ; Entrée envoie toujours la recherche, rechoisir le même filtre n'envoie rien
+      - "Candidatures : recherche sans accents ni majuscules, chaque mot requis, dans la fiche (refus compris) et les notes d'entretien (« trouvé dans les entretiens ») ; statut ou ordre inconnus ignorés ; une recherche ou un statut passe en liste unique, l'ordre vaut aussi pour les sections"
       - Relance reportée (3, 7 ou 14 j ; 1 à 60 j acceptés) sans compter comme faite ; « Tout reporter » (un bouton dans le titre de la section) ne touche que les relances dues
     controles_visuels:
       - Vue liste-détail sur desktop vs bascule mobile (sélection explicite), zéro débordement horizontal

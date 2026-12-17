@@ -128,3 +128,73 @@ def chronologie(f, journal, liste_entretiens, aujourdhui=None):
                 e["titre"] + (" avec %s" % e["avec"] if e.get("avec") else ""))
     out.sort(key=lambda x: (x["quand"][:10], x.pop("_rang"), x["quand"]))
     return out
+
+
+# --- La page Candidatures : chercher, filtrer, ordonner ----------------------------------------------------
+
+# Les ordres proposés par la page Candidatures (valeur du paramètre `tri` → libellé). Le premier est le défaut.
+TRIS = {
+    "echeance": "Par échéance",
+    "recentes": "Les plus récentes d'abord",
+    "etape": "Par étape",
+    "entreprise": "Par entreprise",
+}
+# « Par étape » : la plus avancée d'abord, le refus en dernier.
+_RANG_ETAPE = {"offre": 0, "entretien": 1, "candidature": 2, "retenue": 3, "refus": 4}
+# Ce que la recherche lit dans une candidature, en plus des entretiens.
+_CHAMPS_RECHERCHE = ("entreprise", "titre", "lieu", "canton", "canal_envoi", "prochaine_action",
+                     "motif_refus", "raison_note")
+
+
+def _plier(t):
+    from .prefilter import plier
+    return plier(t)
+
+
+def _recente(f):
+    """La date du dernier mouvement connu : la réponse, l'envoi, le oui, sinon l'entrée dans la base."""
+    return str(f.get("reponse_le") or f.get("postulee_le") or f.get("decision_le") or f.get("cree_le") or "")[:10]
+
+
+def trier(fiches, tri="echeance"):
+    """Les candidatures dans l'ordre demandé ; un ordre inconnu vaut « par échéance »."""
+    nom = lambda f: (_plier(f.get("entreprise")), _plier(f.get("titre")))  # noqa: E731
+    if tri == "recentes":
+        return sorted(sorted(fiches, key=nom), key=_recente, reverse=True)
+    if tri == "entreprise":
+        return sorted(fiches, key=nom)
+    par_echeance = sorted(fiches, key=lambda f: (not f.get("echeance"), str(f.get("echeance") or ""), nom(f)))
+    if tri == "etape":
+        return sorted(par_echeance, key=lambda f: _RANG_ETAPE.get(f.get("statut"), len(_RANG_ETAPE)))
+    return par_echeance
+
+
+def chercher(reg, q="", statut="", tri="echeance"):
+    """Les candidatures (dès le oui, refus compris) qui répondent à la recherche et au statut, dans l'ordre `tri`.
+
+    Chaque mot de `q` doit se trouver, sans tenir compte des accents ni des majuscules, dans l'entreprise,
+    l'intitulé, le lieu, le canal d'envoi, la prochaine action, le motif d'un refus ou la note de la décision, ou
+    dans les entretiens (étape, avec qui, où, notes). Une candidature trouvée grâce à ses entretiens porte
+    `_dans_entretiens`, pour que la page dise où le mot a été trouvé."""
+    fiches = reg.liste([statut] if statut in STATUTS_SUIVI else STATUTS_SUIVI)
+    mots = _plier(q).split()
+    if mots:
+        notes = {}
+        for r in reg.cx.execute("SELECT empreinte, etape, avec, lieu, notes FROM entretiens"):
+            notes[r[0]] = notes.get(r[0], "") + " " + _plier(" ".join(str(v or "") for v in tuple(r)[1:]))
+        trouvees = []
+        for f in fiches:
+            texte = _plier(" ".join(str(f.get(c) or "") for c in _CHAMPS_RECHERCHE))
+            if all(m in texte for m in mots):
+                trouvees.append(f)
+            elif all(m in texte or m in notes.get(f["empreinte"], "") for m in mots):
+                trouvees.append(dict(f, _dans_entretiens=True))
+        fiches = trouvees
+    return trier(fiches, tri if tri in TRIS else "echeance")
+
+
+def compter(reg):
+    """Le nombre de candidatures par statut suivi (ceux qui en ont), pour les choix du filtre."""
+    marques = ",".join("?" * len(STATUTS_SUIVI))
+    return {r[0]: r[1] for r in reg.cx.execute(
+        "SELECT statut, COUNT(*) FROM annonces WHERE statut IN (%s) GROUP BY statut" % marques, STATUTS_SUIVI)}

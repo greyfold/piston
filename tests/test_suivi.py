@@ -319,3 +319,103 @@ def test_meme_jour_dans_l_ordre_des_etapes(reg):
     c = suivi.chronologie(reg.get(e), reg.journal(e), [], AUJ)
     assert [x["texte"] for x in c] == ["Annonce trouvée", "Tu as dit oui", "Candidature envoyée", "Refus"]
     assert all(set(x) == {"quand", "texte", "a_venir"} for x in c)
+
+
+# --- Page Candidatures : recherche, filtre, ordre ----------------------------------------------------------
+
+def _candidatures(reg):
+    a = annonce(reg, entreprise="Alpha Énergie SA", titre="Chef de projet", statut="candidature",
+                postulee_le="2026-11-02", echeance="2026-12-20", canal_envoi="e-mail")
+    b = annonce(reg, entreprise="Beta Logistique", titre="Responsable qualité", statut="entretien",
+                postulee_le="2026-11-20", echeance="2026-12-10")
+    c = annonce(reg, entreprise="Gamma Conseil", titre="Analyste", statut="refus",
+                postulee_le="2026-10-01", reponse_le="2026-11-25", motif_refus="profil trop junior")
+    d = annonce(reg, entreprise="Delta Studio", titre="Designer", statut="retenue", decision_le="2026-12-01")
+    annonce(reg, entreprise="Epsilon Hors Suivi", titre="Analyste", statut="nouvelle")
+    annonce(reg, entreprise="Zeta Écartée", titre="Analyste", statut="C")
+    return a, b, c, d
+
+
+def test_chercher_lit_les_candidatures_sans_accents_ni_majuscules(reg):
+    a, b, c, d = _candidatures(reg)
+    assert [f["empreinte"] for f in suivi.chercher(reg, "ENERGIE")] == [a]
+    # Tous les mots doivent se trouver ; un mot pris dans l'intitulé et un autre dans l'entreprise suffisent
+    assert [f["empreinte"] for f in suivi.chercher(reg, "projet alpha")] == [a]
+    assert suivi.chercher(reg, "projet beta") == []
+    # Le motif d'un refus est lu, et les annonces hors suivi (à trancher, non) n'en sont jamais
+    assert [f["empreinte"] for f in suivi.chercher(reg, "junior")] == [c]
+    assert [f["empreinte"] for f in suivi.chercher(reg, "analyste")] == [c]
+    assert {f["empreinte"] for f in suivi.chercher(reg, "")} == {a, b, c, d}
+
+
+def test_chercher_trouve_dans_les_notes_d_entretien(reg):
+    a, b, c, d = _candidatures(reg)
+    entretiens.ajouter(reg, b, {"date": "2026-12-01", "avec": "Mme Exemple", "notes": "Parler du télétravail"})
+    reg.commit()
+    trouvees = suivi.chercher(reg, "teletravail")
+    assert [f["empreinte"] for f in trouvees] == [b] and trouvees[0]["_dans_entretiens"]
+    # Un mot dans la fiche et l'autre dans les notes : trouvée aussi, toujours signalée par ses entretiens
+    assert [f["empreinte"] for f in suivi.chercher(reg, "beta exemple")] == [b]
+    # Trouvée par la fiche seule : rien à signaler
+    assert not suivi.chercher(reg, "beta")[0].get("_dans_entretiens")
+
+
+def test_chercher_filtre_par_statut_et_ignore_un_statut_hors_suivi(reg):
+    a, b, c, d = _candidatures(reg)
+    assert [f["empreinte"] for f in suivi.chercher(reg, statut="refus")] == [c]
+    assert [f["empreinte"] for f in suivi.chercher(reg, "analyste", statut="entretien")] == []
+    for inconnu in ("nouvelle", "C", "'; DROP TABLE annonces; --"):
+        assert {f["empreinte"] for f in suivi.chercher(reg, statut=inconnu)} == {a, b, c, d}
+    assert suivi.compter(reg) == {"candidature": 1, "entretien": 1, "refus": 1, "retenue": 1}
+
+
+def test_trier_les_candidatures(reg):
+    a, b, c, d = _candidatures(reg)
+    ordre = lambda tri: [f["empreinte"] for f in suivi.chercher(reg, tri=tri)]  # noqa: E731
+    assert ordre("echeance") == [b, a, d, c]               # échéance la plus proche d'abord, puis les autres par nom
+    assert ordre("inconnu") == ordre("echeance")
+    assert ordre("entreprise") == [a, b, d, c]
+    assert ordre("etape") == [b, a, d, c]                  # entretien, envoyée, oui, refus
+    assert ordre("recentes") == [d, c, b, a]               # oui du 1.12, réponse du 25.11, envois du 20.11 et du 2.11
+
+
+def test_page_candidatures_recherche_filtre_et_ordre(web, reg):
+    a, b, c, d = _candidatures(reg)
+    html = web.get("/candidatures").text
+    assert 'class="filtres"' in html and 'data-filtre-auto' in html and "<h2>En cours" in html
+    assert ">Envoyée (1)</option>" in html and ">Oui, à envoyer (1)</option>" in html and "Offre (" not in html
+    assert 'value="recentes"' in html and "Les plus récentes d&#39;abord" in html
+
+    # Une recherche remplace les sections par une seule liste, refus compris
+    res = web.get("/candidatures?q=analyste").text
+    assert "<h2>En cours" not in res and "<h2>Refus" not in res
+    assert "1 candidature pour « analyste »." in res and "Gamma Conseil" in res and "profil trop junior" in res
+    assert "Epsilon" not in res and "Zeta" not in res and 'value="analyste"' in res
+
+    # Le statut seul suffit à passer en liste ; l'ordre « par entreprise » s'y applique
+    res = web.get("/candidatures?statut=candidature").text
+    assert "Alpha Énergie SA" in res and "Beta Logistique" not in res and '<option value="candidature" selected' in res
+    res = web.get("/candidatures?tri=entreprise").text
+    assert "<h2>En cours" in res and res.index("Alpha Énergie SA") < res.index("Beta Logistique") < res.index("Delta Studio")
+    assert res.split("<main>")[1].index("Alpha") < res.split("<main>")[1].index("Beta")
+
+    # Rien trouvé : l'état vide, avec un retour à toute la liste
+    vide = web.get("/candidatures?q=introuvable").text
+    assert "Aucun résultat pour « introuvable »" in vide and 'href="/candidatures">Tout afficher' in vide
+    assert "Aucune candidature à cette étape" in web.get("/candidatures?statut=offre").text
+
+
+def test_page_candidatures_entrees_hostiles(web, reg):
+    _candidatures(reg)
+    html = web.get("/candidatures", params={"q": "<script>alert(1)</script>"}).text
+    assert "<script>alert(1)</script>" not in html and "&lt;script&gt;" in html
+    for params in ({"statut": "inconnu"}, {"tri": "x; DROP"}, {"q": "é" * 5000}, {"q": "   "}):
+        assert web.get("/candidatures", params=params).status_code == 200
+    # Un statut ou un ordre inconnu : la page par sections, comme sans filtre
+    assert "<h2>En cours" in web.get("/candidatures?statut=inconnu&tri=x").text
+
+
+def test_page_candidatures_sans_candidature_ni_filtres(web, reg):
+    annonce(reg, entreprise="Epsilon", statut="nouvelle")
+    html = web.get("/candidatures?q=epsilon").text
+    assert "Aucune candidature pour le moment" in html and 'class="filtres"' not in html
