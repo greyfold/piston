@@ -1468,3 +1468,71 @@ def test_coller_le_texte_d_une_annonce_sans_texte(navigateur, reg, tmp_path, mon
             assert not any(erreurs.values()), erreurs
         finally:
             context.close()
+
+
+def test_suivi_ajouter_un_entretien_et_ses_notes(navigateur, reg, tmp_path, monkeypatch):
+    """Onglet Suivi : les étapes, la modale « Ajouter un entretien » (date au calendrier, ouvert dans la modale et
+    cliquable), la carte de l'entretien, puis ses notes écrites dans la modale « Ajouter des notes » ; rendu clair,
+    sombre et mobile sans débordement."""
+    import datetime as dt
+    from conftest import annonce
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=False) as srv:
+        e = annonce(reg, entreprise="Exemple SA", titre="Cheffe de projet numérique", statut="candidature",
+                    postulee_le=(dt.date.today() - dt.timedelta(days=8)).isoformat(), canal_envoi="portail")
+        captures = dossier_captures()
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/annonce/{e}", wait_until="networkidle")
+            expect(page.locator("nav.onglets-annonce a[aria-current='page']")).to_have_text("Suivi")
+            expect(page.locator(".etapes-suivi li")).to_have_count(5)
+            expect(page.locator(".etapes-suivi li[aria-current='step'] .libelle")).to_have_text("Entretien")
+
+            page.locator('.etat-vide [data-ouvrir-modale="ajout-entretien"]').click()
+            modale = page.locator("dialog#ajout-entretien")
+            expect(modale).to_be_visible()
+            modale.locator(".ouvrir-calendrier").click()
+            panneau = modale.locator(".panneau-date")
+            expect(panneau).to_be_visible()                       # dans la modale, pas sous elle
+            panneau.locator("button[tabindex='0']").click()       # aujourd'hui
+            expect(panneau).to_have_count(0)
+            assert modale.locator("input[name=date]").input_value() == dt.date.today().isoformat()
+            expect(modale).to_be_visible()
+            modale.locator("input[name=heure]").fill("9h30")
+            modale.locator("input[name=avec]").fill("Claire Exemple")
+            with page.expect_navigation():
+                modale.locator("button.go").click()
+            assert "Entretien enregistré" in page.content()
+            carte = page.locator("article.carte-entretien")
+            expect(carte).to_have_count(1)
+            expect(carte.locator(".titre-carte")).to_have_text("1er entretien")
+            expect(carte.locator(".meta")).to_contain_text("à 09:30")
+
+            carte.locator("button", has_text="Ajouter des notes").click()
+            modale = page.locator("dialog.modale[open]")
+            modale.locator("textarea[name=notes]").fill("## Questions\n\n- Pourquoi ce poste ?\n\nBonne impression.")
+            with page.expect_navigation():
+                modale.locator("button.go").click()
+            expect(carte.locator(".notes-entretien h2")).to_have_text("Questions")
+            expect(carte.locator("button", has_text="Modifier")).to_be_visible()
+            expect(page.locator("ol.journal li", has_text="Candidature envoyée · portail")).to_have_count(1)
+            assert not any(erreurs.values()), erreurs
+        finally:
+            context.close()
+
+        for schema, taille in (("light", (1280, 800)), ("dark", (1280, 800)), ("light", (390, 844))):
+            context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton, color_scheme=schema, viewport=taille)
+            try:
+                page.goto(f"{srv.url}/annonce/{e}?onglet=suivi", wait_until="networkidle")
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "débordement"
+                if captures:
+                    page.screenshot(path=str(captures / ("suivi-%s-%d.png" % (schema, taille[0]))), full_page=True)
+                page.locator("article.carte-entretien button", has_text="Modifier").click()
+                modale = page.locator("dialog.modale[open]")
+                expect(modale).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "débordement"
+                if captures:
+                    page.wait_for_timeout(400)
+                    page.screenshot(path=str(captures / ("suivi-modale-%s-%d.png" % (schema, taille[0]))))
+                assert not any(erreurs.values()), erreurs
+            finally:
+                context.close()

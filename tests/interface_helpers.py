@@ -285,6 +285,13 @@ def peupler_scenario_complet(reg, tmp_path: Path) -> dict[str, Any]:
         "## Préparation\n\n- Présenter les réalisations clés\n- Poser les questions sur l'équipe\n",
         encoding="utf-8",
     )
+    # Un premier entretien passé, avec ses notes (onglet Suivi)
+    from jobsearch import entretiens
+    entretiens.ajouter(reg, emp_ent, {"date": (aujourd_hui - dt.timedelta(days=6)).isoformat(), "heure": "14:00",
+                                      "etape": "Entretien RH", "avec": "Claire Exemple, RH",
+                                      "lieu": "Visioconférence",
+                                      "notes": "## Ce qui a été dit\n\n- Équipe de huit personnes\n- Deuxième tour "
+                                               "avec la direction\n\nBonne impression, échange ouvert."})
 
     # 4. Une candidature envoyée avec relance due
     emp_cand = annonce(

@@ -7,6 +7,14 @@ l'application est en essai et peut changer d'une version à l'autre.
 
 ### Ajouté
 
+- **Onglet « Suivi » sur chaque candidature** : dès le oui, l'annonce montre où en est la candidature (trouvée,
+  oui, envoyée, entretien, réponse, avec leurs dates), ce qui l'attend, ses entretiens et toutes les étapes datées,
+  de la découverte à la réponse. Une fois la candidature envoyée, c'est l'onglet qui s'ouvre en premier.
+- **Des notes pour chaque entretien** : « Ajouter un entretien » note sa date, l'heure, l'étape (premier entretien,
+  technique…), avec qui et où ; chaque entretien a ensuite ses notes (ce qui a été dit, les questions posées,
+  l'impression, la suite), au même endroit. Ajouter un premier entretien fait passer la candidature « en entretien » ;
+  un entretien à venir paraît dans « Entretiens à venir » sur Aujourd'hui. L'onglet de la fiche de préparation
+  s'appelle désormais « Préparation ».
 - **Écrire soi-même dans son CV et sa lettre** : dans l'onglet Dossier, la pièce s'affiche sur sa page et s'écrit
   directement, comme dans un traitement de texte : corriger, ajouter un paragraphe ou une puce, supprimer, mettre
   en gras. Un seul éditeur, quel que soit le format : tout s'enregistre au fil de l'écriture, le Word et le PDF

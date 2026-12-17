@@ -175,7 +175,8 @@
       panneau.className = "panneau-date";
       panneau.setAttribute("role", "dialog");
       panneau.setAttribute("aria-label", "Calendrier");
-      document.body.appendChild(panneau);
+      // Dans une modale, le calendrier s'ouvre dans la modale : posé sur la page, il resterait sous elle.
+      (bloc.closest("dialog") || document.body).appendChild(panneau);
       bouton.setAttribute("aria-expanded", "true");
       dessiner(false);
       placer();

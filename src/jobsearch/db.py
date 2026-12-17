@@ -1,8 +1,9 @@
 """Le registre : une base SQLite, unique source de vérité du pipeline.
 
 Une ligne par annonce (mêmes champs que les notes de l'ancien registre, plus
-ceux décidés le 24.10), un journal en ajout seul, les clics de la personne, et
-l'historique des passages qui sert de battement de cœur.
+ceux décidés le 24.10), un journal en ajout seul, les clics de la personne, les
+entretiens tenus avec leurs notes (`entretiens.py`), et l'historique des passages
+qui sert de battement de cœur.
 """
 
 import datetime as dt
@@ -99,6 +100,12 @@ CREATE TABLE IF NOT EXISTS sources (
   id TEXT PRIMARY KEY, nom TEXT, nature TEXT, acces TEXT, etat TEXT,
   dernier_test_le TEXT, dernier_test_ok INTEGER, derniere_reussite_le TEXT, remarques TEXT
 );
+CREATE TABLE IF NOT EXISTS entretiens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  empreinte TEXT NOT NULL, date TEXT NOT NULL, heure TEXT, etape TEXT, avec TEXT, lieu TEXT,
+  notes TEXT, cree_le TEXT NOT NULL, maj_le TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS entretiens_emp ON entretiens(empreinte, date);
 CREATE TABLE IF NOT EXISTS veilles (date TEXT PRIMARY KEY, origine TEXT);
 CREATE TABLE IF NOT EXISTS meta (cle TEXT PRIMARY KEY, valeur TEXT);
 """
