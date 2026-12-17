@@ -822,6 +822,8 @@ fonctionnalites:
     tests_interface:
       - tests/test_interface_comportement.py::test_tableau_de_bord_detail_et_onglets_annonce
       - tests/test_interface_comportement.py::test_commenter_un_passage_selectionne_dans_l_apercu
+      - tests/test_interface_comportement.py::test_bulle_surligne_son_passage_dans_l_editeur
+      - tests/test_interface_comportement.py::test_fil_d_une_bulle_visible_quand_aucune_carte_ne_reste
       - tests/test_interface_comportement.py::test_modifier_le_cv_a_la_main
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
     cas_limites:
@@ -835,7 +837,7 @@ fonctionnalites:
       - La file traite un commentaire à la fois, dans l'ordre ; 15 en attente au plus ; retirer avant qu'il parte ; la file attend un dossier en préparation (Refaire), refusé pendant celle-ci ; retouche morte au redémarrage défaite, la file reprend
       - Revenir sur une retouche recouverte par d'autres ne défait que ses lignes, refusé si une plus récente les a touchées ; défaire attend la fin de la retouche en cours
       - Non lu jusqu'à l'ouverture du résultat (dépliage ou ouverture de son fil) ; rechargement de la page jamais pendant une saisie, une modale, un fil ouvert ou une sélection
-      - Passage d'une bulle retrouvé sans accents, guillemets ni puces ; passage disparu après la retouche, retrouvé par ce que l'IA a écrit, sinon carte sous l'aperçu ; navigateur sans popover, cartes sous l'aperçu
+      - Passage d'une bulle retrouvé sans accents, guillemets ni puces ; passage disparu après la retouche, retrouvé par ce que l'IA a écrit, sinon carte sous l'aperçu ; navigateur sans popover, cartes sous l'aperçu ; surlignage dans l'éditeur sans toucher au document (rien ne s'enregistre), passage recherché à nouveau s'il a été modifié ; navigateur sans API des surlignages, lignes entières (PDF)
       - Passage sélectionné dans le PDF (traits d'union de fin de ligne, espaces perdues) retrouvé dans la pièce ; base d'avant les commentaires migrée
       - "Modification à la main : séance regroupée (30 minutes), effacée si l'on revient au texte du début ; rien de changé (rien n'est écrit), CV sans nom ni sections, document vide ou trop long, montant de salaire, retouche en cours refusés ; note de travail de la lettre gardée ; rendu différé repoussé à chaque modification, sans erreur s'il échoue, jamais pendant une préparation"
       - "Éditeur : paragraphes non touchés rendus tels qu'écrits, gras en « ** », collage en texte seul, paragraphe vidé retiré, Entrée et Retour arrière coupent et joignent ; texte du document échappé (XSS)"
@@ -844,7 +846,7 @@ fonctionnalites:
     controles_visuels:
       - Sélection dans l'aperçu PDF et Word, bouton « Commenter » sous la sélection, modale avec le passage cité
       - Onglets CV / Lettre de motivation, menu « Télécharger » ; éditeur avec sa barre (Gras, Retravailler avec l'IA, état de l'enregistrement) lisible en clair, sombre et mobile
-      - Aperçu sur toute la largeur ; une bulle par retouche sur un passage, au bord droit de la page à la hauteur du passage (pleine si à voir, indicateur si en cours, neutre en attente), bulles d'une même ligne côte à côte ; fil ouvert à côté de la bulle sans sortir de la fenêtre, en bas de l'écran sur mobile, passage surligné ; commentaire général, autre pièce ou passage introuvable en carte sous l'aperçu ; lisibles en clair et sombre
+      - Aperçu sur toute la largeur ; une bulle par retouche sur un passage, au bord droit de la page à la hauteur du passage (pleine si à voir, indicateur si en cours, neutre en attente), bulles d'une même ligne côte à côte ; fil ouvert à côté de la bulle sans sortir de la fenêtre, en bas de l'écran sur mobile ; survoler une bulle surligne son passage au caractère près (PDF et éditeur Word), le fil ouvert le garde surligné ; commentaire général, autre pièce ou passage introuvable en carte sous l'aperçu ; lisibles en clair et sombre
       - Carte de retouche à valider, tableau Avant / Après et bandeaux lisibles en clair et sombre, sans débordement sur mobile
       - Page Préférences d'écriture avec interrupteurs et états vides
 

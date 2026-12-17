@@ -895,34 +895,81 @@
   // sur l'aperçu, au bord droit de la page, à la hauteur du passage ; la bulle ouvre la carte en fil (popover), à
   // côté d'elle. Une carte dont aucun passage ne se retrouve (document changé, autre pièce, commentaire général)
   // reste sous l'aperçu. Lettres et chiffres seuls comptent, sans accents : guillemets, puces et Markdown ne gênent pas.
-  function normaliser(t) {
-    return (t || "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  }
-  // `unites` : [{texte, el}] dans l'ordre du document. Rend {debut, fin} (indices d'unités) du premier passage
-  // retrouvé, ou null.
-  function trouverPassage(unites, passages) {
-    var texte = "", debuts = [];
-    unites.forEach(function (u) {
-      var n = normaliser(u.texte);
-      debuts.push(texte.length);
-      texte += n + " ";
-    });
-    function unite(pos) {
-      var i = 0;
-      while (i + 1 < debuts.length && debuts[i + 1] <= pos) i++;
-      return i;
+  // Le texte des unités mis bout à bout, plié ainsi (une espace entre deux unités) ; `places` reçoit, pour chaque
+  // caractère plié, [unité, début, fin] du caractère d'origine : on retrouve le passage exact dans le document.
+  function plierPassages(unites, places) {
+    var texte = "";
+    function ajouter(c, i, de, a) {
+      texte += c;
+      if (places) for (var k = 0; k < c.length; k++) places.push([i, de, a]);
     }
+    unites.forEach(function (u, i) {
+      var brut = u.texte || "";
+      for (var o = 0; o < brut.length;) {
+        var c = String.fromCodePoint(brut.codePointAt(o)), l = c.length;
+        Array.from(c.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()).forEach(function (x) {
+          if (/[\p{L}\p{N}]/u.test(x)) ajouter(x, i, o, o + l);
+          else if (texte && texte.slice(-1) !== " ") ajouter(" ", i, o, o + l);
+        });
+        o += l;
+      }
+      if (texte && texte.slice(-1) !== " ") ajouter(" ", i, brut.length, brut.length);
+    });
+    return texte;
+  }
+  function normaliser(t) { return plierPassages([{texte: t}]).trim(); }
+  // `unites` : [{texte, el}] dans l'ordre du document. Rend le premier passage retrouvé, ou null : {debut, fin}
+  // (indices d'unités) et {de, a}, la place du premier caractère dans la première unité et du dernier (exclu) dans
+  // la dernière.
+  function trouverPassage(unites, passages) {
+    var places = [], texte = plierPassages(unites, places);
     for (var k = 0; k < passages.length; k++) {
       var aiguille = normaliser(passages[k]);
       if (aiguille.length < 3) continue;
       var pos = texte.indexOf(aiguille), longueur = aiguille.length;
       if (pos < 0 && aiguille.length > 60) {          // un long passage : son début suffit à le placer
-        pos = texte.indexOf(aiguille.slice(0, 60));
-        longueur = 60;
+        pos = texte.indexOf(aiguille.slice(0, 60).trim());
+        longueur = aiguille.slice(0, 60).trim().length;
       }
-      if (pos >= 0) return {debut: unite(pos), fin: unite(pos + longueur - 1)};
+      if (pos >= 0) {
+        var p = places[pos], d = places[pos + longueur - 1];
+        return {debut: p[0], fin: d[0], de: p[1], a: d[2]};
+      }
     }
     return null;
+  }
+  // Un point (nœud de texte, place) à la place `n` du texte de `el`.
+  function pointTexte(el, n) {
+    var marche = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT), noeud, dernier = null;
+    while ((noeud = marche.nextNode())) {
+      if (n <= noeud.length) return [noeud, n];
+      n -= noeud.length;
+      dernier = noeud;
+    }
+    return dernier ? [dernier, dernier.length] : [el, el.childNodes.length];
+  }
+  // La plage du passage trouvé `t` dans `unites`, ou null.
+  function plagePassage(unites, t) {
+    try {
+      var r = unites[t.debut].el.ownerDocument.createRange(), de = pointTexte(unites[t.debut].el, t.de),
+        a = pointTexte(unites[t.fin].el, t.a);
+      r.setStart(de[0], de[1]);
+      r.setEnd(a[0], a[1]);
+      return r;
+    } catch (e) { return null; }
+  }
+  // Le passage d'une retouche surligné (survol de sa bulle, fil ouvert) : au caractère près par
+  // l'API des surlignages (::highlight(passage-retouche), sans toucher au document, l'éditeur compris) ; à défaut,
+  // les unités entières prennent la classe passage-marque (jamais dans l'éditeur).
+  function surligner(fenetre, plage, unites, oui, sansClasse) {
+    var registre = fenetre.CSS && fenetre.CSS.highlights;
+    if (registre && fenetre.Highlight) {
+      if (oui && plage) registre.set("passage-retouche", new fenetre.Highlight(plage));
+      else registre.delete("passage-retouche");
+      return;
+    }
+    if (sansClasse) return;
+    (unites || []).forEach(function (u) { u.el.classList.toggle("passage-marque", oui); });
   }
 
   function bullesRetouches(apercu) {
@@ -934,6 +981,14 @@
     });
     if (!cartes.length) return;
     var poses = [];                                  // {carte, bulle, marquer(oui)} des bulles posées
+    // Un seul passage surligné à la fois : celui de la bulle survolée, sinon celui du fil ouvert (au clavier, ouvrir
+    // le fil le surligne : le focus, qui revient sur la bulle à la fermeture, ne le ferait plus partir).
+    var survolee = null, ouverte = null;
+    function montrer() {
+      var x = survolee || ouverte;
+      poses.forEach(function (p) { if (p !== x) p.marquer(false); });
+      if (x) x.marquer(true);
+    }
 
     function creerBulle(carte) {
       var bulle = document.createElement("button");
@@ -987,12 +1042,15 @@
 
     function brancher(carte, bulle, marquer) {
       carte.setAttribute("popover", "auto");
-      poses.push({carte: carte, bulle: bulle, marquer: marquer});
+      var pose = {carte: carte, bulle: bulle, marquer: marquer};
+      poses.push(pose);
       var replacer = function () { placerFil(carte, bulle); };
       carte.addEventListener("beforetoggle", function (ev) { if (ev.newState === "open") replacer(); });
       carte.addEventListener("toggle", function (ev) {
         var ouvert = ev.newState === "open";
-        marquer(ouvert);
+        if (ouvert) ouverte = pose;
+        else if (ouverte === pose) ouverte = null;
+        montrer();
         if (ouvert) {
           replacer();
           window.addEventListener("scroll", replacer, true);
@@ -1005,8 +1063,13 @@
           window.removeEventListener("resize", replacer);
         }
       });
-      bulle.addEventListener("mouseenter", function () { marquer(true); });
-      bulle.addEventListener("mouseleave", function () { if (!carte.matches(":popover-open")) marquer(false); });
+      function survol(oui) {
+        if (oui) survolee = pose;
+        else if (survolee === pose) survolee = null;
+        montrer();
+      }
+      bulle.addEventListener("mouseenter", function () { survol(true); });
+      bulle.addEventListener("mouseleave", function () { survol(false); });
     }
 
     // Les bulles proches sur une même page se décalent vers la gauche plutôt que de se recouvrir.
@@ -1034,12 +1097,11 @@
         if (!t) return;
         var u = unites[t.debut], boite = u.el.dataset.boite.split(" ").map(Number);
         var lignes = unites.slice(t.debut, t.fin + 1).filter(function (x) { return x.page === u.page; });
+        var plage = plagePassage(unites, t);
         var bulle = creerBulle(carte);
         bulle.style.top = ((boite[1] + boite[3] / 2) * 100) + "%";
         u.page.appendChild(bulle);
-        brancher(carte, bulle, function (oui) {
-          lignes.forEach(function (x) { x.el.classList.toggle("passage-marque", oui); });
-        });
+        brancher(carte, bulle, function (oui) { surligner(window, plage, lignes, oui); });
         placees.push({bulle: bulle, page: u.page, haut: boite[1], ecart: 0.03});
       });
       decaler(placees.sort(function (a, b) { return a.haut - b.haut; }));
@@ -1050,22 +1112,46 @@
     // à la hauteur du bloc, et se replace quand le cadre change de hauteur.
     var cadre = apercu.querySelector("iframe");
     if (!cadre) return;
-    var faites = false;
+    var faites = false, editeur = cadre.hasAttribute("data-editeur");
+    function unitesWord() {
+      var doc = cadre.contentDocument;
+      if (!doc || !doc.body) return [];
+      var blocs = Array.prototype.filter.call(doc.body.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd"),
+        function (el) { return !el.querySelector("p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd"); });
+      return blocs.map(function (el) { return {texte: el.textContent, el: el}; });
+    }
+    // Le surlignage se dessine dans le cadre : sa règle y est ajoutée, couleur prise sur la page (le cadre n'a
+    // pas les jetons du design system).
+    function regleSurlignage(doc) {
+      if (doc.getElementById("surlignage-retouche")) return;
+      var vert = getComputedStyle(document.documentElement).getPropertyValue("--vert").trim();
+      if (!vert) return;
+      var fond = "color-mix(in srgb, " + vert + " 28%, transparent)";
+      var regle = doc.createElement("style");
+      regle.id = "surlignage-retouche";
+      regle.textContent = "::highlight(passage-retouche) { background-color: " + fond + "; }\n" +
+        ".passage-marque { background-color: " + fond + "; }";
+      (doc.head || doc.documentElement).appendChild(regle);
+    }
     function poser() {
       var doc = cadre.contentDocument;
       if (!doc || !doc.body) return;
-      var blocs = Array.prototype.filter.call(doc.body.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd"),
-        function (el) { return !el.querySelector("p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd"); });
-      var unites = blocs.map(function (el) { return {texte: el.textContent, el: el}; });
+      var unites = unitesWord();
+      regleSurlignage(doc);
       if (!faites) {
         faites = true;
         cartes.forEach(function (carte) {
-          var t = trouverPassage(unites, JSON.parse(carte.dataset.passages || "[]"));
+          var passages = JSON.parse(carte.dataset.passages || "[]");
+          var t = trouverPassage(unites, passages);
           if (!t) return;
           var bulle = creerBulle(carte);
           bulle.blocWord = unites[t.debut].el;
           apercu.appendChild(bulle);
-          brancher(carte, bulle, function () {});
+          // Le passage se recherche à chaque fois : dans l'éditeur, le document a pu changer depuis.
+          brancher(carte, bulle, function (oui) {
+            var u = unitesWord(), tt = oui ? trouverPassage(u, passages) : null;
+            surligner(cadre.contentWindow, tt && plagePassage(u, tt), tt ? u.slice(tt.debut, tt.fin + 1) : u, !!tt, editeur);
+          });
         });
       }
       var placees = poses.map(function (x) {

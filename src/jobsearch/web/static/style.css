@@ -1447,8 +1447,10 @@ form[data-postuler] { display: inline; margin: 0; }
 .bulle-retouche.en-cours > .spinner { width: 1rem; height: 1rem; margin: 0; }
 .bulle-retouche[aria-expanded="true"] { outline: 2px solid var(--vert); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .bulle-retouche { transition: none; } }
-/* Le passage d'une bulle survolée ou ouverte, surligné sur la page (calque de texte du PDF). */
-.calque-texte span.passage-marque { background: color-mix(in srgb, var(--vert) 22%, transparent); }
+/* Le passage d'une retouche, surligné au survol de sa bulle et pendant que son fil est ouvert : au caractère près
+   (API des surlignages ; dans l'aperçu Word, champs.js ajoute la même règle au cadre), sinon ligne par ligne. */
+::highlight(passage-retouche) { background-color: color-mix(in srgb, var(--vert) 28%, transparent); }
+.calque-texte span.passage-marque { background: color-mix(in srgb, var(--vert) 28%, transparent); }
 
 /* Fil d'une retouche (Nexus Card, flottante comme le panneau du Nexus DropdownMenu) : la carte de la retouche,
    ouverte depuis sa bulle à côté d'elle (popover, placé par champs.js) ; Échap ou un clic ailleurs la ferme. Sous

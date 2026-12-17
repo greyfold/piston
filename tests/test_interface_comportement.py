@@ -733,6 +733,11 @@ SELECTIONNER_JS = """([selecteur, debut, fin]) => {
 }"""
 
 
+# Le texte surligné comme passage d'une retouche (API des surlignages), ou None.
+SURLIGNE_JS = """() => { const h = CSS.highlights.get("passage-retouche");
+  return h && h.size ? [...h].map(r => r.toString()).join(" ") : null; }"""
+
+
 def test_commenter_un_passage_selectionne_dans_l_apercu(navigateur, reg, tmp_path, monkeypatch):
     """Sélectionner du texte dans l'aperçu PDF (calque de texte) ou Word (cadre) fait paraître « Commenter » ;
     la modale reprend le passage, et le commentaire rejoint la file : une bulle le marque sur l'aperçu, à la
@@ -790,20 +795,26 @@ def test_commenter_un_passage_selectionne_dans_l_apercu(navigateur, reg, tmp_pat
             meme_ligne = [b for b in boites if abs(b["y"] - boites[0]["y"]) < 5]
             xs = sorted(b["x"] for b in meme_ligne)
             assert all(x2 - x1 >= meme_ligne[0]["width"] for x1, x2 in zip(xs, xs[1:]))
-            # La bulle ouvre le fil à côté d'elle et surligne le passage ; Échap le ferme
+            # Survoler la bulle surligne son passage, au caractère près ; la quitter l'efface
             fil = page.locator(f"#{nouveau}")
             expect(fil).to_be_hidden()
+            bulle.hover()
+            assert page.evaluate(SURLIGNE_JS) == "Directrice Produit"
+            page.mouse.move(0, 0)
+            assert page.evaluate(SURLIGNE_JS) is None
+            # La bulle ouvre le fil à côté d'elle et surligne le passage tant qu'il est ouvert ; Échap le ferme
             bulle.click()
             expect(fil).to_be_visible()
             expect(fil.locator(".texte-commentaire")).to_have_text("Mets plutôt l'intitulé de l'annonce")
-            expect(ligne).to_have_class("passage-marque")
+            page.mouse.move(0, 0)
+            assert page.evaluate(SURLIGNE_JS) == "Directrice Produit"
             fil_boite = fil.bounding_box()
             assert fil_boite["x"] >= 0 and fil_boite["x"] + fil_boite["width"] <= page.viewport_size["width"]
             if captures:
                 page.screenshot(path=str(captures / "fil_retouche_bulle.png"))
             page.keyboard.press("Escape")
             expect(fil).to_be_hidden()
-            expect(ligne).not_to_have_class("passage-marque")
+            page.wait_for_function(f"({SURLIGNE_JS})() === null")       # l'événement de fermeture suit
 
             # Cliquer ailleurs ou Échap cache le bouton
             page.evaluate(SELECTIONNER_JS, ['.calque-texte span:nth-child(1)', 0, 7])
@@ -961,6 +972,58 @@ def test_modifier_le_cv_a_la_main(navigateur, reg, tmp_path, monkeypatch):
             expect(page.locator("[data-flash-message]")).to_contain_text("Paragraphe confié à l'IA")
             attente = retouches.file_affichee(retouches.du_dossier(reg, emp))["attente"]
             assert attente[-1]["commentaires"] == [{"passage": "Lancé deux produits en 2024", "texte": appmod.RETRAVAILLER}]
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"], erreurs
+        finally:
+            context.close()
+
+
+def test_bulle_surligne_son_passage_dans_l_editeur(navigateur, reg, tmp_path, monkeypatch):
+    """Dans l'éditeur du CV (le Word dans son cadre), survoler une bulle surligne son passage, au caractère près,
+    sans toucher au document : rien ne s'enregistre ; son fil ouvert le garde surligné."""
+    from jobsearch import dossier, retouches
+    monkeypatch.setattr(dossier, "rendre_plus_tard", lambda emp, delai=None: None)
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        emp = srv.donnees["retenue"]
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            cv_md = tmp_path / "dossiers" / "arc-lemanique-tech" / "CV.md"
+            avant = cv_md.read_text(encoding="utf-8")
+            page.goto(f"{srv.url}/annonce/{emp}?onglet=dossier", wait_until="networkidle")
+            cadre = page.locator("iframe[data-editeur]")
+            bulles = page.locator(".apercu-edition .bulle-retouche")
+            expect(bulles.first).to_be_visible()
+            surligne = lambda: cadre.evaluate("f => (" + SURLIGNE_JS.replace("CSS.", "f.contentWindow.CSS.") + ")()")
+            for bulle in bulles.all():
+                carte = page.locator("#" + bulle.get_attribute("popovertarget"))
+                passages = json.loads(carte.get_attribute("data-passages"))
+                bulle.hover()
+                texte = surligne()
+                assert texte and any(texte in p for p in passages), (texte, passages)
+                # Sur la page, à la hauteur de sa bulle
+                haut = cadre.evaluate("""f => { const h = f.contentWindow.CSS.highlights.get("passage-retouche");
+                  return [...h][0].getBoundingClientRect().top + f.getBoundingClientRect().top; }""")
+                b = bulle.bounding_box()
+                assert abs(haut - (b["y"] + b["height"] / 2)) < 40, (haut, b)
+                page.mouse.move(0, 0)
+                assert surligne() is None
+                bulle.click()
+                expect(carte).to_be_visible()
+                page.mouse.move(0, 0)
+                assert surligne() == texte
+                captures = dossier_captures()
+                if captures:
+                    page.screenshot(path=str(captures / "surlignage_editeur.png"))
+                page.keyboard.press("Escape")
+                expect(carte).to_be_hidden()
+                page.wait_for_timeout(100)                                    # l'événement de fermeture suit
+                assert surligne() is None
+            # La règle du surlignage est ajoutée au cadre, sans rien changer au document
+            assert cadre.evaluate("f => !!f.contentDocument.getElementById('surlignage-retouche')")
+            assert cadre.evaluate("f => f.contentDocument.querySelectorAll('.passage-marque').length") == 0
+            page.wait_for_timeout(1500)
+            assert page.locator("[data-etat-edition]").text_content() == "Enregistré automatiquement"
+            assert cv_md.read_text(encoding="utf-8") == avant
+            assert not [r for r in retouches.du_dossier(reg, emp) if r["etat"] == "manuelle"]
             assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"], erreurs
         finally:
             context.close()
