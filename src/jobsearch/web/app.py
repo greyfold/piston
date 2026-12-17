@@ -26,7 +26,7 @@ import jobsearch
 
 from .. import moteur as moteur_mod
 from .. import actions, adequation, ajout, ce_qui_compte, cles, comptes, courrier, dossier, doublons, entretiens, evaluation, followups, parcours, preremplissage, retouches
-from .. import exigences, hote, postes_proposes, signalement, spontanee
+from .. import exigences, hote, postes_proposes, signalement, spontanee, suivi
 from .. import statistiques as stats_mod
 from .. import profil as profil_mod
 from .. import repertoire as repertoire_mod
@@ -633,7 +633,7 @@ def trier(request: Request):
 # Les onglets d'une annonce, dans l'ordre ; « dossier », « analyse » et « entretien » seulement s'ils existent. Le
 # dossier, quand il y en a un, vient en premier et s'ouvre par défaut : c'est ce qu'il reste à faire de l'annonce.
 # L'analyse montre ce que la préparation du dossier a vérifié et écrit : contrôles, Analyse.md, CV, lettre, envoi.
-ONGLETS_ANNONCE = ("dossier", "adequation", "analyse", "sources", "journal", "entretien")
+ONGLETS_ANNONCE = ("suivi", "dossier", "adequation", "analyse", "sources", "journal", "entretien")
 
 
 def contexte_annonce(reg, emp, onglet="", doc="", base=None):
@@ -655,12 +655,18 @@ def contexte_annonce(reg, emp, onglet="", doc="", base=None):
     lien_off = f.get("url_postuler") or f.get("url") or ""
     compte_portail = comptes.chercher(reg, lien_off) if lien_off else None
     canal_propose = preremplissage.canal_depuis(lien_off) if lien_off else ""
-    defaut = "dossier" if dos else "adequation"
+    # Le suivi (étapes, entretiens et leurs notes) dès le oui ; une fois la candidature partie, il s'ouvre en premier.
+    ent_suivi = entretiens.liste(reg, plein, ent)
+    suivi_ouvert = f["statut"] in suivi.STATUTS_SUIVI or any(e["id"] for e in ent_suivi)
+    defaut = "suivi" if suivi_ouvert and f["statut"] in ENVOYEES else "dossier" if dos else "adequation"
     if onglet not in ONGLETS_ANNONCE or (onglet in ("dossier", "analyse") and not dos) \
-            or (onglet == "entretien" and not ent):
+            or (onglet == "entretien" and not ent) or (onglet == "suivi" and not suivi_ouvert):
         onglet = defaut
     contexte = contexte_dossier(reg, f, dos, doc) if onglet == "dossier" \
         else {"pieces": pieces_dossier(reg, f, dos)} if onglet == "analyse" else {}
+    if onglet == "suivi":
+        contexte = {"etapes_suivi": suivi.etapes(f, ent_suivi),
+                    "chronologie": suivi.chronologie(f, reg.journal(plein), ent_suivi)}
     base = base or "/annonce/%s" % plein
     sep = "&" if "?" in base else "?"
     return dict(f=f, journal=reg.journal(plein), historique=hist,
@@ -669,6 +675,7 @@ def contexte_annonce(reg, emp, onglet="", doc="", base=None):
                 avertissement_ia=profil_mod.avertissement_postulation_ia_a_afficher(),
                 compte_portail=compte_portail, canal_propose=canal_propose,
                 jr_limite=jr_limite, envoyee=f["statut"] in ENVOYEES, ent=ent,
+                suivi_ouvert=suivi_ouvert, entretiens_suivi=ent_suivi,
                 evaluation_en_cours=plein in ajout.EN_COURS, onglet=onglet, onglet_defaut=defaut,
                 base_onglets=base, retour_detail=base if onglet == defaut else base + sep + "onglet=" + onglet,
                 meme_employeur=doublons.acceptees_meme_employeur(reg, [f]).get(plein, []), **contexte)
@@ -859,6 +866,74 @@ def annonce_texte(emp: str, texte: str = Form(""), retour: str = Form("")):
                 msg += " Le dossier se prépare."
             except evaluation.EvaluationImpossible as e:
                 msg += " Dossier impossible : %s." % e
+        return _vers(retour, defaut, msg, True)
+    finally:
+        reg.fermer()
+
+
+def _champs_entretien(form):
+    return {k: form.get(k, "") for k in ("date", "heure", "etape", "avec", "lieu", "notes")}
+
+
+@app.post("/annonce/{emp}/entretiens")
+async def entretien_ajouter(request: Request, emp: str):
+    """Ajouter un entretien depuis l'onglet Suivi (ou des notes au rendez-vous de la fiche de préparation). Une
+    candidature encore sans entretien passe en « entretien » ; un entretien à venir devient l'échéance."""
+    form = await request.form()
+    return await run_in_threadpool(_entretien_ajouter, emp, form)
+
+
+def _entretien_ajouter(emp, form):
+    reg = _reg()
+    try:
+        f = reg.get(emp)
+        if not f:
+            return HTMLResponse("Annonce introuvable.", status_code=404)
+        defaut = "/annonce/%s?onglet=suivi" % emp
+        retour = form.get("retour", "")
+        champs = _champs_entretien(form)
+        try:
+            entretiens.ajouter(reg, emp, champs)
+            date = champs["date"].strip()                                  # vérifiée par ajouter()
+            a_venir = date >= dt.date.today().isoformat()
+            if f["statut"] in ("retenue", "candidature"):
+                actions.appliquer(reg, emp, "entretien", {"date": date})       # valide aussi l'entretien
+            elif f["statut"] == "entretien" and a_venir:
+                actions.appliquer(reg, emp, "echeance", {"date": date, "prochaine": "Préparer l'entretien"})
+            else:
+                reg.commit()
+        except (entretiens.EntretienRefuse, actions.ActionRefusee) as e:
+            reg.cx.rollback()
+            return _vers(retour, defaut, "Entretien non enregistré : %s." % e, False)
+        return _vers(retour, defaut, "Entretien enregistré.", True)
+    finally:
+        reg.fermer()
+
+
+@app.post("/annonce/{emp}/entretiens/{ident}")
+async def entretien_modifier(request: Request, emp: str, ident: int):
+    form = await request.form()
+    return await run_in_threadpool(_entretien_modifier, emp, ident, form)
+
+
+def _entretien_modifier(emp, ident, form):
+    reg = _reg()
+    try:
+        if not reg.get(emp):
+            return HTMLResponse("Annonce introuvable.", status_code=404)
+        defaut = "/annonce/%s?onglet=suivi" % emp
+        retour = form.get("retour", "")
+        try:
+            if form.get("supprimer"):
+                entretiens.supprimer(reg, emp, ident)
+                msg = "Entretien retiré."
+            else:
+                entretiens.modifier(reg, emp, ident, _champs_entretien(form))
+                msg = "Entretien enregistré."
+            reg.commit()
+        except entretiens.EntretienRefuse as e:
+            reg.cx.rollback()
+            return _vers(retour, defaut, "Entretien non enregistré : %s." % e, False)
         return _vers(retour, defaut, msg, True)
     finally:
         reg.fermer()

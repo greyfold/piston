@@ -756,7 +756,7 @@ def test_sans_fiche_pas_d_onglet(web, reg):
     e = annonce(reg, statut="entretien", texte=FR)
     page = web.get("/annonce/%s?onglet=entretien" % e).text
     assert "?onglet=entretien" not in page and "rendez-vous" not in page and "?onglet=dossier" not in page
-    assert 'aria-current="page">Adéquation' in page                   # onglet inconnu : l'adéquation
+    assert 'aria-current="page">Suivi' in page                        # candidature partie : le suivi
 
 
 def test_onglet_analyse_montre_controles_et_pieces(web, reg, tmp_path):

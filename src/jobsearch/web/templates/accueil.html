@@ -74,7 +74,7 @@
   {{ titre_liste("entretiens", "Entretiens à venir", entretiens | length) }}
   <ul class="liste-volet">
   {% for e in entretiens %}{% set a = e._annonce %}{% set j = e.date | jours_restants %}{% set r = e.date | repere_fr(true) %}
-    {{ ligne_liste(ici ~ a.empreinte ~ "&onglet=entretien", a.titre,
+    {{ ligne_liste(ici ~ a.empreinte ~ "&onglet=" ~ e.onglet, a.titre,
          a.entreprise ~ (" · " ~ e.lieu if e.lieu else "") ~ (" · avec " ~ e.avec if e.avec else ""),
          actif=a.empreinte == choisie, ton="proche" if j <= 1 else "",
          repere=repere_date(r[0], e.heure or r[1]),
@@ -134,12 +134,12 @@
   </div>
   <ul class="liste-volet">
   {% for f in jobroom.a_saisir %}{% set r = f._limite | repere_fr %}
-    {{ ligne_liste(ici ~ f.empreinte ~ "&onglet=journal", f.entreprise, f.titre, actif=f.empreinte == choisie,
+    {{ ligne_liste(ici ~ f.empreinte ~ "&onglet=suivi", f.entreprise, f.titre, actif=f.empreinte == choisie,
          repere=repere_date(r[0], r[1]), ton="retard" if f._jours_restants <= 5 else "",
          action=bouton_action(f, "jobroom_saisie", "Saisie faite", "/?ensuite=1#jobroom", "petit")) }}
   {% endfor %}
   {% for f in jobroom.refus_a_reporter %}
-    {{ ligne_liste(ici ~ f.empreinte ~ "&onglet=journal", f.entreprise, "Refus à reporter" ~ (" : " ~ f.motif_refus if f.motif_refus else ""),
+    {{ ligne_liste(ici ~ f.empreinte ~ "&onglet=suivi", f.entreprise, "Refus à reporter" ~ (" : " ~ f.motif_refus if f.motif_refus else ""),
          actif=f.empreinte == choisie, action=bouton_action(f, "jobroom_refus", "Reporté", "/?ensuite=1#jobroom", "petit")) }}
   {% endfor %}
   </ul>
@@ -153,7 +153,7 @@
   {{ titre_liste("relances", "Relances dues", relances.dues | length, "retard", tout_reporter) }}
   <ul class="liste-volet">
   {% for f in relances.dues[:25] %}{% set r = f._echeance | repere_fr %}
-    {{ ligne_liste(ici ~ f.empreinte ~ "&onglet=journal", f.entreprise,
+    {{ ligne_liste(ici ~ f.empreinte ~ "&onglet=suivi", f.entreprise,
          f.titre ~ (" · %d j de retard" % f._retard if f._retard > 0 else " · aujourd'hui"),
          actif=f.empreinte == choisie, repere=repere_date(r[0], r[1]), ton="retard",
          action=bouton_action(f, "relance_faite", "Relancé", "/?ensuite=1#relances", "petit")

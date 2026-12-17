@@ -456,11 +456,12 @@ fonctionnalites:
   actions_tri_et_suivi:
     nom: Tri (pile), Aujourd'hui, Offres, Candidatures, relances et entretiens
     domaine: candidatures
-    description: Décisions (go/pasgo/attendre/envoyée/relance/refus/entretien), pile de tri interactive, vue liste-détail Aujourd'hui, filtres Offres, pipeline Candidatures et fiches d'entretien.
+    description: Décisions (go/pasgo/attendre/envoyée/relance/refus/entretien), pile de tri interactive, vue liste-détail Aujourd'hui, filtres Offres, pipeline Candidatures, fiches d'entretien et onglet Suivi (étapes, entretiens et leurs notes).
     fichiers:
       - src/jobsearch/actions.py
       - src/jobsearch/followups.py
       - src/jobsearch/entretiens.py
+      - src/jobsearch/suivi.py
       - src/jobsearch/matin.py
       - src/jobsearch/web/templates/accueil.html
       - src/jobsearch/web/templates/trier.html
@@ -483,8 +484,11 @@ fonctionnalites:
       - /annonce/{emp}
       - /annonce/{emp}/original
       - /annonce/{emp}/texte
+      - /annonce/{emp}/entretiens
+      - /annonce/{emp}/entretiens/{ident}
     tests:
       - tests/test_actions.py
+      - tests/test_suivi.py
       - tests/test_matin.py
       - tests/test_pipeline_web.py
       - tests/test_entretiens_et_utilitaires.py
@@ -495,8 +499,10 @@ fonctionnalites:
       - tests/test_interface_comportement.py::test_tableau_de_bord_detail_et_onglets_annonce
       - tests/test_interface_comportement.py::test_menu_actions_et_filtre_optgroup
       - tests/test_interface_comportement.py::test_coller_le_texte_d_une_annonce_sans_texte
+      - tests/test_interface_comportement.py::test_suivi_ajouter_un_entretien_et_ses_notes
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
     cas_limites:
+      - "Onglet Suivi dès le oui, ouvert par défaut une fois la candidature envoyée ; entretien : date et heure illisibles refusées sans rien changer, même jour complété plutôt que doublé, entretien d'une autre annonce introuvable, notes bornées et rendues sans HTML brut, rendez-vous de la fiche repris une seule fois"
       - /trier vide redirige vers / ; erreur réseau sur /action remet la carte en place sans perte
       - Bouton Oui désactivé quand fonctions.postuler est faux (flèche droite et glisser bloqués)
       - Fiches d'entretien avec heure YAML entière (810 -> 13:30), dates passées ou candidature refusée exclues

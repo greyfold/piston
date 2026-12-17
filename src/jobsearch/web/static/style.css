@@ -580,6 +580,14 @@ body.accueil main { max-width: 36rem; padding-top: .5rem; }
 .stepper .libelle { font-size: .85rem; font-weight: 500; color: var(--texte-3); }
 .stepper li.en_cours .libelle { color: var(--vert-fonce); }
 .stepper li.faite .libelle { color: var(--texte-2); }
+/* La date d'une étape, sous son libellé (onglet Suivi d'une annonce). */
+.stepper .date-etape { margin-top: -.3rem; font-size: .78rem; color: var(--texte-3); font-variant-numeric: tabular-nums; }
+.corps-onglet .etapes-suivi { margin: .5rem 0 .75rem; }
+
+/* Notes d'un entretien (onglet Suivi) : le texte de la personne, en Markdown, sous l'en-tête de sa carte. */
+.notes-entretien { margin-top: .75rem; font-size: .92rem; line-height: 1.55; overflow-wrap: anywhere; max-width: 72ch; }
+.notes-entretien > :first-child { margin-top: 0; }
+.notes-entretien > :last-child { margin-bottom: 0; }
 
 .actions-accueil { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: 1.75rem; flex-wrap: wrap; }
 .actions-accueil.centre { justify-content: center; }

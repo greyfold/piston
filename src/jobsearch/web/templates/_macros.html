@@ -509,6 +509,20 @@
 </dialog>
 {%- endmacro %}
 
+{# DateField (Nexus) d'une date quelconque, sans bornes : saisie au clavier (JJ.MM.AAAA) ou calendrier, valeur ISO
+   envoyée sous `nom` ; piloté par champs.js ([data-date]). Le `label for` vise `id`. Dans une modale, le calendrier
+   s'ouvre dans la modale. La date de naissance du profil a son mode à elle (_champs_profil.html). #}
+{% macro champ_date(id, nom, valeur="") -%}
+<div class="date-champ" data-date>
+  <div class="date-saisie">
+    <input type="text" id="{{ id }}" inputmode="numeric" value="{{ valeur | date_suisse }}" placeholder="JJ.MM.AAAA" aria-describedby="{{ id }}-erreur">
+    <button type="button" class="ouvrir-calendrier" aria-label="Choisir la date" aria-haspopup="dialog" aria-expanded="false">{{ icone("calendrier") }}</button>
+  </div>
+  <input type="hidden" name="{{ nom }}" value="{{ valeur }}">
+  <p class="erreur-champ" id="{{ id }}-erreur" role="alert" hidden></p>
+</div>
+{%- endmacro %}
+
 {# Ajout dans une modale (Nexus Modal) : toute fonction « Ajouter… » ouvre une modale, jamais un accordéon
    (`details`). Le bouton : bouton_ajout(id, libelle) ; la modale, n'importe où dans la page (même dans un
    volet) : {% call modale_ajout(id, titre, action) %}les champs{% endcall %}. La modale porte le formulaire,
