@@ -375,6 +375,45 @@ def test_filtres_offres_et_etats_vides(navigateur, reg, tmp_path, monkeypatch):
             context.close()
 
 
+def test_filtres_candidatures_recherche_statut_et_ordre(navigateur, reg, tmp_path, monkeypatch):
+    """Éprouve les filtres de /candidatures : l'ordre et le statut s'appliquent au choix, la recherche à Entrée."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/candidatures", wait_until="networkidle")
+            assert page.locator("h2", has_text="En cours").count() == 1
+
+            # L'ordre : une liste HTML sans saisie, le choix recharge la page triée, les sections restent
+            ordre = page.locator("form[data-filtre-auto] .liste-recherche").filter(has=page.locator('select[name="tri"]'))
+            expect(ordre.locator("select")).to_be_hidden()
+            ordre.locator('input[role="combobox"]').click()
+            with page.expect_navigation():
+                ordre.locator('[role="option"]', has_text="Par entreprise").click()
+            assert "tri=entreprise" in page.url and page.locator("h2", has_text="En cours").count() == 1
+
+            # Le statut : une seule liste, l'ordre choisi est gardé
+            statut = page.locator("form[data-filtre-auto] .liste-recherche").filter(has=page.locator('select[name="statut"]'))
+            statut.locator('input[role="combobox"]').click()
+            with page.expect_navigation():
+                statut.locator('[role="option"]', has_text="Entretien").click()
+            assert "statut=entretien" in page.url and "tri=entreprise" in page.url
+            assert "Romandie Services SA" in page.content() and "Vaudoise Numérique SA" not in page.content()
+            assert page.locator("h2", has_text="En cours").count() == 0
+
+            # La recherche, à Entrée ; rien trouvé : l'état vide et son retour à toute la liste
+            champ_q = page.locator('form[data-filtre-auto] input[name="q"]')
+            champ_q.fill("aucune-candidature-correspondante")
+            with page.expect_navigation():
+                champ_q.press("Enter")
+            assert "Aucun résultat" in page.content()
+            with page.expect_navigation():
+                page.locator("a.bouton.go", has_text="Tout afficher").click()
+            assert "Vaudoise Numérique SA" in page.content() and "Romandie Services SA" in page.content()
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()
+
+
 def test_validation_url_et_divulgation_progressive(navigateur, reg, tmp_path, monkeypatch):
     """Éprouve `form[data-vide-desactive]`, `[data-format="url"]` et `[data-afficher]`/`[data-afficher-si]`."""
     with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:

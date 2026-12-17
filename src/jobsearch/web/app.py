@@ -1410,15 +1410,28 @@ app.get("/registre")(_deplacee("/offres"))
 
 
 @app.get("/candidatures", response_class=HTMLResponse)
-def pipeline(request: Request):
+def pipeline(request: Request, q: str = "", statut: str = "", tri: str = ""):
+    """Les candidatures par section (en cours, à classer, sans réponse, refus). Une recherche ou un statut
+    choisi les remplace par une seule liste, refus compris ; l'ordre (`tri`) vaut pour la liste des en cours
+    comme pour les résultats."""
+    q = q.strip()[:200]
+    statut = statut if statut in suivi.STATUTS_SUIVI else ""
+    tri = tri if tri in suivi.TRIS else ""
     reg = _reg()
     try:
-        en_cours = reg.liste(PIPELINE, ordre="echeance IS NULL, echeance, entreprise")
+        par_statut = suivi.compter(reg)
+        commun = dict(q=q, statut=statut, tri=tri, par_statut=par_statut, total=sum(par_statut.values()),
+                      TRIS=suivi.TRIS, STATUTS_SUIVI=suivi.STATUTS_SUIVI)
+        if q or statut:
+            resultats = suivi.chercher(reg, q, statut, tri or "echeance")
+            dossiers = {f["empreinte"]: infos_dossier(reg, f) for f in resultats if f["statut"] in PIPELINE}
+            return page(request, "pipeline.html", resultats=resultats, dossiers=dossiers, **commun)
+        en_cours = suivi.trier(reg.liste(PIPELINE), tri or "echeance")
         dossiers = {f["empreinte"]: infos_dossier(reg, f) for f in en_cours}
         refus = reg.liste(["refus"], ordre="reponse_le DESC, entreprise")
-        return page(request, "pipeline.html", en_cours=en_cours, refus=refus,
+        return page(request, "pipeline.html", en_cours=en_cours, refus=refus, resultats=None,
                     sans_reponse=followups.sans_reponse(reg), dossiers=dossiers,
-                    a_classer=followups.relances(reg)["a_classer"])
+                    a_classer=followups.relances(reg)["a_classer"], **commun)
     finally:
         reg.fermer()
 
