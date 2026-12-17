@@ -1134,3 +1134,25 @@ def test_coller_le_texte_evalue_puis_lance_le_dossier(web, reg, monkeypatch):
                  follow_redirects=False)
     assert "puis le dossier" in unquote(r.headers["location"])
     assert appels and appels[0][0] == e and appels[0][1] is not None
+
+
+def test_modifier_l_employeur_depuis_l_onglet_sources(web, reg):
+    """L'onglet Sources d'une offre montre l'employeur et le fait modifier dans une modale (nom et adresse)."""
+    e = annonce(reg, statut="B", entreprise="Agence Placement SA", sources=["jobup"])
+    html = web.get("/annonce/%s?onglet=sources" % e).text
+    assert "Modifier l&#39;employeur" in html and 'value="Agence Placement SA"' in html
+    assert '<input type="hidden" name="type" value="employeur">' in html
+    retour = "/annonce/%s?onglet=sources" % e
+    r = web.post("/action", data={"empreinte": e, "type": "employeur", "retour": retour, "entreprise": "Ex <b>SA</b>",
+                                  "rue": "Rue du Lac", "numero": "4", "npa": "1400", "ville": "Yverdon-les-Bains"},
+                 follow_redirects=False)
+    assert r.status_code == 303 and "ok=1" in r.headers["location"] and "onglet=sources" in r.headers["location"]
+    f = reg.get(e)
+    assert f["entreprise"] == "Ex <b>SA</b>" and f["extra"]["adresse_employeur"]["npa"] == "1400"
+    html = web.get("/annonce/%s?onglet=sources" % e).text
+    assert "Ex &lt;b&gt;SA&lt;/b&gt;" in html and "<b>SA</b>" not in html and "Rue du Lac 4, 1400 Yverdon-les-Bains" in html
+    for mauvais in ({"npa": "12", "ville": "X"}, {"entreprise": "x" * 121}):
+        r = web.post("/action", data={"empreinte": e, "type": "employeur", "retour": retour, "entreprise": "Ex SA", **mauvais},
+                     follow_redirects=False)
+        assert "ok=0" in r.headers["location"]
+    assert reg.get(e)["entreprise"] == "Ex <b>SA</b>"

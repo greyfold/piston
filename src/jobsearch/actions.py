@@ -206,6 +206,8 @@ def _appliquer(reg, emp, t, d):
         nom = d.get("entreprise") or f["entreprise"]
         if not nom or nom == "?":
             raise ActionRefusee("nom de l'employeur manquant")
+        if len(nom) > 120 or any(len(d.get(k) or "") > 80 for k in ("rue", "numero", "ville")):
+            raise ActionRefusee("nom ou adresse de l'employeur trop long")
         if d.get("npa") and not re.fullmatch(r"[1-9]\d{3}", d["npa"]):
             raise ActionRefusee("NPA illisible : %s (4 chiffres)" % d["npa"])
         ch.update(entreprise=nom)

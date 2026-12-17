@@ -208,12 +208,16 @@
   {% endif %}
 
 {% elif onglet == "sources" %}
+  {% set adr = (f.extra or {}).adresse_employeur %}
   <div class="carte">
     <dl class="champs">
+      <dt>Employeur</dt><dd>{{ f.entreprise }}
+        <button type="button" class="lien-neutre petit" data-ouvrir-modale="modifier-employeur" aria-haspopup="dialog" aria-controls="modifier-employeur">Modifier</button></dd>
+      {% if adr and adr.ville %}<dt>Adresse</dt><dd>{{ [adr.rue, adr.numero] | select | join(" ") }}{{ ", " if adr.rue }}{{ [adr.npa, adr.ville] | select | join(" ") }}</dd>{% endif %}
       {% if spontanee %}
       {% set cs = f.extra.candidature_spontanee or {} %}
       <dt>Origine</dt><dd>Candidature spontanée{% if cs.le %}, créée le {{ cs.le | date_fr }}{% endif %}</dd>
-      {% if f.url %}<dt>Employeur</dt><dd><a href="{{ f.url }}" target="_blank" rel="noopener noreferrer">site de l'employeur</a></dd>{% endif %}
+      {% if f.url %}<dt>Site</dt><dd><a href="{{ f.url }}" target="_blank" rel="noopener noreferrer">site de l'employeur</a></dd>{% endif %}
       {% if cs.contact %}<dt>À qui écrire</dt><dd>{{ cs.contact }}</dd>{% endif %}
       {% if cs.envoi %}<dt>Où envoyer</dt><dd>{% if f.url_postuler %}<a href="{{ f.url_postuler }}" target="_blank" rel="noopener noreferrer">formulaire de l'employeur</a>{% else %}{{ cs.envoi }}{% endif %}</dd>{% endif %}
       {% else %}
@@ -225,6 +229,35 @@
       {% if f.motif %}<dt>Pré-tri</dt><dd>{{ f.motif }}{% if f.passe_ecart is not none %} (passe {{ f.passe_ecart }}){% endif %}</dd>{% endif %}
     </dl>
   </div>
+  {% call modale_ajout("modifier-employeur", "Modifier l'employeur", "/action", libelle="Enregistrer",
+       texte="Le nom et l'adresse que la lettre et la preuve Job-Room reprennent.") %}
+    <input type="hidden" name="empreinte" value="{{ f.empreinte }}"><input type="hidden" name="type" value="employeur">
+    <input type="hidden" name="retour" value="{{ base_onglets ~ sep ~ 'onglet=sources' }}">
+    <div class="grille-champs">
+      <div class="champ large">
+        <label for="employeur-nom">Employeur <span class="requis" title="obligatoire">*</span></label>
+        <input type="text" id="employeur-nom" name="entreprise" value="{{ f.entreprise if f.entreprise != '?' }}" maxlength="120" required autofocus aria-describedby="employeur-nom-aide">
+        <div class="aide" id="employeur-nom-aide">Le vrai nom si l'annonce passe par une agence ou ne le dit pas.</div>
+      </div>
+      <div class="champ">
+        <label for="employeur-rue">Rue</label>
+        <input type="text" id="employeur-rue" name="rue" value="{{ adr.rue if adr }}" maxlength="80" autocomplete="off">
+      </div>
+      <div class="champ">
+        <label for="employeur-numero">Numéro</label>
+        <input type="text" id="employeur-numero" name="numero" value="{{ adr.numero if adr }}" maxlength="10" autocomplete="off">
+      </div>
+      <div class="champ">
+        <label for="employeur-npa">NPA</label>
+        <input type="text" id="employeur-npa" name="npa" value="{{ adr.npa if adr }}" inputmode="numeric" pattern="[1-9][0-9]{3}" maxlength="4" autocomplete="off" aria-describedby="employeur-adresse-aide">
+      </div>
+      <div class="champ">
+        <label for="employeur-ville">Ville</label>
+        <input type="text" id="employeur-ville" name="ville" value="{{ adr.ville if adr }}" maxlength="80" autocomplete="off" aria-describedby="employeur-adresse-aide">
+        <div class="aide" id="employeur-adresse-aide">L'adresse est gardée dès que la ville est remplie.</div>
+      </div>
+    </div>
+  {% endcall %}
   {% set langues = {"fr": "français", "en": "anglais", "de": "allemand"} %}
   {% if spontanee %}
   <div class="bandeau info"><span class="point"></span><span>Pas d'annonce publiée : ce texte rassemble ce que tu as indiqué et ce que dit le site de l'employeur. Le dossier s'en sert.</span></div>

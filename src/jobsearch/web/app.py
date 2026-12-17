@@ -3689,7 +3689,8 @@ async def action(request: Request):
 def _action(request, form):
     emp, type_ = form.get("empreinte", ""), form.get("type", "")
     retour = retour_sur(form.get("retour"))
-    donnees = {k: form.get(k) for k in ("note", "date", "canal", "motif", "prochaine", "jours") if form.get(k)}
+    donnees = {k: form.get(k) for k in ("note", "date", "canal", "motif", "prochaine", "jours", "entreprise", "rue",
+                                     "numero", "npa", "ville") if form.get(k)}
     donnees["raisons"] = form.getlist("raisons")
     en_json = "application/json" in request.headers.get("accept", "")
     p = profil_mod.charger()
@@ -3705,9 +3706,9 @@ def _action(request, form):
         if en_json:
             return JSONResponse({"ok": False, "msg": msg})
         return _vers(retour.split("#")[0], "/", msg, False)
-    reg = _reg()
+    reg, jobroom_ouvert = _reg(), False
     try:
-        msg, ok, jobroom_ouvert = actions.appliquer(reg, emp, type_, donnees), True, False
+        msg, ok = actions.appliquer(reg, emp, type_, donnees), True
         if type_ == "postuler":
             msg = ("Formulaire officiel ouvert dans ton navigateur : télécharge les fichiers du dossier, "
                    "relis-les, joins-les, puis « Marquer envoyée » ici.")
