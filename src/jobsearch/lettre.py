@@ -156,6 +156,34 @@ def sans_entetes(lettre):
     return "\n".join(lignes[i:]) if i is not None else lettre
 
 
+# Ligne d'objet (« **Objet : … »**, « Subject: », « Betreff », « Concerne », « Re: ») et salutation (« Madame,
+# Monsieur, », « Dear Hiring Team, », « Sehr geehrte Damen und Herren, », « Gentile … ») : ce qu'un champ de
+# lettre en texte ne reçoit pas, et ce par quoi il commence.
+_OBJET = re.compile(r"^\W*(objet|concerne|sujet|subject|re|betreff|betrifft|oggetto)\s*:", re.I)
+_SALUTATION = re.compile(
+    r"^\W*(madame|monsieur|mesdames|messieurs|ch[eè]re?s?\b|bonjour|dear\b|hello\b|hi\b|to whom|good (morning|day)"
+    r"|sehr geehrte|liebe[rs]?\b|guten tag|hallo\b|gentil[ei]\b|egregi|spettabile|buongiorno|car[ao]\b)", re.I)
+
+
+def corps_lettre(lettre):
+    """Ce qu'un champ « lettre de motivation » en texte reçoit : la lettre à partir de sa salutation (paragraphes,
+    formule finale, nom), sans la note de travail, les adresses, le lieu et la date ni l'objet. Sans salutation
+    reconnue, tout ce qui suit la ligne d'objet ou, à défaut, la ligne de date. Les blocs de tête se cherchent avant le
+    premier long paragraphe seulement : une lettre sans en-tête reste entière."""
+    note, sep, texte = (lettre or "").partition("\n---")
+    if not sep:
+        texte = note
+    blocs = [b.strip() for b in re.split(r"\n\s*\n", texte) if b.strip()]
+    long_ = next((k for k, b in enumerate(blocs) if len(b) > 300), len(blocs))
+    tete = blocs[:min(long_, 30)]           # la tête s'arrête au premier vrai paragraphe
+    nu = lambda b: re.sub(r"[*_#`>]", "", b).strip()
+    i = next((k for k, b in enumerate(tete) if len(nu(b)) <= 90 and "\n" not in b and _SALUTATION.match(nu(b))), None)
+    if i is None:
+        fins = [k for k, b in enumerate(tete) if _OBJET.match(nu(b)) or any(est_ligne_date(nu(l)) for l in b.split("\n"))]
+        i = fins[-1] + 1 if fins else 0
+    return "\n\n".join(blocs[i:])
+
+
 def dater_markdown(texte, date, langue="fr"):
     """Réécrit la ligne de date de la lettre (après la note de travail). Ajoute
     « <ville du profil>, le … » en tête de la lettre s'il n'y en a pas."""
