@@ -9,6 +9,8 @@ l'application, et non dans les réglages propres à chaque moteur.
   chose ou lit au-delà de la page) et refuse leur appel s'il arrive quand même. Il refuse aussi
   d'ouvrir autre chose qu'une adresse http(s) (pas de `file://` vers le dossier de la tâche) et de
   toucher un fichier hors des documents de la tâche (`upload_file` seulement, depuis `documents/`).
+  À la fin de la session, il ferme les onglets ouverts pendant qu'elle tenait Chrome : une tâche
+  terminée ne laisse aucun onglet derrière elle, même si le moteur oublie de fermer le sien.
 - `session --tache <id> --donnees <dossier>` : les commandes de la tâche, qui étaient celles de
   `jobsearch-session` (session_vm.py) : lire ce que le Mac a préparé, noter un état ou un fait.
   La session n'a plus de terminal : elle ne lance aucune commande. Les mots de passe des portails
@@ -93,12 +95,32 @@ def refus(message):
     return None
 
 
-def chrome(entree=None, sortie=None, commande=None):
-    """Relaie les messages entre la session et le serveur MCP de Chrome, en filtrant."""
+def _sans_echec(f, *args):
+    try:
+        return f(*args)
+    except Exception:
+        return None
+
+
+def chrome(entree=None, sortie=None, commande=None, onglets=None):
+    """Relaie les messages entre la session et le serveur MCP de Chrome, en filtrant. À la fin de la
+    session, ferme les onglets apparus depuis son début. `onglets` : (relever, fermer_depuis), le Chrome
+    de la VM par défaut (navigateur.onglets_ouverts, navigateur.fermer_onglets_depuis)."""
     entree, sortie = entree or sys.stdin, sortie or sys.stdout
     from .vm.invite import adresse_devtools
-    serveur = subprocess.Popen(commande or [CHROME_MCP, "--browserUrl", adresse_devtools()],
-                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+    if onglets is None and commande is None:
+        from .navigateur import fermer_onglets_depuis, onglets_ouverts
+        onglets = (onglets_ouverts, fermer_onglets_depuis)
+    avant = _sans_echec(onglets[0]) if onglets else None
+    try:
+        return _relayer(entree, sortie, commande or [CHROME_MCP, "--browserUrl", adresse_devtools()])
+    finally:
+        if avant is not None:                # sans relevé du début, rien n'est fermé : ce n'est peut-être pas à elle
+            _sans_echec(onglets[1], avant)
+
+
+def _relayer(entree, sortie, commande):
+    serveur = subprocess.Popen(commande, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
     verrou, listes = threading.Lock(), set()
 
     def descendre():
@@ -510,6 +532,10 @@ def main(argv=None):
     s.add_argument("--donnees", required=True)
     a = p.parse_args(argv)
     if a.serveur == "chrome":
+        # Le moteur arrête ses serveurs MCP en fermant leur entrée, parfois par SIGTERM : dans les deux
+        # cas, les onglets de la session se ferment (le `finally` de chrome).
+        import signal
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         return chrome()
     if a.serveur == "web":
         return web()
