@@ -106,6 +106,15 @@ _JS_REMPLIR = r"""
     for (const t of ["input", "change", "blur"]) el.dispatchEvent(new Event(t, {bubbles: true}));
     return true;
   };
+  // Lettre trop longue pour le champ : salutation, demande d'entretien, formule finale et nom gardés, les
+  // paragraphes du milieu retirés en partant de la fin ; à défaut, coupée à la dernière phrase entière.
+  const raccourcir = (v, max) => {
+    const p = v.split(/\n\n+/);
+    while (p.length > 4 && p.join("\n\n").length > max) p.splice(p.length - 4, 1);
+    let t = p.join("\n\n");
+    if (t.length > max) { t = t.slice(0, max); const f = Math.max(t.lastIndexOf(". "), t.lastIndexOf(".\n")); if (f > max / 2) t = t.slice(0, f + 1); }
+    return t;
+  };
   const champs = document.querySelectorAll("input:not([type=hidden]):not([type=password]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=submit]):not([type=button]):not([type=image]):not([type=search]), textarea, select");
   for (const el of champs) {
     if (el.disabled || el.readOnly || !visible(el) || el.dataset.jobsearch) continue;
@@ -124,6 +133,10 @@ _JS_REMPLIR = r"""
     let v = cle === "pays" ? pays : valeurs[cle];
     if (!v) { if (el.required) rapport.restants.push(d.slice(0, 60)); continue; }
     if (cle === "motivation" && el.maxLength > 0 && v.length > el.maxLength) v = v.slice(0, el.maxLength);
+    if (cle === "lettre" && el.maxLength > 0 && v.length > el.maxLength) {
+      v = raccourcir(v, el.maxLength);
+      rapport.restants.push("lettre raccourcie à " + el.maxLength + " caractères : à relire");
+    }
     if (poser(el, v)) { el.dataset.jobsearch = cle; el.style.outline = "2px solid #008254"; rapport.remplis.push(cle); }
   }
   const fichiers = document.querySelectorAll("input[type=file]");

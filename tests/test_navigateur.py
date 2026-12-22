@@ -58,7 +58,7 @@ def test_remplit_sans_envoyer(tmp_path):
 JOBUP = """<!doctype html><html><body><form>
   <section><h2>Ajouter votre CV *</h2><p>Veuillez télécharger votre CV le plus récent.</p>
     <div class="carte">Camille-Exemple-CV-Yverdon.pdf · Depuis le profil</div></section>
-  <section><h2>Écrivez votre lettre de motivation ici*</h2><textarea name="coverLetterText"></textarea></section>
+  <section><h2>Écrivez votre lettre de motivation ici*</h2><textarea name="coverLetterText" maxlength="2500"></textarea></section>
   <section><h2>Autres documents <small>(optionnel)</small></h2><p>Certificats, portfolios…</p>
     <input type="file" name="file" id="upload-1"></section>
 </form></body></html>"""
@@ -72,7 +72,7 @@ def test_jobup_cv_jamais_dans_autres_documents(tmp_path):
         b = p.chromium.launch(channel="chrome", headless=True)
         page = b.new_page()
         page.set_content(JOBUP)
-        r = navigateur._remplir_page(page, {"lettre": "Lausanne, le 26 octobre 2026\n\nObjet : candidature"},
+        r = navigateur._remplir_page(page, {"lettre": "Madame, Monsieur,\n\nCorps de la lettre."},
                                      {"cv": cv, "lettre": None}, set())
         autres = page.evaluate("() => document.getElementById('upload-1').files.length")
         lettre = page.evaluate("() => document.forms[0].coverLetterText.value")
@@ -83,7 +83,23 @@ def test_jobup_cv_jamais_dans_autres_documents(tmp_path):
         dans_cv = page.evaluate("() => document.getElementById('cv-input').files.length")
         b.close()
     assert autres == 0 and dans_cv == 1
-    assert lettre.startswith("Lausanne, le 26 octobre 2026") and "**" not in lettre
+    assert lettre == "Madame, Monsieur,\n\nCorps de la lettre."
+
+
+def test_lettre_trop_longue_raccourcie_au_champ():
+    from playwright.sync_api import sync_playwright
+    milieu = ["Paragraphe %d. " % i + "Une phrase de preuve. " * 40 for i in range(4)]
+    texte = "\n\n".join(["Madame, Monsieur,"] + milieu + ["Je me réjouis d'un entretien.", "Salutations,", "Camille"])
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="chrome", headless=True)
+        page = b.new_page()
+        page.set_content(JOBUP)
+        r = navigateur._remplir_page(page, {"lettre": texte}, {}, set())
+        lettre = page.evaluate("() => document.forms[0].coverLetterText.value")
+        b.close()
+    assert len(lettre) <= 2500 and lettre.startswith("Madame, Monsieur,\n\nParagraphe 0.")
+    assert lettre.endswith("Je me réjouis d'un entretien.\n\nSalutations,\n\nCamille")
+    assert "Paragraphe 3." not in lettre and any("lettre raccourcie" in x for x in r["restants"])
 
 
 def test_word_d_abord_pdf_si_le_champ_l_exige():

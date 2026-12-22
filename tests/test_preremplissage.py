@@ -96,3 +96,69 @@ def test_lettre_en_texte_simple():
     assert "**" not in t and "*" not in t and "[" not in t
     assert "Objet : candidature au poste de Directeur-trice adjoint-e" in t
     assert "Voir mon portfolio et mes projets." in t and "- une puce" in t and "\n\n\n" not in t
+
+
+LETTRE_MD = """Anecdote : note de travail, jamais dans la lettre.
+
+---
+
+Camille Exemple
+Rue de l'Exemple 1
+1000 Ville
+camille@example.ch
+
+Entreprise SA
+2000 Autreville
+
+Ville, le 26 octobre 2026
+
+**Objet : candidature au poste de cheffe de projet**
+
+Madame, Monsieur,
+
+Premier paragraphe de la lettre.
+
+Je me réjouis de vous rencontrer.
+
+Avec mes salutations distinguées,
+
+Camille Exemple
+"""
+
+
+def test_corps_de_lettre_sans_entetes_ni_objet():
+    from jobsearch.lettre import corps_lettre
+    c = corps_lettre(LETTRE_MD)
+    assert c.startswith("Madame, Monsieur,\n\nPremier paragraphe") and c.endswith("distinguées,\n\nCamille Exemple")
+    for absent in ("Anecdote", "Rue de l'Exemple", "Entreprise SA", "26 octobre", "Objet", "camille@"):
+        assert absent not in c
+
+
+@pytest.mark.parametrize("salutation", ["Dear Hiring Team,", "Sehr geehrte Damen und Herren,", "Monsieur Exemple,",
+                                        "Madame la Directrice,", "Chère Madame,", "Gentile Signora,"])
+def test_corps_de_lettre_salutations(salutation):
+    from jobsearch.lettre import corps_lettre
+    md = "Ville, 26 October 2026\n\n**Subject: Application**\n\n%s\n\nBody.\n\nCamille" % salutation
+    assert corps_lettre(md) == "%s\n\nBody.\n\nCamille" % salutation
+
+
+def test_corps_de_lettre_sans_salutation_ni_entete():
+    from jobsearch.lettre import corps_lettre
+    # Pas de salutation reconnue : tout ce qui suit l'objet (ou la date).
+    assert corps_lettre("Ville, le 26 octobre 2026\n\nObjet : poste\n\nÀ qui de droit\n\nCorps.") \
+        == "À qui de droit\n\nCorps."
+    assert corps_lettre("Ville, le 26 octobre 2026\n\nCorps.") == "Corps."
+    # Ni date, ni objet, ni salutation : la lettre entière ; une salutation plus bas que la tête n'est pas cherchée.
+    long_ = "Un long paragraphe. " * 20
+    assert corps_lettre("Intro.\n\n%s\n\nBonjour,\n\nFin." % long_).startswith("Intro.")
+    assert corps_lettre("") == "" and corps_lettre(None) == ""
+
+
+def test_formulaire_recoit_le_corps_de_la_lettre(reg, tmp_path, monkeypatch):
+    e = annonce(reg, statut="retenue", url_postuler="https://x.ch")
+    (tmp_path / "Lettre.md").write_text(LETTRE_MD, encoding="utf-8")
+    monkeypatch.setattr(preremplissage, "_dossier", lambda reg, f: tmp_path)
+    monkeypatch.setattr(preremplissage.dmod, "mettre_a_date", lambda reg, emp: None)
+    monkeypatch.setattr(preremplissage, "documents", lambda chemin, f: {})
+    _, valeurs, _ = preremplissage.employeur(reg, e)
+    assert valeurs["lettre"].startswith("Madame, Monsieur,") and "Objet" not in valeurs["lettre"]

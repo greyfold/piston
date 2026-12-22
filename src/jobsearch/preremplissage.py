@@ -11,6 +11,7 @@ from pathlib import Path
 from . import dossier as dmod
 from .coordonnees import documents, valeurs_formulaire
 from .db import ENVOYEES
+from .lettre import corps_lettre
 
 
 class PreremplissageImpossible(Exception):
@@ -44,7 +45,7 @@ def employeur(reg, emp):
     if not chemin:
         raise PreremplissageImpossible("le dossier n'est pas prêt")
     dmod.mettre_a_date(reg, emp)                # lettre à la date du jour
-    lettre_md = _lire(chemin, "Lettre.md").split("\n---", 1)[-1]
+    lettre_md = corps_lettre(_lire(chemin, "Lettre.md"))   # un champ texte : sans adresses, date ni objet
     valeurs = valeurs_formulaire(f, _lire(chemin, "Envoi.md"), lettre_md)
     return url, valeurs, documents(chemin, f)
 
