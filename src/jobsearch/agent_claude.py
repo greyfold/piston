@@ -12,8 +12,9 @@ Tâches :
   (lien de confirmation e-mail, code, captcha) et reprendre dès confirmation ; notifier quand
   c'est prêt à vérifier pour que la personne clique elle-même sur Envoyer.
 - « pre-jobroom » : saisir les preuves Job-Room sans IA (navigateur.saisir_lot). La personne se
-  connecte d'abord à Job-Room dans « Navigateur » ; l'application saisit ensuite toutes les preuves
-  en attente (ou une seule), l'une après l'autre.
+  connecte d'abord à Job-Room dans « Navigateur », ouvert sur la page de connexion ; l'application
+  saisit et sauvegarde ensuite en arrière-plan toutes les preuves en attente (ou une seule), puis
+  notifie la fin : la personne contrôle chaque ligne avec la liste de l'application (Réglages › Job-Room).
 - « pre-reconnexion » : ouvrir un portail enregistré et y reconnecter le compte du trousseau
   dans le Chrome de la machine virtuelle.
 
@@ -305,6 +306,10 @@ def preparer(reg, tache, type_, empreinte):
     permis = ([p["empreinte"] for p in contenu.get("preuves", [])] if type_ in ("jobroom", "pre-jobroom")
               else [empreinte])
     reg.poser_meta("tache_%d_permis" % int(tache), json.dumps(permis))
+    if type_ == "pre-jobroom":
+        # Ce que l'application saisit dans Job-Room, gardé pour la liste à contrôler (jamais relu dans le partage).
+        reg.poser_meta("tache_%d_valeurs" % int(tache), json.dumps(
+            {p["empreinte"]: p["valeurs"] for p in contenu.get("preuves", [])}, ensure_ascii=False))
     reg.commit()
     return contenu
 
@@ -433,9 +438,11 @@ def relever(reg):
             continue
         cle = "tache_%d_lus" % t["id"]
         lus = int(reg.meta(cle) or 0)
+        valeurs = {}
         if t["type"] in ("jobroom", "pre-jobroom"):
             try:
                 permis = set(json.loads(reg.meta("tache_%d_permis" % t["id"]) or "[]"))
+                valeurs = json.loads(reg.meta("tache_%d_valeurs" % t["id"]) or "{}")
             except ValueError:
                 permis = set()
         else:
@@ -444,6 +451,7 @@ def relever(reg):
         formulaire = _est_postulation(t["type"])
         apres = []                                   # ce qui ouvre sa propre connexion à la base : après le commit
         signale = False                              # envoi signalé : la suite de la session n'y change rien
+        fin = None                                   # fin d'une saisie Job-Room : après ses preuves (voir plus bas)
         for ligne in lignes[lus:]:
             try:
                 e = json.loads(ligne)
@@ -452,7 +460,11 @@ def relever(reg):
             if not isinstance(e, dict):
                 continue
             if e.get("type") == "etat" and e.get("etat") in ETATS_SESSION and not signale:
-                noter(reg, t["id"], e["etat"], (e.get("message") or None) and str(e["message"])[:300])
+                message = (e.get("message") or None) and str(e["message"])[:300]
+                if t["type"] == "pre-jobroom" and e["etat"] in TERMINAUX:
+                    fin = (e["etat"], message)
+                else:
+                    noter(reg, t["id"], e["etat"], message)
             elif e.get("type") == "jalon" and formulaire and t.get("empreinte"):
                 texte = str(e.get("texte") or "").strip()[:240]
                 if not texte:
@@ -481,7 +493,12 @@ def relever(reg):
                     else:
                         reg.noter(t["empreinte"], "postulation · connecté au compte %s" % cible)
             elif e.get("type") == "jobroom_fait" and t["type"] == "pre-jobroom" and e.get("empreinte") in permis:
-                apres.append((preremplissage.noter_preuve, (e["empreinte"], bool(e.get("manuel")))))
+                apres.append((preremplissage.noter_preuve, (e["empreinte"], bool(e.get("manuel")),
+                                                            valeurs.get(e["empreinte"]))))
+            elif e.get("type") == "jobroom_a_completer" and t["type"] == "pre-jobroom" and e.get("empreinte") in permis:
+                raison = " ".join(str(e.get("raison") or "").split())[:200]
+                reg.noter(e["empreinte"], "Job-Room : preuve pas sauvegardée par l'application%s. "
+                          "Saisis-la toi-même, puis « Saisie faite »." % (" (%s)" % raison if raison else ""))
             elif e.get("type") == "jobroom_connecte" and jobroom:
                 reg.poser_meta(META_JOBROOM_CONNECTE, maintenant())
             elif e.get("type") == "jobroom_doublon" and jobroom and e.get("empreinte") in permis:
@@ -510,6 +527,9 @@ def relever(reg):
         reg.commit()
         for f, args in apres:
             f(*args)
+        if fin:
+            # Les preuves sont notées avant la fin : la saisie suivante, démarrée par la fin, ne les reprend pas.
+            noter(reg, t["id"], *fin)
         if (lire(reg, t["id"]) or {}).get("etat") in TERMINAUX:
             purger(t["id"])
     _balayer(reg)
@@ -588,6 +608,11 @@ def noter(reg, tache, etat, message=None):
     elif etat == "envoi_a_confirmer":
         texte = message or "La page semble confirmer l'envoi : vérifie, puis « Marquer envoyée »."
         notifier("Candidature envoyée ?", texte, lien=annonce, bouton="Vérifier")
+    elif etat == "fait" and t["type"] == "pre-jobroom" and message and "saisie(s)" in message:
+        # La saisie a tourné en arrière-plan : un seul message à la fin, qui ouvre la liste à contrôler.
+        texte = "%s%s. Compare chaque ligne de Job-Room avec le détail de l'application, puis envoie le mois " \
+                "à l'ORP toi-même." % (message[:1].upper(), message[1:])
+        notifier("Job-Room : saisie terminée", texte, lien="/jobroom#controle", bouton="Contrôler")
     elif etat == "arret":
         notifier("%s : arrêté" % sujet, message or "Voir le tableau de bord.", urgent=True, lien=annonce,
                  bouton="Voir")

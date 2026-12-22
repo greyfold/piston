@@ -5,8 +5,8 @@ emploi en Suisse : sourcing quotidien (Job-Room, jobup, jobs.ch, pages carrière
 LinkedIn par Apify), registre local, pré-tri, note d'adéquation et dossiers de candidature
 écrits avec l'IA de la personne (Claude, Codex, Antigravity ou Grok), suivi des relances.
 Les preuves Job-Room (pour l'ORP) sont au choix, proposées à l'accueil avec l'objectif de postulations : dès
-qu'une candidature est marquée envoyée, la personne se connecte à Job-Room dans le navigateur intégré, puis
-l'application y saisit la preuve. Les changements de chaque version sont dans `CHANGELOG.md`.
+qu'une candidature est marquée envoyée, Job-Room s'ouvre sur sa page de connexion dans le navigateur intégré ;
+la personne s'y connecte, puis l'application saisit la preuve en arrière-plan et l'invite à la contrôler. Les changements de chaque version sont dans `CHANGELOG.md`.
 
 Tout tourne dans l'application. Elle embarque son Python, ses dépendances et son code ; le moteur
 d'IA et Google Chrome tournent dans sa machine virtuelle (Lima sur Mac, une distribution WSL2 dédiée
@@ -352,14 +352,16 @@ posée dans la VM à la fin de l'installation (`vm.code_installe`) et rendue par
 objectif de postulations, et s'éteint s'il est retiré) : « Marquer envoyée » (`agent_claude.apres_envoi`) lance
 la tâche `pre-jobroom` et mène à la page Navigateur ; Chrome occupé, elle attend en file. « Saisir dans
 Job-Room » relance une saisie manquée. La tâche, sans IA (`navigateur.saisir_lot`, dans la VM par `preremplir_vm.py`). Elle ouvre Job-Room
-dans le Chrome de la VM et mène à la page **Navigateur**, où la personne se connecte elle-même (eIAM, AGOV :
-20 minutes au plus ; le mot de passe ne passe jamais par l'application). Ensuite, pour chaque preuve en attente :
-anti-doublon sur la liste « Recherches d'emploi » (même employeur et même poste), remplissage, puis relecture :
-l'application ne clique jamais « Sauvegarder », la personne relit, corrige au besoin et sauvegarde elle-même
-(15 minutes au plus par preuve), et la suite reprend. Enfin la ligne doit
-apparaître une seule fois dans la liste. La VM note `jobroom_connecte`, `jobroom_fait` et `jobroom_doublon` ;
-le Mac les vérifie (annonces confiées à la tâche seulement) avant de toucher la base. L'envoi du formulaire du
-mois à l'ORP reste à la personne.
+dans le Chrome de la VM, clique son bouton « Connexion » et mène à la page **Navigateur**, où la personne se
+connecte elle-même (eIAM, AGOV : 20 minutes au plus ; le mot de passe ne passe jamais par l'application). La
+suite tourne en arrière-plan, pour chaque preuve en attente : anti-doublon sur la liste « Recherches d'emploi »
+(même employeur et même poste), remplissage, un seul clic sur « Sauvegarder », puis la ligne doit apparaître une
+seule fois dans la liste (sinon tout s'arrête). Une preuve incomplète ou refusée par Job-Room n'est pas
+sauvegardée : elle reste à saisir par la personne, la suivante est tentée. La VM note `jobroom_connecte`,
+`jobroom_fait`, `jobroom_doublon` et `jobroom_a_completer` ; le Mac les vérifie (annonces confiées à la tâche
+seulement) avant de toucher la base, garde ce qui a été tapé (`extra.jobroom_controle`) et, à la fin, envoie un
+seul message qui ouvre Réglages › Job-Room : la liste à contrôler, avec le détail de chaque preuve saisie, où la
+personne compare avec Job-Room et clique « C'est bon ». L'envoi du formulaire du mois à l'ORP reste à la personne.
 
 « Se connecter » (page IA) lance la connexion du moteur dans la VM (`claude auth login`,
 `codex login --device-auth`, Antigravity, `grok login --device-code`) : les identifiants y restent.
