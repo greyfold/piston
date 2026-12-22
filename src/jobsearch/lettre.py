@@ -177,10 +177,11 @@ def corps_lettre(lettre):
     long_ = next((k for k, b in enumerate(blocs) if len(b) > 300), len(blocs))
     tete = blocs[:min(long_, 30)]           # la tête s'arrête au premier vrai paragraphe
     nu = lambda b: re.sub(r"[*_#`>]", "", b).strip()
-    i = next((k for k, b in enumerate(tete) if len(nu(b)) <= 90 and "\n" not in b and _SALUTATION.match(nu(b))), None)
-    if i is None:
-        fins = [k for k, b in enumerate(tete) if _OBJET.match(nu(b)) or any(est_ligne_date(nu(l)) for l in b.split("\n"))]
-        i = fins[-1] + 1 if fins else 0
+    fins = [k for k, b in enumerate(tete) if _OBJET.match(nu(b)) or any(est_ligne_date(nu(l)) for l in b.split("\n"))]
+    apres = fins[-1] + 1 if fins else 0
+    saluts = [k for k, b in enumerate(tete) if len(nu(b)) <= 90 and "\n" not in b and _SALUTATION.match(nu(b))]
+    # La salutation qui suit la date et l'objet : un destinataire sur une ligne (« Madame Dupont ») les précède.
+    i = next((k for k in saluts if k >= apres), saluts[0] if saluts else apres)
     return "\n\n".join(blocs[i:])
 
 
