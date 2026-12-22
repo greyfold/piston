@@ -26,3 +26,11 @@ plateformes/*/app/gen/
 
 # Vidéos de présentation (brag) : produites à part, jamais dans le dépôt
 brag-output*/
+
+# Restes de compilation des apps mobiles (Gradle, XcodeGen) : jamais dans le dépôt
+plateformes/android/**/build/
+plateformes/android/.gradle/
+plateformes/android/.kotlin/
+plateformes/android/local.properties
+plateformes/ios/*.xcodeproj/
+plateformes/ios/build/
