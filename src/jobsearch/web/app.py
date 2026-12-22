@@ -1483,21 +1483,41 @@ def offres_ajouter(request: Request):
 @app.post("/offres/ajouter", response_class=HTMLResponse)
 def offres_ajouter_enregistrer(request: Request, url: str = Form(""), texte: str = Form(""), entreprise: str = Form(""),
                                titre: str = Form(""), lieu: str = Form(""), evaluer: str = Form("")):
-    """Une annonce trouvée ailleurs : ingérée sans doublon, notée en arrière-plan, à trancher."""
+    """Une annonce trouvée ailleurs : ingérée sans doublon et retenue d'office (rien à trancher : l'ajouter, c'est
+    l'avoir choisie) ; sa note se calcule en arrière-plan, puis son dossier se prépare. Tant que le tri n'est pas
+    ouvert (profil incomplet), elle attend seulement sa note."""
     saisi = {"url": url, "texte": texte, "entreprise": entreprise, "titre": titre, "lieu": lieu,
              "evaluer": evaluer or "0"}
     reg = _reg()
     try:
-        r = ajout.ajouter(reg, url, texte, entreprise, titre, lieu)
-        msg = r["message"]
-        if evaluer and ajout.a_evaluer(reg, r["empreinte"]):
-            ajout.evaluer_en_tache(r["empreinte"])
-            msg += " Évaluation en cours (une à deux minutes)."
+        r = ajout.ajouter(reg, url, texte, entreprise, titre, lieu, retenir=not _refus_retenir(profil_mod.charger()))
+        msg, emp = r["message"], r["empreinte"]
+        faire_dossier = r["retenue"] and any(f["empreinte"] == emp for f in dossier.a_produire(reg))
+        lancer = (lambda: dossier.produire_en_tache(emp)) if faire_dossier else None
+        if evaluer and ajout.a_evaluer(reg, emp):
+            ajout.evaluer_en_tache(emp, puis=lancer)
+            msg += " Évaluation en cours (une à deux minutes)" + (", puis le dossier." if lancer else ".")
+        elif lancer:
+            try:
+                dossier.produire_en_tache(emp, reg)
+                msg += " Le dossier se prépare (notification à la fin)."
+            except evaluation.EvaluationImpossible as e:
+                msg += " Dossier impossible : %s." % e
     except ajout.AjoutRefuse as e:
         return page(request, "ajout.html", saisi=saisi, manque=e.manque, msg="Refusé : %s." % e, ok=False)
     finally:
         reg.fermer()
-    return RedirectResponse("/annonce/%s?msg=%s&ok=1#evaluation" % (r["empreinte"], quote(msg)), status_code=303)
+    return RedirectResponse("/annonce/%s?msg=%s&ok=1#evaluation" % (emp, quote(msg)), status_code=303)
+
+
+def _refus_retenir(p):
+    """Ce qui empêche encore de retenir une annonce (le tri, puis postuler, pas encore ouverts), ou None."""
+    if not profil_mod.peut_trancher(p):
+        return "renseigne d'abord ton parcours et ce qui compte pour toi"
+    if profil_mod.progressif(p) and not profil_mod.fonctions(p, ia_connectee())["postuler"]:
+        manque = profil_mod.fonctions(p, ia_connectee())["manque"]["postuler"]
+        return "pour postuler, il reste : %s" % ", ".join(l[:1].lower() + l[1:] for _, l, _ in manque)
+    return None
 
 
 @app.get("/offres/spontanee", response_class=HTMLResponse)
@@ -1512,13 +1532,7 @@ def offres_spontanee_enregistrer(request: Request, entreprise: str = Form(""), p
     """Une candidature spontanée : un employeur sans annonce, retenu d'office ; le dossier démarre tout de suite."""
     saisi = {"entreprise": entreprise, "poste": poste, "lieu": lieu, "site": site, "contact": contact,
              "envoi": envoi, "pourquoi": pourquoi, "langue": langue}
-    p = profil_mod.charger()
-    refus = None
-    if not profil_mod.peut_trancher(p):
-        refus = "renseigne d'abord ton parcours et ce qui compte pour toi"
-    elif profil_mod.progressif(p) and not profil_mod.fonctions(p, ia_connectee())["postuler"]:
-        manque = profil_mod.fonctions(p, ia_connectee())["manque"]["postuler"]
-        refus = "pour postuler, il reste : %s" % ", ".join(l[:1].lower() + l[1:] for _, l, _ in manque)
+    refus = _refus_retenir(profil_mod.charger())
     if refus:
         return page(request, "spontanee.html", saisi=saisi, msg="Refusé : %s." % refus, ok=False)
     reg = _reg()

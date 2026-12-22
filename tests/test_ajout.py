@@ -1,6 +1,7 @@
 """Une annonce ajoutée à la main : lien de plateforme, page quelconque, texte collé."""
 
 import re
+from urllib.parse import unquote
 
 import httpx
 import pytest
@@ -42,7 +43,8 @@ def test_lien_job_room_par_la_route(reg):
     url = "https://www.job-room.ch/job-detail/%s" % brut["id"]
     r = ajout.ajouter(reg, url, client=client({"/jobAdvertisements/": brut}))
     f = reg.get(r["empreinte"])
-    assert r["nouvelle"] and f["statut"] == "nouvelle"
+    # Rien à trancher : l'avoir ajoutée, c'est l'avoir choisie.
+    assert r["nouvelle"] and r["retenue"] and f["statut"] == "retenue" and "retenue" in r["message"]
     assert f["sources"] == ["job-room"] and f["ids_source"] == ["job-room:%s" % brut["id"]]
     assert f["texte_origine"] == "plateforme" and f["extra"]["ajout_manuel"]
     assert any("ajoutée à la main · route job-room" in j["texte"] for j in reg.journal(r["empreinte"]))
@@ -106,21 +108,44 @@ def test_linkedin_demande_le_texte(reg):
 def test_le_pre_tri_n_ecarte_pas_une_annonce_choisie(reg):
     r = ajout.ajouter(reg, texte=TEXTE, entreprise="Exemple SA", titre="Senior Software Engineer")
     f = reg.get(r["empreinte"])
-    assert f["statut"] == "nouvelle" and r["pre_tri"]
+    assert f["statut"] == "retenue" and r["pre_tri"]
     assert "Le pré-tri l'aurait écartée" in r["message"]
     assert any("aurait été écartée" in j["texte"] for j in reg.journal(r["empreinte"]))
 
 
-def test_annonce_ecartee_par_le_pre_tri_remise_a_trancher(reg):
+def test_annonce_ecartee_par_le_pre_tri_retenue(reg):
     e = annonce(reg, entreprise="Exemple SA", titre="Product Manager", statut="C", passe_ecart=1, motif="Hors région")
     r = ajout.ajouter(reg, texte=TEXTE, entreprise="Exemple SA", titre="Product Manager")
-    assert r["empreinte"] == e and reg.get(e)["statut"] == "nouvelle" and "remise à trancher" in r["message"]
+    f = reg.get(e)
+    assert r["empreinte"] == e and r["retenue"] and f["statut"] == "retenue"
+    assert f["motif"] is None and f["passe_ecart"] is None and "« non »" in r["message"]
+    assert any("était écartée : Hors région" in j["texte"] for j in reg.journal(e))
 
 
-def test_pas_go_de_la_personne_respecte(reg):
-    e = annonce(reg, entreprise="Exemple SA", titre="Product Manager", statut="C", passe_ecart=3, motif="Pas go")
+def test_tri_pas_encore_ouvert_remise_a_trancher(reg):
+    # Profil incomplet (tri fermé) : rien n'est retenu, l'annonce écartée revient seulement à trancher.
+    e = annonce(reg, entreprise="Exemple SA", titre="Product Manager", statut="C", passe_ecart=1, motif="Hors région")
+    r = ajout.ajouter(reg, texte=TEXTE, entreprise="Exemple SA", titre="Product Manager", retenir=False)
+    assert r["empreinte"] == e and not r["retenue"] and reg.get(e)["statut"] == "nouvelle"
+    assert "remise à trancher" in r["message"]
+    r = ajout.ajouter(reg, texte=TEXTE, entreprise="Autre SA", titre="Product Manager", retenir=False)
+    assert reg.get(r["empreinte"])["statut"] == "nouvelle" and not r["retenue"]
+
+
+@pytest.mark.parametrize("statut", ["nouvelle", "A", "B", "C"])
+def test_deja_au_registre_retenue(reg, statut):
+    # Même une annonce dite « non » plus tôt : l'ajouter à nouveau est la décision la plus récente.
+    e = annonce(reg, entreprise="Exemple SA", titre="Product Manager", statut=statut, passe_ecart=3 if statut == "C" else None)
     r = ajout.ajouter(reg, texte=TEXTE, entreprise="Exemple SA", titre="Product Manager")
-    assert r["empreinte"] == e and reg.get(e)["statut"] == "C" and "statut « C »" in r["message"]
+    assert r["empreinte"] == e and r["retenue"] and reg.get(e)["statut"] == "retenue" and not r["nouvelle"]
+
+
+@pytest.mark.parametrize("statut", ["retenue", "candidature", "entretien", "refus"])
+def test_candidature_engagee_inchangee(reg, statut):
+    e = annonce(reg, entreprise="Exemple SA", titre="Product Manager", statut=statut)
+    r = ajout.ajouter(reg, texte=TEXTE, entreprise="Exemple SA", titre="Product Manager")
+    assert r["empreinte"] == e and not r["retenue"] and reg.get(e)["statut"] == statut
+    assert "rien n'est dupliqué" in r["message"]
 
 
 def test_decouper_garde_le_texte_si_les_bornes_manquent():
@@ -151,12 +176,47 @@ def test_page_et_formulaire(web, reg):
                  follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/annonce/")
     reg.cx.rollback()
-    assert reg.stats()["par_statut"] == {"nouvelle": 1}
+    assert reg.stats()["par_statut"] == {"retenue": 1}
     refus = web.post("/offres/ajouter", data={"texte": TEXTE, "lieu": "Morges"})
     assert refus.status_code == 200 and "Refusé" in refus.text and "Morges" in refus.text
     # Le refus n'ouvre que ce qui manque : le texte pour un lien LinkedIn, l'employeur et l'intitulé sinon.
     refus = web.post("/offres/ajouter", data={"url": "https://www.linkedin.com/jobs/view/1"}).text
     assert "Refusé" in refus and 'id="ajout-annonce-bloc-texte">' in refus and 'name="entreprise"' not in refus
+
+
+def test_ajout_retenu_puis_evaluation_puis_dossier(web, reg, monkeypatch):
+    # Rien à trancher : la note se calcule, puis le dossier se prépare, sans autre clic.
+    from jobsearch import dossier
+    from jobsearch.web import app as appmod
+    lances, evaluees = [], []
+    monkeypatch.setattr(dossier, "produire_en_tache", lambda emp, reg=None: lances.append(emp))
+    monkeypatch.setattr(ajout, "a_evaluer", lambda reg, emp: True)
+    monkeypatch.setattr(ajout, "evaluer_en_tache", lambda emp, puis=None: (evaluees.append(emp), puis and puis()))
+    monkeypatch.setattr(appmod, "_refus_retenir", lambda p: None)
+    r = web.post("/offres/ajouter", data={"texte": TEXTE, "entreprise": "Exemple SA", "titre": "Product Manager",
+                                          "evaluer": "1"}, follow_redirects=False)
+    reg.cx.rollback()
+    e = r.headers["location"].split("/annonce/")[1].split("?")[0]
+    assert reg.get(e)["statut"] == "retenue" and evaluees == [e] and lances == [e]
+    assert "puis le dossier" in unquote(r.headers["location"])
+    # Sans évaluation à faire, le dossier part tout de suite.
+    monkeypatch.setattr(ajout, "a_evaluer", lambda reg, emp: False)
+    autre = TEXTE.replace("Exemple SA", "Autre SA").replace("Lausanne", "Sion")
+    r = web.post("/offres/ajouter", data={"texte": autre, "entreprise": "Autre SA", "titre": "Data Analyst",
+                                          "evaluer": "1"}, follow_redirects=False)
+    assert len(lances) == 2 and len(evaluees) == 1 and "dossier se prépare" in unquote(r.headers["location"])
+
+
+def test_ajout_tri_ferme_reste_a_trancher(web, reg, monkeypatch):
+    from jobsearch import dossier
+    from jobsearch.web import app as appmod
+    lances = []
+    monkeypatch.setattr(dossier, "produire_en_tache", lambda emp, reg=None: lances.append(emp))
+    monkeypatch.setattr(appmod, "_refus_retenir", lambda p: "renseigne d'abord ton parcours")
+    web.post("/offres/ajouter", data={"texte": TEXTE, "entreprise": "Exemple SA", "titre": "Product Manager"},
+             follow_redirects=False)
+    reg.cx.rollback()
+    assert reg.stats()["par_statut"] == {"nouvelle": 1} and not lances
 
 
 def test_evaluation_en_cours_affichee(web, reg):

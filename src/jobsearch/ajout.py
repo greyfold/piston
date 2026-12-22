@@ -1,9 +1,10 @@
 """Une annonce ajoutée à la main : un lien collé, ou le texte de l'annonce.
 
 Elle suit le même chemin qu'une annonce du passage : ingestion sans doublon
-(ingest.py), puis note d'adéquation par le moteur IA (evaluation.py), et elle
-attend la décision dans « À trancher ». Seul le pré-tri mécanique ne l'écarte
-pas : la personne l'a choisie. Ce qu'il en aurait dit est noté au journal.
+(ingest.py), puis note d'adéquation par le moteur IA (evaluation.py). Mais elle
+ne passe pas par « À trancher » : l'avoir ajoutée, c'est l'avoir choisie. Elle est
+retenue d'office (oui), et son dossier se prépare après la note. Le pré-tri ne
+l'écarte pas ; ce qu'il en aurait dit est noté au journal.
 
 D'où vient le texte :
 - un lien Job-Room, jobup ou jobs.ch : la route de la plateforme, comme le passage
@@ -29,7 +30,7 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from pydantic import BaseModel, Field
 
 from . import doublons, evaluation, ingest, prefilter
-from .db import Registre, aujourdhui
+from .db import LIBELLES_STATUT, Registre, aujourdhui
 from .sources.base import Annonce, Client, RouteCassee
 
 SOURCE = "ajout-manuel"
@@ -42,6 +43,9 @@ _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 # Paramètres de suivi (campagnes, clics, site d'origine) : retirés du lien gardé.
 _SUIVI = re.compile(r"^(utm_\w+|gclid|gbraid|wbraid|fbclid|msclkid|mc_cid|mc_eid|_hsenc|_hsmi|igbtracker|referer|"
                     r"referrer|trk|trackingid|refid|li_fat_id|ga_\w+|_ga|_gl|inv)$", re.I)
+# Statuts qu'un ajout fait passer à oui : à trancher, peut-être, non (écartée). Une candidature déjà
+# retenue, envoyée ou finie, comme un doublon, ne bouge pas.
+A_RETENIR = ("nouvelle", "A", "B", "C", "expiree")
 _SANS_LECTURE = {"linkedin.com": "LinkedIn", "indeed.com": "Indeed", "indeed.ch": "Indeed"}
 
 # Annonces dont l'évaluation tourne en arrière-plan (processus du tableau de bord).
@@ -253,8 +257,10 @@ def preparer(url="", texte="", entreprise="", titre="", lieu="", client=None, c=
 # --- Ajout ---------------------------------------------------------------------------
 
 
-def ajouter(reg, url="", texte="", entreprise="", titre="", lieu="", client=None, c=None):
-    """Ajoute l'annonce au registre. Renvoie {empreinte, nouvelle, statut, pre_tri, message}."""
+def ajouter(reg, url="", texte="", entreprise="", titre="", lieu="", client=None, c=None, retenir=True):
+    """Ajoute l'annonce au registre, retenue d'office (`retenir`) : rien à trancher, l'ajout est la décision.
+    Renvoie {empreinte, nouvelle, statut, retenue, pre_tri, message}. Sans `retenir` (le tri n'est pas
+    encore ouvert), elle attend « À trancher » comme avant."""
     a, origine = preparer(url, texte, entreprise, titre, lieu, client, c)
     bilan = ingest.ingerer(reg, [a])
     emp = (bilan["nouvelles"] + bilan["reapparues"] + bilan["revues"])[0]
@@ -277,12 +283,10 @@ def ajouter(reg, url="", texte="", entreprise="", titre="", lieu="", client=None
                     "message": "Même poste déjà au registre : %s. Rien n'est dupliqué, l'annonce ajoutée "
                                "rejoint cette fiche." % doublons.decrire(g)}
 
-    remise =f["statut"] == "C" and f.get("passe_ecart") in (0, 1)
-    if remise:                                # écartée par le pré-tri, voulue par la personne
-        reg.maj(emp, statut="nouvelle", passe_ecart=None, motif=None, limite=False)
-        reg.noter(emp, "remise à trancher : ajoutée à la main (était écartée : %s)" % (f.get("motif") or "pré-tri"))
+    ancien = f["statut"]
+    ecartee_pre_tri = ancien == "C" and f.get("passe_ecart") in (0, 1)
     regle = None
-    if nouvelle or remise or f["statut"] == "nouvelle":
+    if nouvelle or ecartee_pre_tri or ancien == "nouvelle":
         # Le pré-tri ne l'écarte pas : ce qu'il en aurait dit est seulement noté.
         if f.get("langue") is None and f.get("texte"):
             f["langue"] = prefilter.langue(f["texte"])
@@ -292,16 +296,44 @@ def ajouter(reg, url="", texte="", entreprise="", titre="", lieu="", client=None
             reg.noter(emp, "pré-tri · aurait été écartée (passe %s · %s) · gardée : ajoutée à la main"
                       % (regle["passe"], regle["motif"]))
     reg.commit()
+
+    retenue, refus = False, None
+    if retenir and ancien in A_RETENIR:
+        retenue, refus = _retenir(reg, emp, f)
+    elif ecartee_pre_tri:                     # tri pas encore ouvert : elle revient seulement à trancher
+        reg.maj(emp, statut="nouvelle", passe_ecart=None, motif=None, limite=False)
+        reg.noter(emp, "remise à trancher : ajoutée à la main (était écartée : %s)" % (f.get("motif") or "pré-tri"))
+        reg.commit()
     statut = reg.get(emp)["statut"]
+
     if nouvelle:
-        msg = "Annonce ajoutée : %s — %s." % (f["entreprise"], f["titre"])
-    elif remise:
+        msg = "Annonce ajoutée%s : %s — %s." % (" et retenue" if retenue else "", f["entreprise"], f["titre"])
+    elif retenue:
+        msg = "Annonce déjà au registre (« %s ») : retenue." % LIBELLES_STATUT.get(ancien, ancien)
+    elif ecartee_pre_tri and statut == "nouvelle":
         msg = "Annonce déjà vue, écartée par le pré-tri : remise à trancher."
     else:
-        msg = "Annonce déjà au registre (statut « %s ») : rien n'est dupliqué." % statut
+        msg = "Annonce déjà au registre (statut « %s ») : rien n'est dupliqué." % LIBELLES_STATUT.get(statut, statut)
+    if refus:
+        msg += " Pas retenue : %s" % refus
     if regle:
-        msg += " Le pré-tri l'aurait écartée (%s) ; elle reste à trancher." % regle["motif"]
-    return {"empreinte": emp, "nouvelle": nouvelle, "statut": statut, "pre_tri": regle, "message": msg}
+        msg += " Le pré-tri l'aurait écartée (%s) : gardée, puisque tu l'as choisie." % regle["motif"]
+    return {"empreinte": emp, "nouvelle": nouvelle, "statut": statut, "retenue": retenue, "pre_tri": regle,
+            "message": msg}
+
+
+def _retenir(reg, emp, f):
+    """Oui donné d'office : l'avoir ajoutée, c'est l'avoir choisie. Rend (retenue, raison du refus)."""
+    from . import actions
+    try:
+        actions.appliquer(reg, emp, "go", {"note": "ajoutée à la main"})
+    except actions.ActionRefusee as e:     # même poste déjà engagé sous une autre fiche
+        return False, str(e)
+    if f["statut"] == "C":                    # écartée (pré-tri, IA ou non d'avant) : le motif ne vaut plus
+        reg.maj(emp, passe_ecart=None, motif=None, limite=False)
+        reg.noter(emp, "retenue : ajoutée à la main (était écartée : %s)" % (f.get("motif") or "non"))
+        reg.commit()
+    return True, None
 
 
 def a_evaluer(reg, emp):
