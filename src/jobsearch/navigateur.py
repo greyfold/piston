@@ -6,7 +6,13 @@ et aux portails des employeurs, les sessions restent dans le profil de la VM (le
 celui des sessions Claude). La plateforme ouvre son propre onglet, remplit ce qu'elle
 reconnaît et affiche en haut de la page ce qui est fait et ce qui reste. Elle continue à
 remplir au fil des étapes (portails en plusieurs pages) jusqu'à ce que la personne ferme
-l'onglet.
+l'onglet, que l'envoi soit constaté ou que le temps imparti soit écoulé.
+
+Une tâche terminée ferme toujours ses onglets : celui qu'elle a ouvert, ceux que ses pages ont
+ouverts et tout onglet apparu pendant qu'elle tenait Chrome (une connexion faite dans un autre
+onglet). Chrome reste ouvert, sur un onglet vide s'il n'en reste aucun : sous Linux, il quitte
+avec sa dernière fenêtre. Les sessions d'IA ont la même règle, appliquée par mcp_vm.py à la fin
+de la session (`onglets_ouverts`, `fermer_onglets_depuis`).
 
 Ce qu'elle ne fait jamais : cliquer Envoyer, Soumettre, Postuler ou
 Sauvegarder (la preuve Job-Room remplie, la personne la relit et clique « Sauvegarder » elle-même ;
@@ -28,6 +34,7 @@ from .config import DATA
 
 PORT_DEVTOOLS = 9222                # le Chrome de la VM (vm.py), sur 127.0.0.1 de la VM
 DUREE_MAX_S = 45 * 60
+FERMETURE_APRES_S = 8              # le temps de lire le dernier bandeau, puis les onglets de la tâche se ferment
 JOBROOM = "https://www.job-room.ch/"
 
 # Clé de valeur → motif cherché dans l'étiquette, le nom, l'identifiant, le placeholder…
@@ -188,6 +195,7 @@ class Onglets:
 
     def __init__(self, ctx):
         self.ctx, self._pages = ctx, []
+        self._avant = list(ctx.pages)              # les onglets d'avant la tâche, qu'elle ne ferme pas
         ctx.on("page", self._nouvelle)
 
     def _nouvelle(self, page):
@@ -207,11 +215,68 @@ class Onglets:
         return pg
 
     def close(self):
-        for pg in self.pages:
+        """Ferme les onglets de la tâche : les siens, ceux que ses pages ont ouverts et tout onglet
+        apparu depuis son début. S'il n'en restait aucun autre, un onglet vide garde Chrome ouvert."""
+        try:
+            restants = [pg for pg in self._avant if not pg.is_closed()]
+            a_fermer = [pg for pg in self.ctx.pages if pg not in restants]
+        except Exception:
+            restants, a_fermer = [], self.pages
+        if a_fermer and not restants:
+            try:
+                self.ctx.new_page()
+            except Exception:
+                pass
+        for pg in a_fermer:
             try:
                 pg.close()
             except Exception:
                 pass
+
+
+def _cdp(adresse, chemin, methode="GET"):
+    """Un appel à l'interface HTTP de DevTools du Chrome de la VM ; sa réponse JSON, ou None."""
+    import json
+    import urllib.request
+    with urllib.request.urlopen(urllib.request.Request(adresse + chemin, method=methode), timeout=5) as r:
+        corps = r.read()
+    try:
+        return json.loads(corps)
+    except ValueError:
+        return None
+
+
+def onglets_ouverts(adresse=None):
+    """Les identifiants des onglets ouverts dans le Chrome de la VM."""
+    if adresse is None:
+        from .vm.invite import adresse_devtools
+        adresse = adresse_devtools()
+    return {c["id"] for c in (_cdp(adresse, "/json/list") or []) if c.get("type") == "page" and c.get("id")}
+
+
+def fermer_onglets_depuis(avant, adresse=None):
+    """Ferme les onglets ouverts depuis le relevé `avant` (onglets_ouverts). S'il n'en restait aucun
+    autre, un onglet vide garde Chrome ouvert. Renvoie le nombre d'onglets fermés."""
+    if adresse is None:
+        from .vm.invite import adresse_devtools
+        adresse = adresse_devtools()
+    actuels = onglets_ouverts(adresse)
+    a_fermer = actuels - set(avant)
+    if not a_fermer:
+        return 0
+    if not actuels - a_fermer:
+        try:
+            _cdp(adresse, "/json/new?about:blank", "PUT")
+        except Exception:
+            pass
+    fermes = 0
+    for ident in sorted(a_fermer):
+        try:
+            _cdp(adresse, "/json/close/" + ident)
+            fermes += 1
+        except Exception:
+            pass
+    return fermes
 
 
 def _ouvrir(p):
@@ -363,74 +428,84 @@ def _journal(texte):
 
 
 def preremplir_employeur(url, valeurs, docs, journal=_journal, a_l_envoi=None):
-    """Ouvre le formulaire de l'employeur et le pré-remplit jusqu'à fermeture de la fenêtre.
+    """Ouvre le formulaire de l'employeur et le pré-remplit jusqu'à la fin de la tâche : onglets fermés par
+    la personne, envoi constaté ou DUREE_MAX_S écoulée. Les onglets de la tâche se ferment alors, quoi qu'il arrive.
     `a_l_envoi(url)` est appelé une fois quand une page semble confirmer l'envoi ; il ne note rien : la personne confirme."""
     from playwright.sync_api import sync_playwright
     verrou = _verrou()
     try:
         with sync_playwright() as p:
             ctx = _ouvrir(p)
-            page = ctx.pages[0] if ctx.pages else ctx.new_page()
-            page.goto(url, wait_until="domcontentloaded", timeout=60000)
-            debut, fichiers, remplis = time.monotonic(), set(), set()
-            cookies_faits, envoyee, message_envoi = False, False, ""
-            while time.monotonic() - debut < DUREE_MAX_S:
-                if not ctx.pages:
-                    break
-                page = ctx.pages[-1]
-                if not envoyee and _etat_envoi(page):
-                    envoyee = True
-                    journal("%s | candidature envoyée : %s" % (dt.datetime.now().strftime("%H:%M:%S"), page.url[:120]))
-                    try:
-                        message_envoi = a_l_envoi(page.url) if a_l_envoi else ""
-                    except Exception as e:
-                        message_envoi = "Mise à jour du tableau de bord impossible : %s" % e
-                if envoyee:
-                    _bandeau(page, "La candidature semble envoyée", [message_envoi or "Confirme dans l'application : « Marquer envoyée ».",
-                             "Ensuite : la preuve Job-Room (bouton « Pré-remplir » dans le tableau de bord).",
-                             "Tu peux fermer cette fenêtre."])
-                    time.sleep(2)
-                    continue
-                try:
-                    if not cookies_faits:
-                        cookies_faits = _refuser_cookies(page)
-                    r = _remplir_page(page, valeurs, docs, fichiers)
-                except Exception:
-                    time.sleep(2)
-                    continue
-                nouveaux = set(r["remplis"]) - remplis
-                remplis.update(r["remplis"])
-                etat_page = (page.url, tuple(sorted(set(r["restants"]))), r["mdp"], r["captcha"])
-                if nouveaux or etat_page != getattr(preremplir_employeur, "_dernier", None):
-                    preremplir_employeur._dernier = etat_page
-                    journal("%s | page %s | nouveaux : %s | mot de passe : %s | captcha : %s | restants : %s" % (
-                        dt.datetime.now().strftime("%H:%M:%S"), page.url[:90], ", ".join(sorted(nouveaux)) or "-",
-                        r["mdp"], r["captcha"], "; ".join(sorted(set(r["restants"])))[:200] or "-"))
-                lignes = ["Rempli : " + (", ".join(sorted(_NOMS_CHAMPS.get(x, x) for x in remplis)) or "rien encore")]
-                if r["mdp"]:
-                    lignes.insert(0, "Connexion demandée : connecte-toi (le mot de passe reste à toi), le remplissage reprend ensuite.")
-                if r["captcha"]:
-                    lignes.append("Captcha présent : à toi.")
-                if r["restants"]:
-                    lignes.append("Champs obligatoires à remplir : " + "; ".join(sorted(set(r["restants"])))[:300])
-                joints = {k: Path(choisir_format(x, "")).name for k, x in docs.items() if x}
-                if "fichier CV" not in remplis and joints.get("cv"):
-                    lignes.append("CV pas encore joint : si le portail propose le CV de ton profil, clique "
-                                  "« Remplacer » ou « Ajouter », le bon CV se joint alors tout seul (%s)." % joints["cv"])
-                elif any(x.startswith("fichier") for x in remplis):
-                    lignes.append("Fichiers joints : " + ", ".join(joints.values()) +
-                                  ". Retire un ancien CV que le portail aurait présélectionné.")
-                lignes.append("Coche toi-même les consentements, relis, puis clique Envoyer.")
-                lignes.append("Ensuite : « Marquer envoyée » dans le tableau de bord.")
-                _bandeau(page, "Pré-remplissage", lignes)
-                time.sleep(2)
-            journal("Pré-remplissage terminé : %s" % ", ".join(sorted(remplis)))
             try:
+                remplis = _remplir_jusqu_a_la_fin(ctx, url, valeurs, docs, journal, a_l_envoi)
+                journal("Pré-remplissage terminé : %s" % ", ".join(sorted(remplis)))
+            finally:
                 ctx.close()
-            except Exception:
-                pass
+                journal("Onglets de la tâche fermés")
     finally:
         verrou.close()
+
+
+def _remplir_jusqu_a_la_fin(ctx, url, valeurs, docs, journal, a_l_envoi):
+    """La boucle du pré-remplissage ; renvoie les champs remplis."""
+    page = ctx.pages[0] if ctx.pages else ctx.new_page()
+    page.goto(url, wait_until="domcontentloaded", timeout=60000)
+    debut, fichiers, remplis = time.monotonic(), set(), set()
+    cookies_faits, envoyee, message_envoi = False, None, ""
+    while time.monotonic() - debut < DUREE_MAX_S:
+        if not ctx.pages:
+            break
+        page = ctx.pages[-1]
+        if not envoyee and _etat_envoi(page):
+            envoyee = time.monotonic()
+            journal("%s | candidature envoyée : %s" % (dt.datetime.now().strftime("%H:%M:%S"), page.url[:120]))
+            try:
+                message_envoi = a_l_envoi(page.url) if a_l_envoi else ""
+            except Exception as e:
+                message_envoi = "Mise à jour du tableau de bord impossible : %s" % e
+        if envoyee:
+            # La tâche est terminée : le bandeau le temps de le lire, puis ses onglets se ferment.
+            if time.monotonic() - envoyee >= FERMETURE_APRES_S:
+                break
+            _bandeau(page, "La candidature semble envoyée", [message_envoi or "Confirme dans l'application : « Marquer envoyée ».",
+                     "Ensuite : la preuve Job-Room (bouton « Pré-remplir » dans le tableau de bord).",
+                     "Cet onglet se ferme dans quelques secondes."])
+            time.sleep(1)
+            continue
+        try:
+            if not cookies_faits:
+                cookies_faits = _refuser_cookies(page)
+            r = _remplir_page(page, valeurs, docs, fichiers)
+        except Exception:
+            time.sleep(2)
+            continue
+        nouveaux = set(r["remplis"]) - remplis
+        remplis.update(r["remplis"])
+        etat_page = (page.url, tuple(sorted(set(r["restants"]))), r["mdp"], r["captcha"])
+        if nouveaux or etat_page != getattr(preremplir_employeur, "_dernier", None):
+            preremplir_employeur._dernier = etat_page
+            journal("%s | page %s | nouveaux : %s | mot de passe : %s | captcha : %s | restants : %s" % (
+                dt.datetime.now().strftime("%H:%M:%S"), page.url[:90], ", ".join(sorted(nouveaux)) or "-",
+                r["mdp"], r["captcha"], "; ".join(sorted(set(r["restants"])))[:200] or "-"))
+        lignes = ["Rempli : " + (", ".join(sorted(_NOMS_CHAMPS.get(x, x) for x in remplis)) or "rien encore")]
+        if r["mdp"]:
+            lignes.insert(0, "Connexion demandée : connecte-toi (le mot de passe reste à toi), le remplissage reprend ensuite.")
+        if r["captcha"]:
+            lignes.append("Captcha présent : à toi.")
+        if r["restants"]:
+            lignes.append("Champs obligatoires à remplir : " + "; ".join(sorted(set(r["restants"])))[:300])
+        joints = {k: Path(choisir_format(x, "")).name for k, x in docs.items() if x}
+        if "fichier CV" not in remplis and joints.get("cv"):
+            lignes.append("CV pas encore joint : si le portail propose le CV de ton profil, clique "
+                          "« Remplacer » ou « Ajouter », le bon CV se joint alors tout seul (%s)." % joints["cv"])
+        elif any(x.startswith("fichier") for x in remplis):
+            lignes.append("Fichiers joints : " + ", ".join(joints.values()) +
+                          ". Retire un ancien CV que le portail aurait présélectionné.")
+        lignes.append("Coche toi-même les consentements, relis, puis clique Envoyer.")
+        lignes.append("Ensuite : « Marquer envoyée » dans le tableau de bord.")
+        _bandeau(page, "Pré-remplissage", lignes)
+        time.sleep(2)
+    return remplis
 
 
 # --- Job-Room ------------------------------------------------------------------------
@@ -899,12 +974,20 @@ def saisir_lot(ctx, preuves, signaler, journal=_journal):
 
 def saisir_preuves_jobroom(preuves, signaler, journal=_journal):
     """Dans le Chrome de la VM, celui de la page « Navigateur » : un onglet à lui, la connexion de la
-    personne, puis les preuves (saisir_lot). L'onglet reste ouvert à la fin, sur le résumé."""
+    personne, puis les preuves (saisir_lot). À la fin, fait ou arrêt, le résumé reste affiché quelques
+    secondes, puis les onglets de la tâche se ferment (Onglets.close)."""
     from playwright.sync_api import sync_playwright
     verrou = _verrou()
     try:
         with sync_playwright() as p:
-            return saisir_lot(_ouvrir(p), preuves, signaler, journal)
+            ctx = _ouvrir(p)
+            try:
+                return saisir_lot(ctx, preuves, signaler, journal)
+            finally:
+                if ctx.pages:
+                    time.sleep(FERMETURE_APRES_S * ECHELLE_ATTENTES)
+                ctx.close()
+                journal("Job-Room : onglets de la tâche fermés")
     finally:
         verrou.close()
 

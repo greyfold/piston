@@ -390,6 +390,81 @@ def test_filtre_chrome_relaye(tmp_path):
     assert rep[2]["result"]["isError"] and rep[3]["result"] == {"vu": "tools/call"}
 
 
+def _faux_serveur_mcp(tmp_path):
+    serveur = tmp_path / "faux.py"
+    serveur.write_text("import sys, json\n"
+                       "for l in sys.stdin:\n"
+                       "    m = json.loads(l)\n"
+                       "    print(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'result': {}}), flush=True)\n")
+    return serveur
+
+
+def test_filtre_chrome_ferme_les_onglets_de_la_session_a_la_fin(tmp_path):
+    """Une session terminée ne laisse aucun onglet : ceux apparus depuis son début se ferment, même si le
+    moteur a oublié de fermer le sien ; la fermeture vient après la dernière réponse relayée."""
+    import sys
+    journal = []
+    onglets = (lambda: journal.append("relevé") or {"avant-1"}, lambda avant: journal.append(("fermer", avant)))
+    entree = io.StringIO(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "click"}}) + "\n")
+    sortie = io.StringIO()
+    mcp_vm.chrome(entree, sortie, [sys.executable, str(_faux_serveur_mcp(tmp_path))], onglets=onglets)
+    assert journal == ["relevé", ("fermer", {"avant-1"})]
+    assert json.loads(sortie.getvalue().splitlines()[0])["id"] == 1
+
+
+def test_filtre_chrome_sans_releve_ne_ferme_rien(tmp_path):
+    """Chrome injoignable au début : on ne sait pas quels onglets sont à la session, aucun n'est fermé ; une
+    erreur à la fermeture n'empêche pas la session de finir."""
+    import sys
+    fermes = []
+
+    def releve_impossible():
+        raise OSError("Chrome injoignable")
+    mcp_vm.chrome(io.StringIO(""), io.StringIO(), [sys.executable, str(_faux_serveur_mcp(tmp_path))],
+                  onglets=(releve_impossible, fermes.append))
+    assert fermes == []
+
+    def fermeture_impossible(avant):
+        raise OSError("Chrome parti")
+    assert mcp_vm.chrome(io.StringIO(""), io.StringIO(), [sys.executable, str(_faux_serveur_mcp(tmp_path))],
+                         onglets=(lambda: set(), fermeture_impossible)) == 0
+
+
+def test_fermer_onglets_depuis_garde_ceux_d_avant_et_chrome_ouvert(monkeypatch):
+    """Seuls les onglets apparus depuis le relevé se ferment ; s'il n'en restait aucun autre, un onglet vide
+    s'ouvre d'abord (sous Linux, Chrome quitte avec sa dernière fenêtre)."""
+    from jobsearch import navigateur
+    pages = {"a": "page", "b": "page", "w": "service_worker"}
+    appels = []
+
+    def cdp(adresse, chemin, methode="GET"):
+        appels.append((methode, chemin))
+        if chemin == "/json/list":
+            return [{"id": i, "type": t} for i, t in pages.items()]
+        if chemin.startswith("/json/close/"):
+            pages.pop(chemin.rsplit("/", 1)[1])
+        elif chemin.startswith("/json/new"):
+            pages["vide"] = "page"
+        return None
+    monkeypatch.setattr(navigateur, "_cdp", cdp)
+    avant = navigateur.onglets_ouverts("http://vm:9222")
+    assert avant == {"a", "b"}                                      # les onglets seulement
+    assert navigateur.fermer_onglets_depuis(avant, "http://vm:9222") == 0 and ("GET", "/json/close/a") not in appels
+    pages.update(c="page", d="page")
+    assert navigateur.fermer_onglets_depuis(avant, "http://vm:9222") == 2
+    assert set(pages) == {"a", "b", "w"} and ("PUT", "/json/new?about:blank") not in appels
+    pages.clear()
+    pages["e"] = "page"                                             # la personne a fermé ceux d'avant
+    assert navigateur.fermer_onglets_depuis(avant, "http://vm:9222") == 1
+    assert set(pages) == {"vide"} and appels.index(("PUT", "/json/new?about:blank")) < appels.index(("GET", "/json/close/e"))
+
+
+def test_consigne_ferme_l_onglet_a_la_fin_de_la_tache():
+    from jobsearch import agent_claude
+    regles = agent_claude.REGLES_COMMUNES
+    assert "Dès que la tâche est terminée" in regles and "close_page" in regles
+
+
 def test_serveur_session_note_dans_sa_tache(tmp_path, monkeypatch):
     d = tmp_path / "taches" / "5"
     d.mkdir(parents=True)

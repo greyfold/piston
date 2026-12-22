@@ -344,3 +344,71 @@ def test_lot_jobroom_deja_connecte_sans_preuve(monkeypatch):
     (fin, message), signaux = _lot(etat, [], monkeypatch)
     assert fin == "fait" and "aucune preuve" in message
     assert signaux == [{"type": "jobroom_connecte"}]                           # jamais d'attente de connexion
+
+
+def test_onglets_de_la_tache_fermes_ceux_d_avant_gardes():
+    """Fin de tâche : ses onglets, ceux que ses pages ont ouverts et ceux apparus pendant qu'elle tenait Chrome se
+    ferment ; un onglet d'avant reste. Sans onglet d'avant, un onglet vide garde Chrome ouvert."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="chrome", headless=True)
+        contexte = b.new_context()
+        a_garder = contexte.new_page()
+        onglets = navigateur.Onglets(contexte)
+        page = onglets.new_page()
+        page.set_content("<a href='about:blank' target='_blank' id='l'>x</a>")
+        with contexte.expect_page():
+            page.click("#l")                                    # ouvert par une page de la tâche
+        contexte.new_page()                                     # ouvert par la personne pendant la tâche
+        assert len(contexte.pages) == 4
+        onglets.close()
+        assert contexte.pages == [a_garder]
+
+        vide = b.new_context()
+        seuls = navigateur.Onglets(vide)
+        seuls.new_page().goto("data:text/html,<p>formulaire</p>")
+        seuls.close()
+        assert len(vide.pages) == 1 and vide.pages[0].url == "about:blank" and seuls.pages == []
+        b.close()
+
+
+def test_preremplissage_se_termine_apres_l_envoi(monkeypatch):
+    """Page de confirmation : l'envoi est signalé une fois, le bandeau dit que l'onglet se ferme, puis la tâche finit
+    sans attendre que la personne ferme la fenêtre."""
+    import time
+    from playwright.sync_api import sync_playwright
+    monkeypatch.setattr(navigateur, "FERMETURE_APRES_S", 1)
+    envois = []
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="chrome", headless=True)
+        contexte = b.new_context()
+        contexte.route("https://portail.example/**", lambda r: r.fulfill(
+            status=200, content_type="text/html; charset=utf-8",
+            body="<h1>Merci pour votre candidature</h1><p>Votre candidature a bien été envoyée.</p>"))
+        onglets = navigateur.Onglets(contexte)
+        debut = time.monotonic()
+        navigateur._remplir_jusqu_a_la_fin(onglets, "https://portail.example/application/ok/1/2/", {}, {},
+                                           lambda t: None, lambda url: envois.append(url) or "")
+        assert time.monotonic() - debut < 15
+        assert envois == ["https://portail.example/application/ok/1/2/"]
+        assert "se ferme dans quelques secondes" in onglets.pages[0].inner_text("html")
+        onglets.close()
+        assert onglets.pages == []
+        b.close()
+
+
+def test_lot_jobroom_puis_onglets_fermes(monkeypatch):
+    """Après la saisie (fait ou arrêt), les onglets de la tâche se ferment : rien ne reste de Job-Room."""
+    from playwright.sync_api import sync_playwright
+    monkeypatch.setattr(navigateur, "ECHELLE_ATTENTES", 0.02)
+    etat = {"connecte": True, "delai_connexion": 0, "lignes": []}
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="chrome", headless=True)
+        contexte = b.new_context()
+        _faux_jobroom(contexte, etat)
+        onglets = navigateur.Onglets(contexte)
+        fin, _ = navigateur.saisir_lot(onglets, [], lambda e: None, journal=lambda t: None)
+        assert fin == "fait" and any("job-room.ch" in pg.url for pg in contexte.pages)
+        onglets.close()
+        assert [pg.url for pg in contexte.pages] == ["about:blank"]
+        b.close()

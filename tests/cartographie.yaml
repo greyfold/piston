@@ -636,12 +636,15 @@ fonctionnalites:
       - tests/test_entretiens_et_utilitaires.py
       - tests/test_navigateur.py
       - tests/test_cas_limites_web.py
+      - tests/test_fournisseurs.py
     tests_interface:
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
     cas_limites:
       - Aucune soumission automatique de formulaire ; page de confirmation ne marque jamais envoyée seule
       - CV jamais déposé dans « Autres documents » ; page de connexion laissée intacte
       - "Type de tâche pré-remplissage inconnu, navigateur occupé ou exception : événement arret + code 1"
+      - "Tâche terminée (envoi constaté, preuves Job-Room faites ou arrêtées, session d'IA finie, temps écoulé, exception) : ses onglets se ferment, ceux d'avant restent, un onglet vide garde Chrome ouvert"
+      - "Relevé des onglets impossible au début d'une session d'IA : aucun onglet fermé à la fin"
     hors_automate:
       - "Tests Playwright sur formulaires externes dans Chrome : `uv run pytest -m navigateur`"
 
