@@ -167,9 +167,15 @@ def test_dossier_application_par_systeme(monkeypatch, tmp_path):
 
 def test_libelles_dans_les_pages(monkeypatch):
     from jobsearch.web import app as appmod
+    # Les gabarits compilés gardent les globales vues au chargement : le cache est vidé avant et après, sinon
+    # les libellés de Windows restaient dans les pages des tests suivants.
+    appmod.tpl.env.cache.clear()
     monkeypatch.setitem(appmod.tpl.env.globals, "ordi", windows.LIBELLES)
     from fastapi.testclient import TestClient
-    page = TestClient(appmod.app).get("/confidentialite").text
+    try:
+        page = TestClient(appmod.app).get("/confidentialite").text
+    finally:
+        appmod.tpl.env.cache.clear()
     assert "sur ton PC" in page and "ton Mac" not in page and "Outlook" in page
 
 
