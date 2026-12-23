@@ -104,9 +104,15 @@ jobs:
           if (-not $p) { throw "le paquet n'est pas installé" }
           Write-Host "Installé : $($p.PackageFullName) dans $($p.InstallLocation)"
           # La capacité refusée par le Store ne revient pas, la tâche de démarrage est déclarée.
+          # Les nœuds du manifeste, pas son texte : ses commentaires expliquent ce qui a été retiré.
           $m = [xml](Get-Content (Join-Path $p.InstallLocation "AppxManifest.xml") -Raw)
-          if ($m.OuterXml -match "unvirtualizedResources|WriteVirtualization") { throw "le manifeste installé déclare encore une exception à la virtualisation" }
-          if ($m.OuterXml -notmatch 'TaskId="PistonDemarrage"') { throw "la tâche de démarrage manque" }
+          $capacites = @($m.Package.Capabilities.ChildNodes | Where-Object { $_.NodeType -eq "Element" } | ForEach-Object { $_.GetAttribute("Name") })
+          Write-Host "Capacités : $($capacites -join ', ')"
+          if ($capacites -contains "unvirtualizedResources") { throw "le manifeste installé déclare encore unvirtualizedResources" }
+          $proprietes = @($m.Package.Properties.ChildNodes | Where-Object { $_.NodeType -eq "Element" } | ForEach-Object { $_.LocalName })
+          if ($proprietes -match "WriteVirtualization") { throw "le manifeste installé déclare encore une exception à la virtualisation" }
+          $taches = @($m.SelectNodes("//*[local-name()='StartupTask']") | ForEach-Object { $_.GetAttribute("TaskId") })
+          if ($taches -notcontains "PistonDemarrage") { throw "la tâche de démarrage manque" }
           # Les programmes du paquet ne se lancent que de l'intérieur du paquet (accès refusé sinon) : Piston, par
           # son alias, lance son Python ; le tableau de bord qui répond le prouve.
           $alias = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\piston-emploi.exe"

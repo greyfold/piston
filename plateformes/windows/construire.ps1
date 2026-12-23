@@ -220,7 +220,7 @@ if ($Store) {
   if ($interdits) { $interdits.FullName | Write-Host; throw "Des noms de fichiers sont refusés dans un paquet MSIX (ci-dessus)." }
 
   # Le runtime Visual C++ : chaque programme du paquet, tel qu'il sera installé.
-  & $Py -I $Verifier $Disposition --manifeste (Join-Path $Disposition "AppxManifest.xml")
+  & $Py -I -X utf8 $Verifier $Disposition --manifeste (Join-Path $Disposition "AppxManifest.xml")
   if ($LASTEXITCODE -ne 0) { throw "Le paquet dépend d'un runtime Visual C++ absent d'un Windows neuf (ci-dessus)." }
 
   $Kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
@@ -253,7 +253,7 @@ if ($Store) {
 }
 
 # 6. Le runtime Visual C++ : le programme et les ressources que l'installateur pose.
-& $Py -I $Verifier $Programme $Res
+& $Py -I -X utf8 $Verifier $Programme $Res
 if ($LASTEXITCODE -ne 0) { throw "L'application dépend d'un runtime Visual C++ absent d'un Windows neuf (ci-dessus)." }
 
 # 7. Dans dist\windows : l'installateur, et pour une publication, latest.json (le flux des mises à jour).
