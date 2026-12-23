@@ -108,9 +108,10 @@ prouve chaque phrase. Ne rien coller de la partie 2.
 
 Branche `bugfix/certification-store` : runtime (`7d4e9a9`), capacité retirée (`3a1fde5`), WSL (`a17f3c1`),
 ARM64 (`b0f9b71`, `7bdd5a0`), dictée portable (`f207395`), ARM64 sans dictée et bouton caché quand elle n'est
-pas possible (commit suivant).
+pas possible (`addaaa4`).
 
-Constaté par la CI (`windows.yml`, tâche `store (x64)`, exécution 51314105374) sur le paquet installé :
+Constaté par la CI (`windows.yml`, exécution 51321185998, tâches `store (x64)` et `store (arm64)` vertes) sur le
+paquet installé :
 « Capacités : runFullTrust, microphone », données dans
 `…\Packages\Greyfold.PistonEmploi_sw0hcam2ng2b4\LocalState\Recherche emploi`, « Aucun runtime Visual C++ pris
 au système », kit de certification « Résultat : PASS » (seul « Blocked executables », facultatif, échoue).
