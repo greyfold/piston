@@ -955,8 +955,10 @@ fonctionnalites:
       - tests/test_reseau.py
       - tests/test_cli_travailleur.py
       - tests/test_outlook.py
+      - tests/test_verifier_runtime.py
     tests_interface: []
     cas_limites:
+      - "Construction Windows : aucune DLL du runtime Visual C++ (MSVCP140, VCRUNTIME140, MFC…) importée sans être livrée dans le paquet ni couverte par une dépendance du manifeste ; DLL de débogage refusées"
       - Code commun strictement indépendant de l'OS (aucun import fcntl/msvcrt/winreg/osascript hors hote/ et vm/)
       - Parité exacte de l'interface et des LIBELLES entre macos, windows et linux
       - "Cycle de vie superviseur : adoption/remplacement de port, arrêt propre VM, encodage UTF-8"

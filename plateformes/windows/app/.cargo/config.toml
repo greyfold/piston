@@ -1,0 +1,8 @@
+# Le runtime C et C++ de Microsoft lié dans piston.exe (/MT), sur x64 comme sur ARM64 : l'application se lance
+# sur un Windows neuf, sans le « Microsoft Visual C++ Redistributable ». Sans cela, la dictée (whisper.cpp, en
+# C++, compilée par CMake) importait MSVCP140.dll, absent d'un PC neuf : le Microsoft Store a refusé le paquet
+# (politique 10.2.4, « MSVCP140.dll was not found »). Le crate cmake passe /MT à whisper.cpp dès que
+# crt-static est demandé. Seul l'Universal C Runtime reste une DLL : il fait partie de Windows 10 et 11.
+# plateformes/windows/verifier_runtime.py le contrôle à chaque construction.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
