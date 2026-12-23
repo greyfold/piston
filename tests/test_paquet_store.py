@@ -84,6 +84,20 @@ def test_la_construction_lie_le_runtime_en_statique_et_le_verifie():
     assert "CC_aarch64_pc_windows_msvc" in script and "CMAKE_GENERATOR_aarch64_pc_windows_msvc" in script
 
 
+def test_whisper_cpp_vise_tous_les_pc_et_la_dictee_le_verifie():
+    # Sans ce fichier, ggml s'optimise pour le processeur qui construit (GGML_NATIVE) : piston.exe pouvait
+    # planter à la première dictée sur un PC sans AVX-512 ou SVE.
+    script = (WINDOWS / "construire.ps1").read_text(encoding="utf-8")
+    assert "CMAKE_PROJECT_INCLUDE" in script and "ggml-portable.cmake" in script
+    cmake = (WINDOWS / "app" / "ggml-portable.cmake").read_text(encoding="utf-8")
+    assert 'set(GGML_NATIVE OFF CACHE BOOL "" FORCE)' in cmake
+    assert "GGML_AVX512" in cmake and "-mcpu=cortex-a75" in cmake
+    dictee = (WINDOWS / "app" / "src" / "dictee.rs").read_text(encoding="utf-8")
+    for instruction in ("avx2", "fma", "f16c", "bmi2", "dotprod"):
+        assert '_feature_detected!("%s")' % instruction in dictee
+    assert "if !processeur_compatible()" in dictee
+
+
 def test_la_ci_construit_le_paquet_pour_x64_et_arm64():
     ci = (RACINE / ".github" / "workflows" / "windows.yml").read_text(encoding="utf-8")
     assert "windows-11-arm" in ci

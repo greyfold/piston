@@ -151,6 +151,11 @@ npx --yes @tauri-apps/cli@2 icon (Join-Path $Racine "ressources\icone.png") -o i
 #    contredit ClangCL : whisper.cpp est donc construit avec Ninja et clang-cl (LLVM), dans l'environnement de
 #    développement ARM64 de Visual Studio (en-têtes, bibliothèques, Ninja), avec le même runtime statique (/MT).
 #    Les variables suffixées par la cible ne valent que pour aarch64-pc-windows-msvc.
+#    whisper.cpp vise tous les PC, pas le processeur de la machine qui construit (app/ggml-portable.cmake :
+#    sans lui, ggml s'optimisait pour le runner et pouvait planter ailleurs, à la première dictée).
+if (-not $env:PISTON_SANS_DICTEE) {
+  $env:CMAKE_PROJECT_INCLUDE = (Join-Path $App "ggml-portable.cmake").Replace('\', '/')
+}
 if ($Arch -eq "Arm64" -and -not $env:PISTON_SANS_DICTEE) {
   $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
   $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
