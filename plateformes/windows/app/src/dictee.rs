@@ -91,7 +91,7 @@ type Echec = (String, Option<&'static str>);
 /// whisper.cpp est compilé pour un socle d'instructions fixe (ggml-portable.cmake) : AVX2, BMI2, FMA et F16C sur x64,
 /// comme tout PC qui fait tourner Windows 11 ; armv8.2 avec dotprod sur ARM64 (Snapdragon 850 et plus). Sur un
 /// processeur plus ancien (Windows 10), la dictée le dit au lieu de faire planter l'application.
-fn processeur_compatible() -> bool {
+pub fn processeur_compatible() -> bool {
     #[cfg(target_arch = "x86_64")]
     {
         std::arch::is_x86_feature_detected!("avx2")

@@ -151,6 +151,14 @@ npx --yes @tauri-apps/cli@2 icon (Join-Path $Racine "ressources\icone.png") -o i
 #    contredit ClangCL : whisper.cpp est donc construit avec Ninja et clang-cl (LLVM), dans l'environnement de
 #    développement ARM64 de Visual Studio (en-têtes, bibliothèques, Ninja), avec le même runtime statique (/MT).
 #    Les variables suffixées par la cible ne valent que pour aarch64-pc-windows-msvc.
+#    Sur ARM64, la dictée n'est pas encore construite : whisper.cpp s'y compile (Ninja et clang-cl, ci-dessous),
+#    mais les liaisons Rust que bindgen en tire ont une disposition fausse (whisper_full_params), et celles que
+#    livre whisper-rs-sys décrivent la glibc de Linux. L'application ARM64 sort donc sans dictée, et l'enveloppe
+#    n'en montre pas le bouton. PISTON_DICTEE_ARM64=1 reprend l'essai.
+if ($Arch -eq "Arm64" -and -not $env:PISTON_DICTEE_ARM64 -and -not $env:PISTON_SANS_DICTEE) {
+  Write-Warning "ARM64 : construction sans la dictée (PISTON_DICTEE_ARM64=1 pour l'essayer)."
+  $env:PISTON_SANS_DICTEE = "1"
+}
 #    whisper.cpp vise tous les PC, pas le processeur de la machine qui construit (app/ggml-portable.cmake :
 #    sans lui, ggml s'optimisait pour le runner et pouvait planter ailleurs, à la première dictée).
 if (-not $env:PISTON_SANS_DICTEE) {
@@ -172,9 +180,6 @@ if ($Arch -eq "Arm64" -and -not $env:PISTON_SANS_DICTEE) {
   # Avec Ninja, le crate cmake remplace les drapeaux C++ par ceux du crate cc, sans les exceptions C++ que le
   # générateur Visual Studio activait de lui-même (gguf.cpp : « cannot use 'try' with exceptions disabled »).
   $env:CXXFLAGS_aarch64_pc_windows_msvc = "/EHsc"
-  # bindgen produit sur ARM64 des liaisons à la disposition fausse (whisper_full_params) : celles que
-  # whisper-rs-sys livre pour sa version de whisper.cpp, dont la disposition est vérifiée à la compilation.
-  $env:WHISPER_DONT_GENERATE_BINDINGS = "1"
   Write-Host "whisper.cpp pour ARM64 : Ninja et $clang"
 }
 $config = @{ version = $Version; bundle = @{ createUpdaterArtifacts = [bool]$env:TAURI_SIGNING_PRIVATE_KEY } }

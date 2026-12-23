@@ -61,7 +61,9 @@ l'application est en essai et peut changer d'une version à l'autre.
   du registre de Windows (capacité refusée par le Store). Les données vont dans le dossier de l'application, que
   Windows efface à la désinstallation ; une recherche faite avec la version téléchargée y est copiée une fois, sans
   toucher l'original. « Ouvrir à la connexion » se retrouve dans Paramètres › Applications › Démarrage. Le paquet
-  existe aussi pour les PC ARM64.
+  existe aussi pour les PC ARM64, sans la dictée pour l'instant.
+- **Windows : la dictée ne fait plus planter l'application sur un autre processeur** que celui de la machine qui
+  l'a construite ; sur un processeur trop ancien, le bouton du micro n'apparaît pas.
 - **Windows : la machine virtuelle est mieux cloisonnée** : elle ne voit plus l'écran, le presse-papiers ni le son
   du bureau de Windows (WSLg), et l'IA et son navigateur n'atteignent plus le PC ni le réseau local, seulement
   Internet. L'écran qui active WSL dit qu'il s'agit d'un réglage de Windows pour tout le PC, avec les droits

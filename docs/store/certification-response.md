@@ -107,7 +107,8 @@ prouve chaque phrase. Ne rien coller de la partie 2.
 ## Partie 2. Preuves dans le code (ne pas coller)
 
 Branche `bugfix/certification-store` : runtime (`7d4e9a9`), capacité retirée (`3a1fde5`), WSL (`a17f3c1`),
-ARM64 (`b0f9b71`, `7bdd5a0`), dictée portable (`f207395`).
+ARM64 (`b0f9b71`, `7bdd5a0`), dictée portable (`f207395`), ARM64 sans dictée et bouton caché quand elle n'est
+pas possible (commit suivant).
 
 Constaté par la CI (`windows.yml`, tâche `store (x64)`, exécution 51314105374) sur le paquet installé :
 « Capacités : runFullTrust, microphone », données dans

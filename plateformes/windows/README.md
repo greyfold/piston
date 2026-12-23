@@ -34,7 +34,11 @@ La même application que sur Mac, sur Windows 11 (x64 d'abord, ARM64 ensuite). T
 - **Processeurs et mémoire** de la VM : WSL les règle pour toutes les distributions à la fois
   (`%USERPROFILE%\.wslconfig`), que l'application ne touche pas ; `vm.cpus` et `vm.memoire` n'ont pas d'effet.
 - **Dictée** : whisper.cpp sur le PC (modèle « small » multilingue, 190 Mo, téléchargé à la première dictée,
-  empreinte vérifiée). La reconnaissance de Windows enverrait la voix à Microsoft.
+  empreinte vérifiée). La reconnaissance de Windows enverrait la voix à Microsoft. whisper.cpp est compilé pour
+  un socle d'instructions fixe, pas pour la machine qui construit (`app/ggml-portable.cmake` : AVX2, BMI2, FMA et
+  F16C sur x64, comme tout PC sous Windows 11) ; sur un processeur plus ancien, le bouton du micro n'apparaît pas.
+  **Pas encore sur ARM64** : whisper.cpp s'y compile, mais les liaisons Rust que bindgen en tire ont une
+  disposition fausse ; le paquet ARM64 sort sans dictée, et sans bouton du micro.
 - **Courrier** : Outlook (classique) en lecture seule, en plus d'iCloud Mail (IMAP, comme sur Mac) ; Gmail par le connecteur Claude.
 - **Coffre à clés** : le gestionnaire d'identification de Windows (jeton Apify).
 - **Notifications** : toasts Windows, au nom de Piston, par l'API de Windows (WinRT, paquets `winrt-*`) dans le
@@ -58,8 +62,9 @@ winget install --id Rustlang.Rustup            # puis : rustup default stable-ms
 winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 winget install --id Kitware.CMake              # dictée (whisper.cpp)
 winget install --id LLVM.LLVM                  # dictée (bindgen de whisper-rs)
-# Sur un PC ARM64 : les outils C++ ARM64 et le composant CMake de Visual Studio (Ninja) ; whisper.cpp refuse le
-# compilateur de Microsoft sur ARM, construire.ps1 le construit alors avec Ninja et clang-cl (LLVM, ci-dessus).
+# Sur un PC ARM64, la construction se fait sans la dictée (voir « Dictée » plus haut). Pour l'essayer quand même
+# (PISTON_DICTEE_ARM64=1) : les outils C++ ARM64 et le composant CMake de Visual Studio (Ninja) ; whisper.cpp
+# refuse le compilateur de Microsoft sur ARM, construire.ps1 le construit alors avec Ninja et clang-cl (LLVM).
 [Environment]::SetEnvironmentVariable("LIBCLANG_PATH", "C:\Program Files\LLVM\bin", "User")
 ```
 

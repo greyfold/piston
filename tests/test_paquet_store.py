@@ -80,8 +80,12 @@ def test_la_construction_lie_le_runtime_en_statique_et_le_verifie():
     script = (WINDOWS / "construire.ps1").read_text(encoding="utf-8")
     assert script.count("verifier_runtime.py") >= 2                 # installateur et paquet du Store
     assert "win32comext\\mapi" in script and "pythonwin" in script  # les modules qui demandent MSVCP140 ou MFC
-    # whisper.cpp sur ARM64 : ggml refuse MSVC ; Ninja et clang-cl, pour la seule cible ARM64.
+    # ARM64 : sans la dictée pour l'instant (liaisons de whisper.cpp), l'essai reste possible avec Ninja et
+    # clang-cl (ggml refuse MSVC sur ARM), pour la seule cible ARM64.
+    assert "PISTON_DICTEE_ARM64" in script
     assert "CC_aarch64_pc_windows_msvc" in script and "CMAKE_GENERATOR_aarch64_pc_windows_msvc" in script
+    navigation = (WINDOWS / "app" / "src" / "navigation.rs").read_text(encoding="utf-8")
+    assert "fn dictee_possible()" in navigation and "if dictee_possible()" in navigation
 
 
 def test_whisper_cpp_vise_tous_les_pc_et_la_dictee_le_verifie():

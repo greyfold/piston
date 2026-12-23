@@ -41,15 +41,34 @@ pub fn externe(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https" | "mailto")
 }
 
+/// La dictée est-elle possible ici : incluse dans cette construction (pas encore sur ARM64), et le processeur
+/// a les instructions pour lesquelles whisper.cpp est compilé (dictee.rs).
+fn dictee_possible() -> bool {
+    #[cfg(feature = "dictee")]
+    {
+        crate::dictee::processeur_compatible()
+    }
+    #[cfg(not(feature = "dictee"))]
+    {
+        false
+    }
+}
+
 /// Le pont posé dans chaque page du tableau de bord : la dictée (`window.piston.dictee`, même protocole
-/// que celui du Mac, voir compositeur.js), et les liens qui ouvriraient une fenêtre (`target`,
-/// `window.open`), ramenés dans celle-ci, où la règle de navigation décide.
+/// que celui du Mac, voir compositeur.js), seulement si elle est possible (sinon la page n'en montre pas le
+/// bouton), et les liens qui ouvriraient une fenêtre (`target`, `window.open`), ramenés dans celle-ci, où la
+/// règle de navigation décide.
 fn pont(port: u16) -> String {
+    let dictee = if dictee_possible() {
+        r#"if (i && i.invoke) window.piston = { dictee: { postMessage: function (m) { i.invoke("dictee", { message: m }); } } };"#
+    } else {
+        ""
+    };
     format!(
         r#"(function () {{
   if (location.hostname !== "localhost" || location.port !== "{port}") return;
   var i = window.__TAURI_INTERNALS__;
-  if (i && i.invoke) window.piston = {{ dictee: {{ postMessage: function (m) {{ i.invoke("dictee", {{ message: m }}); }} }} }};
+  {dictee}
   document.addEventListener("click", function (e) {{
     var a = e.target && e.target.closest && e.target.closest("a[target]");
     if (a && a.target !== "_self" && a.href && !e.defaultPrevented) {{ e.preventDefault(); location.href = a.href; }}
@@ -213,6 +232,16 @@ pub fn dictee_retour(app: &AppHandle, m: Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pont_sans_dictee_impossible() {
+        let p = pont(8775);
+        assert!(p.contains(r#"location.port !== "8775""#));
+        assert!(p.contains("window.open = function"));
+        // Sans la dictée (construction sans elle, ou processeur trop ancien), la page n'en reçoit pas le pont
+        // et n'en montre pas le bouton.
+        assert_eq!(p.contains("window.piston"), dictee_possible());
+    }
 
     #[test]
     fn regles_de_navigation() {
