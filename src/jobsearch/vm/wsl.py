@@ -13,6 +13,10 @@ reposé à chaque démarrage :
 - le compte `piston`, qui fait tourner le travailleur, les moteurs d'IA et Chrome, n'a pas sudo : ce qui
   demande root est lancé depuis Windows (`wsl -u root`), jamais depuis la VM ;
 - seul `partage-vm/` est monté (drvfs, fichiers du seul compte), sur /donnees ;
+- WSLg (l'écran du bureau de Windows, son presse-papiers, son micro et ses haut-parleurs, par /mnt/wslg) est
+  retiré de l'espace de montage de la distribution, sans toucher aux autres distributions (`MASQUER_BUREAU`) ;
+- le compte `piston` et Chrome ne joignent aucune adresse privée ou locale du réseau (le PC Windows par sa
+  passerelle, le réseau local, 169.254.0.0/16, 100.64.0.0/10), hors du serveur DNS de WSL (`FILTRER`) ;
 - WSL relaie vers Windows tous les ports qu'une distribution ouvre sur sa boucle locale : Chrome (DevTools)
   et l'écran (VNC) tournent donc dans un espace de noms réseau à part (`piston-isole`), joint depuis la
   distribution par 10.200.0.2 seulement ; seuls le travailleur et noVNC (mot de passe exigé) écoutent sur
@@ -32,6 +36,12 @@ travailleur ne répond pas sur le port 8776 ».
 
 Limites connues, propres à WSL : le nombre de processeurs et la mémoire se règlent pour toutes les
 distributions à la fois (`.wslconfig`), pas pour celle-ci ; `vm.cpus` et `vm.memoire` n'ont pas d'effet.
+Toutes les distributions WSL2 d'un compte tournent dans la même VM, sur le même noyau et le même réseau : la
+boucle locale (127.0.0.1) leur est commune, et en mode réseau « mirrored » (`.wslconfig` de la personne) elle
+mène aussi aux services de Windows. Le filtre ne peut pas distinguer ces services de ceux de la distribution :
+la boucle locale reste ouverte au compte (le tableau de bord de Piston exige son jeton, web/auth.py). Root dans
+la distribution pourrait monter un disque de Windows ou rallumer l'interopérabilité : le compte n'a pas sudo, et
+root n'est jamais lancé que depuis Windows (`wsl -u root`), par Piston.
 """
 
 import hashlib
@@ -47,6 +57,7 @@ from . import invite
 COMPTE = "piston"
 NETNS = "piston-isole"
 ADRESSE_HOTE, ADRESSE_ISOLEE = "10.200.0.1", "10.200.0.2"
+RESEAU_ISOLE = "10.200.0.0/30"                   # la paire veth vers l'espace de Chrome (ISOLER)
 MARQUE_SYSTEME = "/var/lib/piston/systeme-installe"
 IMAGES = "https://cloud-images.ubuntu.com/wsl/releases/24.04/current/"
 CREATE_NO_WINDOW = 0x08000000
@@ -98,6 +109,58 @@ if [ -L %(donnees)s/logs ]; then rm -f %(donnees)s/logs; fi
 mkdir -p %(donnees)s/logs
 chown -h $U:$G %(donnees)s/logs && chmod 700 %(donnees)s/logs
 find %(donnees)s/logs -maxdepth 1 -type f ! -user $U -exec chown -h $U:$G {} +
+"""
+
+# WSLg monte dans chaque distribution /mnt/wslg (sockets de l'écran Wayland/X du bureau de Windows, du son et
+# du micro, presse-papiers partagé avec Windows) et y relie /tmp/.X11-unix. Retirés de l'espace de montage de
+# cette distribution seulement : rendus privés d'abord (sinon le démontage se propagerait aux autres
+# distributions de la personne), puis détachés. Reposé à chaque démarrage. Xvnc (l'écran de la VM) crée ensuite
+# son propre /tmp/.X11-unix.
+MASQUER_BUREAU = """for m in /tmp/.X11-unix /mnt/wslg; do
+  if mountpoint -q "$m"; then mount --make-rprivate "$m" 2>/dev/null || true; umount -l "$m" 2>/dev/null || true; fi
+done
+if [ -L /tmp/.X11-unix ]; then rm -f /tmp/.X11-unix; fi
+mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+if mountpoint -q /mnt/wslg; then echo "wslg encore monté"; exit 1; fi
+"""
+
+# Le réseau du compte de la VM (travailleur, moteurs d'IA) et de Chrome (espace isolé, 10.200.0.2) : Internet
+# seulement. Ni le PC Windows par la passerelle de WSL, ni le réseau local, ni les adresses de lien local
+# (169.254.0.0/16, dont les services de métadonnées des nuages), ni l'espace partagé des réseaux privés
+# (100.64.0.0/10, celui de Tailscale) ; le serveur DNS de WSL (/etc/resolv.conf) reste permis. La boucle locale
+# reste ouverte (voir la docstring). Le refus est « interdit par l'administrateur » (EHOSTUNREACH), distinct d'un
+# port fermé. Reposé à chaque démarrage : nftables ne garde rien d'un démarrage à l'autre.
+FILTRER = """set -e
+U=$(id -u %(compte)s)
+DNS=$(awk '/^nameserver/ {print $2}' /etc/resolv.conf | grep -E '^[0-9]+([.][0-9]+){3}$' | paste -sd, - || true)
+REGLE_DNS=""; REGLE_DNS_ISOLE=""
+if [ -n "$DNS" ]; then
+  REGLE_DNS="ip daddr { $DNS } meta l4proto { tcp, udp } th dport 53 accept"
+  REGLE_DNS_ISOLE="ip saddr %(isolee)s ip daddr { $DNS } meta l4proto { tcp, udp } th dport 53 accept"
+fi
+nft delete table inet piston_filtre 2>/dev/null || true
+nft -f - <<NFT
+table inet piston_filtre {
+  set prives4 { type ipv4_addr; flags interval; elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10 } }
+  set prives6 { type ipv6_addr; flags interval; elements = { fc00::/7, fe80::/10 } }
+  chain sortie {
+    type filter hook output priority 0; policy accept;
+    meta skuid != $U accept
+    ct state established,related accept
+    oif lo accept
+    ip daddr %(reseau_isole)s accept
+    $REGLE_DNS
+    ip daddr @prives4 reject with icmpx type admin-prohibited
+    ip6 daddr @prives6 reject with icmpx type admin-prohibited
+  }
+  chain relais {
+    type filter hook forward priority 0; policy accept;
+    ct state established,related accept
+    $REGLE_DNS_ISOLE
+    ip saddr %(isolee)s ip daddr @prives4 reject with icmpx type admin-prohibited
+  }
+}
+NFT
 """
 
 # L'espace de noms réseau de Chrome et de l'écran : une paire veth vers la distribution, la sortie vers
@@ -312,6 +375,26 @@ def _durcir():
         _wsl("--terminate", distribution(), timeout=60)
 
 
+def masquer_bureau():
+    """Retire WSLg de la distribution (MASQUER_BUREAU). Un échec n'empêche pas le démarrage : il est noté dans le
+    journal de la VM (logs/vm.log), avec ce qui reste monté."""
+    r = shell(MASQUER_BUREAU, root=True, timeout=60)
+    if r.returncode != 0:
+        _vm().journal_vm("WSLg n'a pas pu être retiré de la distribution : %s"
+                         % ((r.stdout or "") + (r.stderr or "")).strip()[-300:])
+        return False
+    return True
+
+
+def filtrer():
+    """Le filtre réseau du compte et de Chrome (FILTRER). Son échec arrête le démarrage : l'IA ne travaille pas
+    sans lui."""
+    r = shell(FILTRER % {"compte": COMPTE, "isolee": ADRESSE_ISOLEE, "reseau_isole": RESEAU_ISOLE}, root=True,
+              timeout=60)
+    if r.returncode != 0:
+        raise _refus("le filtre réseau de la machine virtuelle n'a pas pu être posé", r)
+
+
 def allumer():
     """Démarre la distribution, monte le dossier partagé ; la première fois, installe le système."""
     from ..travailleur import jeton as jeton_vm
@@ -320,11 +403,15 @@ def allumer():
     garder_allumee()                                 # après _durcir, qui peut arrêter la distribution
     source = str(Path(jeton_vm.partage()).resolve()).replace("'", "'\\''")
     v._shell(MONTER % {"donnees": invite.DONNEES, "source": source, "compte": COMPTE}, root=True, timeout=120)
+    masquer_bureau()
     if shell("test -e %s" % MARQUE_SYSTEME, root=True, timeout=60).returncode != 0:
         v._shell(invite.PROVISION_SYSTEME + "\napt-get install -y --no-install-recommends socat nftables\n",
                  root=True, timeout=3600)
+        filtrer()                                    # nftables vient d'être installé ; avant tout code du compte
         v._shell(invite.PROVISION_UTILISATEUR, timeout=1800)
         v._shell("mkdir -p /var/lib/piston && touch %s" % MARQUE_SYSTEME, root=True, timeout=60)
+    else:
+        filtrer()
     if isolation():
         v.ecran_motdepasse()
         v._shell(ISOLER % {"netns": NETNS, "hote": ADRESSE_HOTE, "isolee": ADRESSE_ISOLEE, "compte": COMPTE,
