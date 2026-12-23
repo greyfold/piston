@@ -8,6 +8,9 @@ Ce qui est déjà éprouvé sans Windows, à ne pas refaire en détail : le code
 Linux), l'invité de la VM en amd64 et arm64 avec l'isolation réseau de Chrome (`invite.yml`), la construction
 de l'installateur (`windows.yml`), l'enveloppe sur Mac (fenêtre, entrée, instance unique, arrêt).
 
+Pour le paquet du Microsoft Store (PC neuf sans Visual C++, Windows 10, ouverture à la connexion, accord pour
+WSL, mise à jour, désinstallation, kit de certification) : `docs/store/recette-certification.md`.
+
 ## Sortie de bêta : le même build, d'un bout à l'autre
 
 À faire avec **le même installateur** sur un PC propre (Windows 11 x64, compte neuf) et chez un testeur, sans

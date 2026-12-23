@@ -54,6 +54,18 @@ l'application est en essai et peut changer d'une version à l'autre.
 
 ### Corrigé
 
+- **Windows : Piston se lance sur un PC neuf**, sans le « Microsoft Visual C++ Redistributable » : la dictée
+  demandait MSVCP140.dll, absent d'un Windows tout juste installé, et le Microsoft Store a refusé le paquet pour
+  cela. Chaque construction vérifie maintenant qu'aucun programme livré ne dépend de ce composant.
+- **Windows, version du Microsoft Store** : le paquet ne demande plus d'exception à la protection des fichiers et
+  du registre de Windows (capacité refusée par le Store). Les données vont dans le dossier de l'application, que
+  Windows efface à la désinstallation ; une recherche faite avec la version téléchargée y est copiée une fois, sans
+  toucher l'original. « Ouvrir à la connexion » se retrouve dans Paramètres › Applications › Démarrage. Le paquet
+  existe aussi pour les PC ARM64.
+- **Windows : la machine virtuelle est mieux cloisonnée** : elle ne voit plus l'écran, le presse-papiers ni le son
+  du bureau de Windows (WSLg), et l'IA et son navigateur n'atteignent plus le PC ni le réseau local, seulement
+  Internet. L'écran qui active WSL dit qu'il s'agit d'un réglage de Windows pour tout le PC, avec les droits
+  d'administrateur et un redémarrage.
 - **Windows : Piston dans le Microsoft Store** (Suisse). Le Store signe l'application : Windows l'installe
   sans avertissement, et ses mises à jour passent par le Store.
 - **Windows : l'antivirus signalait Piston comme un virus après l'installation** (fausse alerte). L'application
