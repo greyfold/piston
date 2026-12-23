@@ -20,7 +20,7 @@
 # est une distribution WSL2 créée au premier lancement (src/jobsearch/vm/wsl.py) : rien d'autre à installer.
 #
 # Il faut : uv, Rust (stable, MSVC), Node.js (pour l'outil de Tauri), CMake et LLVM (pour whisper.cpp, la
-# dictée ; sur ARM64, aussi les outils Clang de Visual Studio, ClangCL). Les runners Windows de GitHub les ont
+# dictée ; sur ARM64, clang-cl de LLVM et Ninja, du composant CMake de Visual Studio). Les runners Windows de GitHub les ont
 # (.github/workflows/windows.yml).
 #
 # Aucun programme livré ne dépend du « Microsoft Visual C++ Redistributable », absent d'un Windows neuf :
@@ -147,9 +147,24 @@ npx --yes @tauri-apps/cli@2 icon (Join-Path $Racine "ressources\icone.png") -o i
 
 # 5. L'enveloppe et l'installateur (NSIS, par utilisateur, sans droits d'administrateur).
 #    Sur ARM64, whisper.cpp (ggml) refuse le compilateur de Microsoft (« MSVC is not supported for ARM, use
-#    clang ») : CMake prend alors la chaîne Clang de Visual Studio (ClangCL), avec le même runtime statique.
-if ($Arch -eq "Arm64" -and -not $env:PISTON_SANS_DICTEE -and -not $env:CMAKE_GENERATOR_TOOLSET) {
-  $env:CMAKE_GENERATOR_TOOLSET = "ClangCL"
+#    clang »). Le crate cmake impose au générateur Visual Studio la chaîne de Microsoft (-Thost=x64), qui
+#    contredit ClangCL : whisper.cpp est donc construit avec Ninja et clang-cl (LLVM), dans l'environnement de
+#    développement ARM64 de Visual Studio (en-têtes, bibliothèques, Ninja), avec le même runtime statique (/MT).
+#    Les variables suffixées par la cible ne valent que pour aarch64-pc-windows-msvc.
+if ($Arch -eq "Arm64" -and -not $env:PISTON_SANS_DICTEE) {
+  $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+  $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
+  if (-not $vs) { throw "Visual Studio avec les outils C++ ARM64 introuvable (Microsoft.VisualStudio.Component.VC.Tools.ARM64)." }
+  Import-Module (Join-Path $vs "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
+  Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=arm64 -host_arch=arm64" | Out-Null
+  $clang = (Get-Command clang-cl -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+  if (-not $clang) { $clang = Join-Path $env:ProgramFiles "LLVM\bin\clang-cl.exe" }
+  if (-not (Test-Path $clang)) { throw "clang-cl introuvable : installer LLVM (winget install LLVM.LLVM)." }
+  if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { throw "Ninja introuvable dans l'environnement de Visual Studio (composant CMake)." }
+  $env:CMAKE_GENERATOR_aarch64_pc_windows_msvc = "Ninja"
+  $env:CC_aarch64_pc_windows_msvc = $clang
+  $env:CXX_aarch64_pc_windows_msvc = $clang
+  Write-Host "whisper.cpp pour ARM64 : Ninja et $clang"
 }
 $config = @{ version = $Version; bundle = @{ createUpdaterArtifacts = [bool]$env:TAURI_SIGNING_PRIVATE_KEY } }
 if ($env:PISTON_SIGNATURE) { $config.bundle.windows = @{ signCommand = $env:PISTON_SIGNATURE } }

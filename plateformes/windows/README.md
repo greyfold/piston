@@ -58,9 +58,8 @@ winget install --id Rustlang.Rustup            # puis : rustup default stable-ms
 winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 winget install --id Kitware.CMake              # dictée (whisper.cpp)
 winget install --id LLVM.LLVM                  # dictée (bindgen de whisper-rs)
-# Sur un PC ARM64, en plus : les outils Clang de Visual Studio (composant « C++ Clang tools for Windows »,
-# Microsoft.VisualStudio.Component.VC.Llvm.Clang) ; whisper.cpp refuse le compilateur de Microsoft sur ARM et
-# construire.ps1 prend alors ClangCL.
+# Sur un PC ARM64 : les outils C++ ARM64 et le composant CMake de Visual Studio (Ninja) ; whisper.cpp refuse le
+# compilateur de Microsoft sur ARM, construire.ps1 le construit alors avec Ninja et clang-cl (LLVM, ci-dessus).
 [Environment]::SetEnvironmentVariable("LIBCLANG_PATH", "C:\Program Files\LLVM\bin", "User")
 ```
 

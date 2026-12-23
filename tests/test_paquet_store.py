@@ -80,7 +80,8 @@ def test_la_construction_lie_le_runtime_en_statique_et_le_verifie():
     script = (WINDOWS / "construire.ps1").read_text(encoding="utf-8")
     assert script.count("verifier_runtime.py") >= 2                 # installateur et paquet du Store
     assert "win32comext\\mapi" in script and "pythonwin" in script  # les modules qui demandent MSVCP140 ou MFC
-    assert "ClangCL" in script                                      # whisper.cpp sur ARM64 (ggml refuse MSVC)
+    # whisper.cpp sur ARM64 : ggml refuse MSVC ; Ninja et clang-cl, pour la seule cible ARM64.
+    assert "CC_aarch64_pc_windows_msvc" in script and "CMAKE_GENERATOR_aarch64_pc_windows_msvc" in script
 
 
 def test_la_ci_construit_le_paquet_pour_x64_et_arm64():
