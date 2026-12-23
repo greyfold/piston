@@ -43,7 +43,8 @@ Piston nutzt die generative KI deines Assistenten, um Stellenanzeigen zu analysi
 - **Configuration requise › Minimum hardware** : processeur 64 bits avec virtualisation matérielle, 8 Go de
   mémoire conseillés (la machine virtuelle en prend 4 par défaut), environ 20 Go de disque libre.
 - **Notes for certification** : voir `certification-response.md`, partie 1.
-- **Privacy policy URL** : obligatoire (politique 10.5.1). Aucune n'existe encore dans le dépôt.
+- **Privacy policy URL** : https://greyfold.ch/product/piston/privacy/ pour les fiches EN et DE, https://greyfold.ch/fr/product/piston/privacy/ pour la
+  fiche FR (politique 10.5.1).
 - **Generative AI** : déclarer l'usage dans le questionnaire de la soumission (politique 11.16).
 - **Désinstallation** : un lien vers le guide (`desinstaller.md`, publié sur greyfold.ch) dans la description
   ou la page d'assistance aide à répondre à la politique 10.2.7.

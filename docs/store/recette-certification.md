@@ -126,4 +126,5 @@ Suivre `desinstaller.md` à la lettre, puis vérifier :
 - [ ] Les deux paquets `Piston-<version>-x64.msix` et `-arm64.msix` déposés (pas les `-essai`).
 - [ ] Début de la description en FR, EN et DE : `description.md`.
 - [ ] Notes pour la certification et justification de `runFullTrust` : `certification-response.md`, partie 1.
-- [ ] URL de la règle de confidentialité, questionnaire IA générative, classification IARC.
+- [ ] URL de la règle de confidentialité (https://greyfold.ch/product/piston/privacy/, FR : `/fr/product/piston/privacy/`), questionnaire IA
+  générative, classification IARC.

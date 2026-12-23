@@ -93,6 +93,11 @@ prouve chaque phrase. Ne rien coller de la partie 2.
 > **Generative AI (policy 11.16).** The app uses live generative AI through the user's own AI assistant to
 > analyse job ads and draft application documents. Users can report inappropriate content to us from any page
 > with the "Signaler" (Report) button.
+>
+> **Privacy (policy 10.5.1).** The privacy policy is at https://greyfold.ch/product/piston/privacy/ (French: https://greyfold.ch/fr/product/piston/privacy/).
+> It lists what the app stores on the PC, what it sends to the user's own AI provider (contact details replaced by
+> tags first), the other services it contacts, the optional reports, the microphone (local dictation only) and how
+> to delete the data.
 
 ### Justification de `runFullTrust` (Submission options › Restricted capabilities)
 
@@ -179,9 +184,11 @@ WSLg non monté, filtre chargé, passerelle Windows et adresses privées refusé
 
 ### Autres politiques relues (Store Policies 7.20) : à faire dans Partner Center, pas dans le code
 
-- **10.5.1** : une URL de règle de confidentialité est obligatoire pour une application Win32. Aucune n'est
-  référencée dans le dépôt : à publier (greyfold.ch) et à renseigner. Elle doit couvrir le CV, les candidatures,
-  le courrier Outlook/iCloud lu, le micro (dictée locale), et l'envoi de contenus au fournisseur d'IA choisi.
+- **10.5.1** : une URL de règle de confidentialité est obligatoire pour une application Win32. Publiée le
+  23.12.2026 : https://greyfold.ch/product/piston/privacy/ (anglais), https://greyfold.ch/fr/product/piston/privacy/ (français ; pas de version
+  allemande, la fiche DE prend l'adresse anglaise). Elle couvre le CV, les candidatures, le courrier lu, le micro
+  (dictée locale), l'envoi au fournisseur d'IA choisi, les autres services contactés et les signalements. Source :
+  `src/views/PistonPrivacy.astro` du dépôt du site ; à relire dès que l'app change ce qu'elle envoie.
 - **10.5.2** : l'envoi des données de la personne à son fournisseur d'IA demande un accord explicite et un moyen
   de le retirer. L'accord passe aujourd'hui par la connexion de son propre compte d'IA. À vérifier avant la
   soumission : un écran qui le dit en clair.
