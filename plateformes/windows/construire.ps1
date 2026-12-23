@@ -164,6 +164,9 @@ if ($Arch -eq "Arm64" -and -not $env:PISTON_SANS_DICTEE) {
   $env:CMAKE_GENERATOR_aarch64_pc_windows_msvc = "Ninja"
   $env:CC_aarch64_pc_windows_msvc = $clang
   $env:CXX_aarch64_pc_windows_msvc = $clang
+  # Avec Ninja, le crate cmake remplace les drapeaux C++ par ceux du crate cc, sans les exceptions C++ que le
+  # générateur Visual Studio activait de lui-même (gguf.cpp : « cannot use 'try' with exceptions disabled »).
+  $env:CXXFLAGS_aarch64_pc_windows_msvc = "/EHsc"
   Write-Host "whisper.cpp pour ARM64 : Ninja et $clang"
 }
 $config = @{ version = $Version; bundle = @{ createUpdaterArtifacts = [bool]$env:TAURI_SIGNING_PRIVATE_KEY } }
