@@ -19,7 +19,9 @@ pour la partie WSL), avant toute autre installation.
       Contrôle manuel : `(Get-Process piston).Modules | ? ModuleName -match 'msvcp|vcruntime'` ne rend rien.
 - [ ] Dire une phrase avec la dictée (le modèle se télécharge la première fois) : le texte apparaît.
       La dictée est la partie qui demandait MSVCP140.
-- [ ] Même chose sur un PC ou une VM **ARM64** (Windows 11 ARM) avec le paquet `-arm64`.
+- [ ] Même chose sur un PC ou une VM **ARM64** (Windows 11 ARM) avec le paquet `-arm64`, dictée comprise.
+- [ ] Sur un PC Windows 10 au processeur antérieur à 2013 (sans AVX2), si on en a un : la dictée dit « la dictée
+      demande un processeur plus récent que celui de ce PC », et l'application ne plante pas.
 
 ## 2. Windows 10 (22H2, build 19045)
 
