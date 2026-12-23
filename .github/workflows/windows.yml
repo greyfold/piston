@@ -1,8 +1,9 @@
 # L'application Windows, construite sur une vraie machine Windows : les tests de l'enveloppe (Rust), puis
 # l'installateur complet (Python embarqué, dépendances, enveloppe Tauri avec la dictée whisper.cpp).
 # L'installateur est gardé comme artefact de l'exécution : à essayer sur un PC ou dans une VM Windows.
-# En parallèle, le paquet du Microsoft Store (MSIX), signé par un certificat d'essai, installé ici même et
-# lancé : l'identité du paquet, son alias, ses ressources et le démarrage du superviseur y sont vérifiés.
+# En parallèle, le paquet du Microsoft Store (MSIX), pour x64 et ARM64, signé par un certificat d'essai,
+# installé ici même et lancé : l'identité du paquet, son alias, ses ressources, le démarrage du superviseur, le
+# dossier des données (LocalState) et l'absence de tout runtime Visual C++ pris au système y sont vérifiés.
 # Rien n'est signé ni publié ici : voir publier-windows.yml et plateformes/windows/README.md, « Publier ».
 name: windows
 
@@ -53,7 +54,17 @@ jobs:
           if-no-files-found: error
 
   store:
-    runs-on: windows-latest
+    # Un paquet par architecture, chacun construit et essayé sur sa machine : x64 et ARM64.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x64
+          - runner: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    name: store (${{ matrix.arch }})
     env:
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
     steps:
@@ -66,49 +77,83 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: plateformes/windows/app
-          key: store
+          key: store-${{ matrix.arch }}
+      - name: Outils de construction
+        shell: pwsh
+        run: |
+          Write-Host "Processeur : $([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)"
+          rustc -vV; cmake --version; node --version; uv --version
+          if (Test-Path "$env:LIBCLANG_PATH\libclang.dll") { Write-Host "libclang : $env:LIBCLANG_PATH" } else { Write-Warning "libclang absent de $env:LIBCLANG_PATH" }
+      - name: Tests de l'enveloppe
+        working-directory: plateformes/windows/app
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ressources\python, ressources\racine | Out-Null
+          npx --yes @tauri-apps/cli@2 icon ..\..\..\ressources\icone.png -o icons
+          cargo test --release --no-default-features
       - name: Paquet du Store (signé pour essai)
         shell: pwsh
         run: plateformes\windows\construire.ps1 -Store -SignerPourEssai
       - name: Installer le paquet et lancer Piston
         shell: pwsh
         run: |
-          $msix = Get-ChildItem dist\windows -Filter *-essai.msix | Select-Object -First 1
+          $msix = Get-ChildItem dist\windows -Filter "*-${{ matrix.arch }}-essai.msix" | Select-Object -First 1
           Import-Certificate -FilePath dist\windows\Piston-essai.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           Add-AppxPackage -Path $msix.FullName
           $p = Get-AppxPackage -Name Greyfold.PistonEmploi
           if (-not $p) { throw "le paquet n'est pas installé" }
           Write-Host "Installé : $($p.PackageFullName) dans $($p.InstallLocation)"
+          # La capacité refusée par le Store ne revient pas, la tâche de démarrage est déclarée.
+          $m = [xml](Get-Content (Join-Path $p.InstallLocation "AppxManifest.xml") -Raw)
+          if ($m.OuterXml -match "unvirtualizedResources|WriteVirtualization") { throw "le manifeste installé déclare encore une exception à la virtualisation" }
+          if ($m.OuterXml -notmatch 'TaskId="PistonDemarrage"') { throw "la tâche de démarrage manque" }
           # Les programmes du paquet ne se lancent que de l'intérieur du paquet (accès refusé sinon) : Piston, par
           # son alias, lance son Python ; le tableau de bord qui répond le prouve.
           $alias = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\piston-emploi.exe"
           if (-not (Test-Path $alias)) { throw "l'alias piston-emploi.exe manque" }
-          # Lancé par son alias, avec l'identité du paquet : le superviseur démarre et sert le tableau de bord.
           Start-Process $alias -ArgumentList "--cache"
           $pret = $false
-          foreach ($i in 1..60) {
+          foreach ($i in 1..90) {
             Start-Sleep -Seconds 2
             try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://127.0.0.1:8775/ | Out-Null; $pret = $true; break } catch {}
           }
           Get-Process piston, python -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, Path -AutoSize
           if (-not $pret) { throw "le tableau de bord ne répond pas (http://127.0.0.1:8775/)" }
-          if (-not (Test-Path (Join-Path $env:LOCALAPPDATA "Recherche emploi"))) {
-            throw "les données ne sont pas dans %LOCALAPPDATA%\Recherche emploi (écriture virtualisée ?)"
+          # Les données sont dans le dossier du paquet (LocalState), un vrai dossier : le Store virtualise
+          # %LOCALAPPDATA%, où le service WSL ne les verrait pas.
+          $donnees = Join-Path $env:LOCALAPPDATA "Packages\$($p.PackageFamilyName)\LocalState\Recherche emploi"
+          if (-not (Test-Path (Join-Path $donnees "jeton"))) { throw "les données ne sont pas dans $donnees" }
+          if (Test-Path (Join-Path $env:LOCALAPPDATA "Recherche emploi")) { throw "un dossier %LOCALAPPDATA%\Recherche emploi a été créé hors du paquet" }
+          Write-Host "Piston répond, ses données sont dans $donnees"
+          # Aucun runtime Visual C++ du système : piston.exe n'en charge aucun, Python charge le sien, livré avec lui.
+          $runtime = 'msvcp140|vcruntime140|concrt140|mfc140'
+          $piston = Get-Process piston | Select-Object -First 1
+          $charges = $piston.Modules | Where-Object { $_.ModuleName -match $runtime }
+          if ($charges) { $charges | Format-Table ModuleName, FileName -AutoSize; throw "piston.exe charge un runtime Visual C++" }
+          foreach ($py in Get-Process python -ErrorAction SilentlyContinue) {
+            $hors = $py.Modules | Where-Object { $_.ModuleName -match $runtime -and $_.FileName -notlike "$($p.InstallLocation)*" }
+            if ($hors) { $hors | Format-Table ModuleName, FileName -AutoSize; throw "Python charge un runtime Visual C++ hors du paquet" }
           }
-          Write-Host "Piston répond, ses données sont dans %LOCALAPPDATA%\Recherche emploi."
+          Write-Host "Aucun runtime Visual C++ pris au système."
           Get-Process piston, python -ErrorAction SilentlyContinue | Stop-Process -Force
       - name: Kit de certification des applications Windows (pour information)
+        if: matrix.arch == 'x64'
         shell: pwsh
         continue-on-error: true
         run: |
           $appcert = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\App Certification Kit\appcert.exe"
           if (-not (Test-Path $appcert)) { Write-Warning "Kit de certification absent du runner"; exit 0 }
-          $msix = (Get-ChildItem dist\windows -Filter *-essai.msix | Select-Object -First 1).FullName
+          $msix = (Get-ChildItem dist\windows -Filter "*-essai.msix" | Select-Object -First 1).FullName
           & $appcert reset
           & $appcert test -appxpackagepath $msix -reportoutputpath "$PWD\dist\windows\certification.xml"
+          $r = [xml](Get-Content dist\windows\certification.xml -Raw)
+          Write-Host "Résultat : $($r.REPORT.OVERALL_RESULT)"
+          foreach ($t in $r.SelectNodes("//TEST")) {
+            if ($t.RESULT.InnerText -ne "PASS") { Write-Host "$($t.RESULT.InnerText) : $($t.NAME) (facultatif : $($t.OPTIONAL))" }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: piston-windows-store
+          name: piston-windows-store-${{ matrix.arch }}
           path: dist/windows/
           if-no-files-found: error

@@ -281,6 +281,25 @@ def test_redemarrer_windows_sans_forcer(monkeypatch):
     assert appels == ["ExitWindowsEx"]
     assert windows.EWX_REBOOT == 0x02 and not windows.EWX_REBOOT & (0x04 | 0x10)   # ni EWX_FORCE ni FORCEIFHUNG
     assert windows.RAISON_REDEMARRAGE & 0x80000000                               # prévu
+    # Rouvre les applications inscrites (Piston du Store) ; toujours sans forcer.
+    assert windows.EWX_RESTARTAPPS == 0x40 and not windows.EWX_RESTARTAPPS & (0x04 | 0x10)
+
+
+def test_redemarrer_sans_programme_a_rouvrir_n_ecrit_rien_dans_le_registre(monkeypatch):
+    """Dans le paquet du Store, l'enveloppe ne donne pas PISTON_APPLICATION : aucune valeur RunOnce (le Store
+    virtualise HKCU), Windows rouvre Piston par EWX_RESTARTAPPS."""
+    import sys
+    import types
+    from jobsearch.hote import windows
+    ecrit = []
+    faux_registre = types.SimpleNamespace(
+        HKEY_CURRENT_USER=1, REG_SZ=1,
+        CreateKey=lambda *a: (_ for _ in ()).throw(AssertionError("RunOnce écrit")),
+        SetValueEx=lambda *a: ecrit.append(a))
+    monkeypatch.setitem(sys.modules, "winreg", faux_registre)
+    appels = []
+    windows.redemarrer(rouvrir=None, api=lambda: appels.append("ExitWindowsEx"))
+    assert appels == ["ExitWindowsEx"] and ecrit == []
 
 
 def test_copie_du_code_par_tar_sur_l_entree(faux, tmp_path):

@@ -956,8 +956,10 @@ fonctionnalites:
       - tests/test_cli_travailleur.py
       - tests/test_outlook.py
       - tests/test_verifier_runtime.py
+      - tests/test_paquet_store.py
     tests_interface: []
     cas_limites:
+      - "Paquet du Microsoft Store : runFullTrust seule capacité restreinte, aucune exception à la virtualisation (unvirtualizedResources, desktop6), tâche de démarrage d'accord avec ouverture.rs, ni Run ni RunOnce dans le paquet"
       - "Construction Windows : aucune DLL du runtime Visual C++ (MSVCP140, VCRUNTIME140, MFC…) importée sans être livrée dans le paquet ni couverte par une dépendance du manifeste ; DLL de débogage refusées"
       - Code commun strictement indépendant de l'OS (aucun import fcntl/msvcrt/winreg/osascript hors hote/ et vm/)
       - Parité exacte de l'interface et des LIBELLES entre macos, windows et linux
