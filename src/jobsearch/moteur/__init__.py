@@ -27,6 +27,7 @@ cache d'une heure de lui-même : il reste identique d'une annonce à l'autre.
 import dataclasses
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -72,6 +73,34 @@ class MoteurNonConnecte(MoteurImpossible):
 
     def __init__(self, message):
         super().__init__(message, bloquant=True)
+
+
+class SessionExpiree(MoteurNonConnecte):
+    """Le moteur se dit connecté (`auth status`), mais le fournisseur refuse la session : jeton expiré ou
+    révoqué, mot de passe changé, compte déconnecté ailleurs. L'abonnement ne sert plus tant que la
+    personne ne s'est pas reconnectée dans son navigateur (`reconnexion.py`)."""
+
+    def __init__(self, message, fournisseur=None):
+        super().__init__(message)
+        self.fournisseur = fournisseur
+
+
+# Ce que répondent les commandes des fournisseurs quand la session du compte ne vaut plus rien. « 401 »
+# seul ne suffit pas (un numéro d'annonce, un délai) : il faut un mot qui parle de connexion.
+SESSION_EXPIREE = ("not logged in", "not signed in", "/login", "login required", "please log in",
+                   "please sign in", "log in again", "sign in again", "re-authenticate", "reauthenticate",
+                   "authentication_error", "authentication failed", "authentication required",
+                   "authorization is required", "invalid api key", "invalid bearer token",
+                   "token has expired", "token expired", "token is expired", "token has been revoked",
+                   "token was revoked", "invalid_grant", "refresh token", "session expired",
+                   "session has expired", "unauthorized", "401 unauthorized", "unauthenticated")
+
+
+def session_expiree(texte):
+    """Vrai si la réponse d'un moteur dit que sa connexion au compte ne vaut plus (à refaire)."""
+    bas = (texte or "").lower()
+    return (any(x in bas for x in SESSION_EXPIREE) or bool(re.search(r"\b(?:status|code|http|error)[ :]*401\b", bas))
+            or ("oauth" in bas and ("expired" in bas or "revoked" in bas)))
 
 
 class LancementImpossible(MoteurImpossible):
@@ -274,8 +303,8 @@ EXECUTER = subprocess.run            # remplacé par un faux dans les tests
 
 def _erreur(t, texte, code=None):
     bas = (texte or "").lower()
-    if "not logged in" in bas or "/login" in bas or ("oauth" in bas and "expired" in bas):
-        return MoteurImpossible("Claude Code n'est pas connecté : se connecter à son compte Claude", bloquant=True)
+    if session_expiree(texte):
+        return SessionExpiree("ta session Claude a expiré : reconnecte-toi à ton compte Claude", "claude")
     if "usage limit" in bas or "limit reached" in bas or "rate limit" in bas:
         return MoteurImpossible("limite d'usage de l'abonnement Claude atteinte (%s)" % (texte or "").strip()[:120],
                                 bloquant=True)

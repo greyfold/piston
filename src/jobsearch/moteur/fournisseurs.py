@@ -187,10 +187,9 @@ class Fournisseur:
     def erreur(self, t, texte, code=None):
         m = _moteur()
         bas = (texte or "").lower()
-        if any(x in bas for x in ("not logged in", "not signed in", "/login", "login required", "unauthorized",
-                                   "401", "please log in", "authenticat", "authorization is required", "sign in")):
-            return m.MoteurImpossible("%s n'est pas connecté : te connecter à ton compte %s" % (self.nom, self.editeur),
-                                      bloquant=True)
+        if m.session_expiree(texte) or any(x in bas for x in ("authenticat", "sign in")):
+            return m.SessionExpiree("ta session %s a expiré : reconnecte-toi à ton compte %s" % (self.nom, self.editeur),
+                                    self.id)
         if any(x in bas for x in ("usage limit", "limit reached", "rate limit", "quota", "429", "resource_exhausted")):
             return m.MoteurImpossible("limite d'usage de l'abonnement %s atteinte (%s)" % (self.editeur, (texte or "").strip()[:120]),
                                       bloquant=True)

@@ -81,7 +81,7 @@ def test_reponse_hors_format_refusee():
 
 
 @pytest.mark.parametrize("sortie, code, stderr, motif, bloquant", [
-    ("", 1, "Not logged in · Please run /login", "pas connecté", True),
+    ("", 1, "Not logged in · Please run /login", "session Claude a expiré", True),
     (succes(is_error=True, subtype="error_during_execution", result="Claude AI usage limit reached|1762470000"),
      1, "", "limite d'usage", True),
     ("", 1, "Claude Code is not available on the Free plan. Upgrade your plan to continue.",

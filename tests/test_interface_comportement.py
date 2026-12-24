@@ -1459,6 +1459,63 @@ def test_connexion_ia_copier_le_lien(navigateur, reg, tmp_path, monkeypatch):
             context.close()
 
 
+def test_session_expiree_propose_la_reconnexion_une_fois(navigateur, reg, tmp_path, monkeypatch):
+    """Session de l'IA expirée (`reconnexion.py`) : un bandeau sur chaque page, la modale de connexion qui s'ouvre
+    d'elle-même à la première page vue (une fois par expiration, pas à chaque page), et le lien du bandeau qui la
+    rouvre ; une nouvelle expiration la propose de nouveau."""
+    from jobsearch import reconnexion
+    demarrages = []
+
+    def demarrer(route):
+        demarrages.append(route.request.url)
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps({"etat": "preparation", "tentative": "t%d" % len(demarrages)}))
+
+    reconnexion.FICHIER.write_text(json.dumps({"claude": {"depuis": "2026-12-23T08:00:00"}}), encoding="utf-8")
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.route("**/ia/connexion/*/demarrer*", demarrer)
+            page.route("**/ia/connexion/etat", lambda r: r.fulfill(
+                status=200, content_type="application/json", body=json.dumps({"etat": "preparation", "tentative": "t1"})))
+            page.route("**/ia/connexion/annuler", lambda r: r.fulfill(
+                status=200, content_type="application/json", body=json.dumps({"etat": "annulee"})))
+            modale = page.locator("dialog#modale-ia")
+            bandeau = page.locator("#session-expiree")
+
+            page.goto(f"{srv.url}/candidatures", wait_until="networkidle")
+            expect(bandeau).to_be_visible()
+            expect(bandeau).to_contain_text("Ta session Claude a expiré")
+            expect(modale).to_be_visible()                      # proposée d'elle-même, une première fois
+            expect(modale.locator("[data-pour=preparation]")).to_be_visible()
+            assert len(demarrages) == 1 and "/ia/connexion/claude/demarrer" in demarrages[0]
+            modale.locator("[data-annuler]").click()
+            expect(modale).to_be_hidden()
+
+            page.goto(f"{srv.url}/offres", wait_until="networkidle")
+            expect(bandeau).to_be_visible()
+            expect(modale).to_be_hidden()                       # pas à chaque page
+            assert len(demarrages) == 1
+            bandeau.get_by_role("link", name="Me reconnecter dans mon navigateur").click()
+            expect(modale).to_be_visible()                      # le lien du bandeau la rouvre
+            assert len(demarrages) == 2
+            modale.locator("[data-annuler]").click()
+
+            # Une nouvelle expiration (après une reconnexion) : la modale se propose de nouveau.
+            reconnexion.FICHIER.write_text(json.dumps({"claude": {"depuis": "2026-12-24T08:00:00"}}), encoding="utf-8")
+            page.goto(f"{srv.url}/candidatures", wait_until="networkidle")
+            expect(modale).to_be_visible()
+            assert len(demarrages) == 3
+            modale.locator("[data-annuler]").click()
+
+            reconnexion.effacer("claude")
+            page.goto(f"{srv.url}/candidatures", wait_until="networkidle")
+            expect(bandeau).to_have_count(0)
+            assert not erreurs["console"] and not erreurs["page"], erreurs
+        finally:
+            context.close()
+
+
 def test_bouton_en_cours_pendant_l_envoi(navigateur, reg, tmp_path, monkeypatch):
     """Bouton en cours (`button.occupe`, base.html) : tout bouton qui envoie un formulaire est bloqué avec son
     indicateur, à la place de son icône, jusqu'à la page suivante ; sa valeur part avec l'envoi et un second
