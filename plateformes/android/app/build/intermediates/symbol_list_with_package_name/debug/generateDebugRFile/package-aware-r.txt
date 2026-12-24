@@ -1,0 +1,13 @@
+app.rechercheemploi.telecommande
+color fond
+color icone_fond
+drawable ic_launcher_foreground
+drawable ic_launcher_monochrome
+drawable symbole
+mipmap ic_launcher
+mipmap ic_launcher_round
+string app_name
+style Theme_Piston
+xml network_security_config
+xml regles_extraction
+xml regles_sauvegarde

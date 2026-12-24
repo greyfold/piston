@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fond">#F6F7F5</color>
+    <color name="icone_fond">#FBF8F2</color>
+    <string name="app_name">Piston</string>
+    <style name="Theme.Piston" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/fond</item>
+    </style>
+</resources>

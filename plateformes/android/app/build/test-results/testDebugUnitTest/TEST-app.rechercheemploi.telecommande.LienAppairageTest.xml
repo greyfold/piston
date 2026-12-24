@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.rechercheemploi.telecommande.LienAppairageTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-15T22:02:43.677Z" hostname="Jeremy-M.local" time="0.008">
+  <properties/>
+  <testcase name="lien complet" classname="app.rechercheemploi.telecommande.LienAppairageTest" time="0.006"/>
+  <testcase name="port absent vaut 8778, parametres encodes" classname="app.rechercheemploi.telecommande.LienAppairageTest" time="0.0"/>
+  <testcase name="sans hote quand MagicDNS est eteint" classname="app.rechercheemploi.telecommande.LienAppairageTest" time="0.001"/>
+  <testcase name="code normalise" classname="app.rechercheemploi.telecommande.LienAppairageTest" time="0.0"/>
+  <testcase name="refus stricts" classname="app.rechercheemploi.telecommande.LienAppairageTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

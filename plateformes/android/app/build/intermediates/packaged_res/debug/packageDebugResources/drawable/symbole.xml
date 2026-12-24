@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Le symbole seul (planche de la charte : 160 × 124), pour l'écran d'appairage. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="80dp"
+    android:height="62dp"
+    android:viewportWidth="160"
+    android:viewportHeight="124">
+    <path android:fillColor="#F6C8A8" android:pathData="M0,62 a62,62 0 1,0 124,0 a62,62 0 1,0 -124,0 Z" />
+    <path android:fillColor="#A9C2A0" android:pathData="M57,72.5 a51.5,51.5 0 1,0 103,0 a51.5,51.5 0 1,0 -103,0 Z" />
+    <group>
+        <clip-path android:pathData="M0,62 a62,62 0 1,0 124,0 a62,62 0 1,0 -124,0 Z" />
+        <path android:fillColor="#A39869" android:pathData="M57,72.5 a51.5,51.5 0 1,0 103,0 a51.5,51.5 0 1,0 -103,0 Z" />
+    </group>
+</vector>

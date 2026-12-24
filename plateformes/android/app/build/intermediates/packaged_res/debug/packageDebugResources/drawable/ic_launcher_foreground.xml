@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Le symbole de Piston (voir plateformes/macos/app/icone.swift) : grand rond pêche, petit rond sauge
+     décalé à droite et vers le bas, la zone commune en produit (#A39869 = pêche × sauge). Sur la grille
+     des icônes adaptatives (108 dp, zone visible ~72 dp), le symbole occupe 62 % de la zone visible. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#F6C8A8" android:pathData="M31.5,54 a17.4375,17.4375 0 1,0 34.875,0 a17.4375,17.4375 0 1,0 -34.875,0 Z" />
+    <path android:fillColor="#A9C2A0" android:pathData="M47.53125,56.953125 a14.484375,14.484375 0 1,0 28.96875,0 a14.484375,14.484375 0 1,0 -28.96875,0 Z" />
+    <group>
+        <clip-path android:pathData="M31.5,54 a17.4375,17.4375 0 1,0 34.875,0 a17.4375,17.4375 0 1,0 -34.875,0 Z" />
+        <path android:fillColor="#A39869" android:pathData="M47.53125,56.953125 a14.484375,14.484375 0 1,0 28.96875,0 a14.484375,14.484375 0 1,0 -28.96875,0 Z" />
+    </group>
+</vector>

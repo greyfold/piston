@@ -1,0 +1,7 @@
+app.rechercheemploi.telecommande.app-pngs-0 /Users/jeremymatter/ai-job-search-app/plateformes/android/app/build/generated/res/pngs/debug
+app.rechercheemploi.telecommande.app-updated_navigation_xml-1 /Users/jeremymatter/ai-job-search-app/plateformes/android/app/build/generated/updated_navigation_xml/debug
+app.rechercheemploi.telecommande.app-packageDebugResources-2 /Users/jeremymatter/ai-job-search-app/plateformes/android/app/build/intermediates/incremental/debug/packageDebugResources/merged.dir
+app.rechercheemploi.telecommande.app-packageDebugResources-3 /Users/jeremymatter/ai-job-search-app/plateformes/android/app/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
+app.rechercheemploi.telecommande.app-debug-4 /Users/jeremymatter/ai-job-search-app/plateformes/android/app/build/intermediates/merged_res/debug/mergeDebugResources
+app.rechercheemploi.telecommande.app-debug-5 /Users/jeremymatter/ai-job-search-app/plateformes/android/app/src/debug/res
+app.rechercheemploi.telecommande.app-main-6 /Users/jeremymatter/ai-job-search-app/plateformes/android/app/src/main/res
