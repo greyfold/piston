@@ -286,11 +286,21 @@ def page(request, nom, **ctx):
     ctx["premiers_pas_affiches"] = p.get(profil_mod.PREMIERS_PAS) == "affichee"
     ctx["apparence"] = profil_mod.apparence(p)
     ctx["fonctions"] = profil_mod.fonctions(p, ia_connectee() if profil_mod.progressif(p) else True)
+    # La session du moteur d'IA a expiré (reconnexion.py) : un bandeau sur chaque page, qui rouvre la connexion.
+    ctx["session_expiree"] = None if ctx["accueil"] else _session_expiree()
     # La modale « Signaler » (base.html) : seulement si un dépôt est configuré ; l'accord, demandé une fois.
     ctx["signalement"] = {"relais": signalement.relais(), "accord": bool(signalement.accord(p))}
     if "a_configurer" not in ctx:            # le bandeau ne paraît que sur ces pages (base.html)
         ctx["a_configurer"] = _a_configurer() if ctx["nav"] in ("/", "/sante") else []
     return tpl.TemplateResponse(request, nom, ctx)
+
+
+def _session_expiree():
+    """{"id", "nom", "depuis"} du moteur de l'application si sa session est à refaire, sinon None."""
+    from .. import reconnexion
+    f = moteur_mod.fournisseur()
+    marque = reconnexion.requise(f.id)
+    return {"id": f.id, "nom": f.nom, "depuis": marque.get("depuis") or ""} if marque else None
 
 
 def _a_configurer():
@@ -579,7 +589,9 @@ def accueil(request: Request, ensuite: str = "", ouverture: str = ""):
             if all(t[5] for t in premiers):
                 premiers = []
         # L'IA joignable mais plus connectée (hors checklist, qui le dit déjà) : un bandeau à l'ouverture, pas le tutoriel.
-        ia_deconnectee = bool(claude.get("installe")) and not claude.get("connecte") and not premiers
+        # Session expirée : le bandeau commun (base.html) le dit déjà, avec la reconnexion.
+        ia_deconnectee = (bool(claude.get("installe")) and not claude.get("connecte") and not premiers
+                          and not claude.get("session_expiree"))
         # Vue liste-détail : la liste à gauche, l'annonce choisie à droite (par défaut le premier dossier à envoyer).
         a_venir = entretiens.a_venir(reg)
         rel = followups.relances(reg)
@@ -2050,11 +2062,16 @@ def _etats_vm():
 def etat_ia(fid=None, etats_vm=None):
     """La connexion d'un moteur d'IA (par défaut celui de l'application) là où il tourne : dans la
     machine virtuelle, ou sur ce Mac. `etats_vm` : l'état déjà lu du travailleur."""
+    from .. import reconnexion
     from ..travailleur import client as travailleur
     f = moteur_mod.fournisseur(fid)
     if not travailleur.distant():
-        return moteur_mod.etat() if f.id == "claude" else f.etat()
+        return reconnexion.appliquer(f.id, moteur_mod.etat() if f.id == "claude" else f.etat())
     e = dict((etats_vm if etats_vm is not None else _etats_vm()).get(f.id) or {"installe": False, "connecte": False, "message": "état inconnu"})
+    # Connecté d'après la VM, mais le fournisseur a refusé la dernière session : à refaire dans le navigateur.
+    e = reconnexion.appliquer(f.id, e)
+    if e.get("session_expiree"):
+        return e
     if e.get("connecte"):
         e["message"] = (e.get("message") or "Connecté") + " (machine virtuelle)"
     elif e.get("abonnement_insuffisant"):
@@ -2089,7 +2106,7 @@ def etats_fournisseurs():
 @app.post("/ia/{fournisseur}/deconnecter")
 def ia_deconnecter(fournisseur: str):
     """Déconnecte le fournisseur : l'application n'utilise plus l'abonnement (rien n'est résilié)."""
-    from .. import vm
+    from .. import reconnexion, vm
     from ..travailleur import client as travailleur
     f = next((f for f in moteur_mod.FOURNISSEURS if f["id"] == fournisseur), None)
     if f is None:
@@ -2098,6 +2115,7 @@ def ia_deconnecter(fournisseur: str):
         if not travailleur.distant():
             raise vm.VMImpossible("%s ne tourne que dans la machine virtuelle" % f["nom"])
         vm.deconnexion(f["id"])
+        reconnexion.effacer(f["id"])
         msg, ok = "%s est déconnecté. Tu peux te reconnecter quand tu veux." % f["nom"], 1
     except (vm.VMImpossible, subprocess.TimeoutExpired) as e:
         msg, ok = "La déconnexion n'a pas abouti : %s." % str(e).rstrip("."), 0

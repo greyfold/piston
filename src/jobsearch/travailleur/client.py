@@ -10,7 +10,7 @@ Réglages `travailleur:` de config/settings.yaml : `mode` (local ou distant),
 
 import httpx
 
-from .. import moteur, reseau
+from .. import moteur, reconnexion, reseau
 from ..config import reglages
 from ..sources.base import Annonce, ConfigurationRequise, RouteCassee
 from . import jeton
@@ -76,6 +76,11 @@ class Distant:
             raise erreur("travailleur : jeton refusé", **({"bloquant": True} if erreur is moteur.MoteurImpossible else {}))
         if r.status_code == 422:
             d = r.json()
+            if d.get("session_expiree"):           # le moteur se dit connecté, mais le fournisseur refuse la session
+                fid = str(d["session_expiree"])
+                reconnexion.signaler(fid)
+                if erreur is moteur.MoteurImpossible:
+                    raise moteur.SessionExpiree(d.get("erreur") or "session expirée", fid)
             if erreur is moteur.MoteurImpossible:
                 raise erreur(d.get("erreur") or "refus du travailleur", bloquant=bool(d.get("bloquant")))
             if "a_configurer" in d and erreur is RouteCassee:
@@ -113,6 +118,7 @@ class Distant:
             tache = dataclasses.replace(tache, fournisseur=self._fournisseur())
         d = self._appel("POST", "/moteur", delai=tache.delai_s + 60,
                         json={"tache": tache.vers_dict(), "message": message})
+        reconnexion.effacer(tache.fournisseur)      # la session répond : plus rien à refaire
         r = moteur.Resultat(texte=d.get("texte") or "", brut=d.get("brut"), usage=d.get("usage") or {},
                             cout_usd=d.get("cout_usd"), session=d.get("session"), modele=d.get("modele"))
         return moteur.valider(tache, r)

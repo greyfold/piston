@@ -5,7 +5,8 @@
    Chaque ouverture et chaque « Réessayer » est une nouvelle tentative (son identifiant vient du serveur) : le
    lien et le champ sont vidés, et une réponse qui arrive d'une tentative précédente est ignorée.
    La connexion se fait dans la machine virtuelle : tant qu'elle ne tourne pas (`etat_vm`, bandeau du haut), chaque
-   bouton [data-connexion-ia] est grisé (aria-disabled) et un clic dit pourquoi, sans rien lancer. #}
+   bouton [data-connexion-ia] est grisé (aria-disabled) et un clic dit pourquoi, sans rien lancer.
+   Session expirée (reconnexion.py) : la modale s'ouvre seule, une fois par expiration, depuis le bandeau de base.html. #}
 {% from "_macros.html" import icone %}
 <dialog class="modale" id="modale-ia" aria-labelledby="modale-ia-titre"{% if etat_vm %} data-vm-indisponible="{{ message_vm(etat_vm)[:1] | upper }}{{ message_vm(etat_vm)[1:] }}."{% endif %}>
   <div class="modale-tete">
@@ -237,5 +238,16 @@
   modale.addEventListener("cancel", function (ev) { ev.preventDefault(); annuler(); });   // Échap
   var demande = new URLSearchParams(location.search).get("connexion");
   if (demande && noms[demande]) window.ouvrirConnexionIA(demande, noms[demande]);
+  // Session expirée (bandeau de base.html) : la reconnexion se propose d'elle-même, une seule fois par expiration
+  // (pas à chaque page), et pas tant que la machine virtuelle ne tourne pas.
+  var expiree = document.querySelector("[data-reconnexion-auto]");
+  if (expiree && !(demande && noms[demande]) && !modale.dataset.vmIndisponible) {
+    var vue = null;
+    try { vue = localStorage.getItem("reconnexion-proposee"); } catch (e) { vue = null; }
+    if (vue !== expiree.dataset.reconnexionAuto) {
+      try { localStorage.setItem("reconnexion-proposee", expiree.dataset.reconnexionAuto); } catch (e) { /* stockage refusé */ }
+      window.ouvrirConnexionIA(expiree.dataset.connexionIa, expiree.dataset.nom);
+    }
+  }
 })();
 </script>

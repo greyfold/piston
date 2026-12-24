@@ -367,6 +367,14 @@ personne compare avec Job-Room et clique « C'est bon ». L'envoi du formulaire 
 `codex login --device-auth`, Antigravity, `grok login --device-code`) : les identifiants y restent.
 Codex, Antigravity et Grok ont chacun leur dossier personnel dans la VM (`~/moteurs/<id>`).
 
+Session expirée : `auth status` ne lit que les identifiants enregistrés, et dit « connecté » même quand le
+fournisseur refuse la session (jeton expiré ou révoqué). Le moteur le dit à l'appel suivant (« not logged in »,
+« OAuth token has expired »…) : `moteur.SessionExpiree` traverse le travailleur, et le Mac le note
+(`reconnexion.py`, `reconnexion.json` du dossier de données). L'IA passe alors en « session expirée » : une
+notification la première fois, un bandeau sur chaque page et la modale de connexion, ouverte d'elle-même une
+fois par expiration, qui mène à la page du fournisseur dans le navigateur. La marque s'en va à la reconnexion,
+à la déconnexion, ou dès qu'un appel au moteur réussit de nouveau.
+
 ## Ce que fait l'application
 
 - **Accueil** : un assistant pour une personne qui part de zéro (identité, recherche, pré-tri,

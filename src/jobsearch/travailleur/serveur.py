@@ -76,6 +76,8 @@ def _refus(e, **k):
     from ..sources.base import ConfigurationRequise
     if isinstance(e, ConfigurationRequise):          # un réglage à faire, pas une panne : le Mac le saura
         k.setdefault("a_configurer", e.connecteur or "")
+    if isinstance(e, moteur.SessionExpiree):         # la session du compte est à refaire : le Mac le dira
+        k.setdefault("session_expiree", e.fournisseur or moteur.fournisseur_actif())
     return JSONResponse(dict({"erreur": str(e)}, **k), status_code=422)
 
 

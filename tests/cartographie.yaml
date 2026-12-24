@@ -268,6 +268,7 @@ fonctionnalites:
       - src/jobsearch/moteur/*.py
       - src/jobsearch/confidentialite.py
       - src/jobsearch/connexion_ia.py
+      - src/jobsearch/reconnexion.py
       - src/jobsearch/web/templates/ia.html
       - src/jobsearch/web/templates/_connexion_ia.html
       - src/jobsearch/web/templates/confidentialite.html
@@ -291,6 +292,7 @@ fonctionnalites:
       - tests/test_consommation.py
       - tests/test_fournisseurs.py
       - tests/test_connexion_ia.py
+      - tests/test_reconnexion.py
       - tests/test_confidentialite.py
       - tests/test_essais_moteurs.py
       - tests/test_cas_limites_web.py
@@ -298,10 +300,12 @@ fonctionnalites:
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
       - tests/test_interface_comportement.py::test_connexion_ia_tentatives_annulation_et_reessayer
       - tests/test_interface_comportement.py::test_connexion_ia_copier_le_lien
+      - tests/test_interface_comportement.py::test_session_expiree_propose_la_reconnexion_une_fois
     cas_limites:
       - "Masquage strict : nom, adresse, téléphone, e-mail, naissance, AVS jamais transmis à l'IA ; aucun salaire plancher"
       - Timeout, sortie non JSON, schéma non respecté, fournisseur inconnu ou déconnecté
       - Bannière d'alerte IA déconnectée et modale de connexion
+      - "Session expirée (jeton refusé alors que `auth status` dit connecté) : marquée par le Mac, bandeau sur chaque page, modale ouverte une fois par expiration, notification la première fois ; levée à la reconnexion, à la déconnexion ou au premier appel réussi ; « 401 » sans mot de connexion n'est pas une expiration ; fichier de marque illisible ou fournisseur inconnu ignorés"
       - "Lien de connexion qui ne s'ouvre pas : « Copier le lien » (presse-papiers, ou champ caché sans l'API), rien copié tant que le lien n'est pas reçu"
       - "Consommation : jetons notés à chaque appel réussi (rien sur un échec, ni message ni réponse gardés), entrée totale selon le fournisseur (cache inclus ou non), usage absent ou mal formé, base inaccessible sans casser la tâche, nom de tâche échappé (XSS)"
     controles_visuels:
