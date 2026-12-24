@@ -1,0 +1,78 @@
+[
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/mipmap-xxhdpi_ic_launcher.png.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/mipmap-xxhdpi/ic_launcher.png"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/mipmap-mdpi_ic_launcher_round.png.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/mipmap-mdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/mipmap-xxhdpi_ic_launcher_round.png.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/mipmap-xxhdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/mipmap-anydpi_ic_launcher.xml.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/mipmap-anydpi/ic_launcher.xml"
+    },
+    {
+        "merged": "app.rechercheemploi.telecommande.app-debug-41:/xml_network_security_config.xml.flat",
+        "source": "app.rechercheemploi.telecommande.app-main-43:/xml/network_security_config.xml"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/mipmap-hdpi_ic_launcher.png.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/mipmap-hdpi/ic_launcher.png"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/mipmap-mdpi_ic_launcher.png.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/mipmap-mdpi/ic_launcher.png"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/drawable_symbole.xml.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/drawable/symbole.xml"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/mipmap-xhdpi_ic_launcher_round.png.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/mipmap-xhdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/mipmap-anydpi_ic_launcher_round.xml.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/mipmap-anydpi/ic_launcher_round.xml"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/mipmap-xhdpi_ic_launcher.png.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/mipmap-xhdpi/ic_launcher.png"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/mipmap-xxxhdpi_ic_launcher_round.png.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/mipmap-xxxhdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/mipmap-hdpi_ic_launcher_round.png.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/mipmap-hdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/drawable_ic_launcher_monochrome.xml.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/drawable/ic_launcher_monochrome.xml"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/mipmap-xxxhdpi_ic_launcher.png.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/mipmap-xxxhdpi/ic_launcher.png"
+    },
+    {
+        "merged": "app.rechercheemploi.telecommande.app-debug-41:/xml_regles_sauvegarde.xml.flat",
+        "source": "app.rechercheemploi.telecommande.app-main-43:/xml/regles_sauvegarde.xml"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/xml_network_security_config.xml.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/xml/network_security_config.xml"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/drawable_ic_launcher_foreground.xml.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/drawable/ic_launcher_foreground.xml"
+    },
+    {
+        "merged": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-debug-41:/xml_regles_extraction.xml.flat",
+        "source": "/Users/jeremymatter/.gradle/daemon/9.3.1/app.rechercheemploi.telecommande.app-main-43:/xml/regles_extraction.xml"
+    }
+]

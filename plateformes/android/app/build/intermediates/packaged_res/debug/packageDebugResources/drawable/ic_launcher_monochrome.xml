@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône à thème (Android 13+) : la silhouette du symbole, colorée par le système. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M31.5,54 a17.4375,17.4375 0 1,0 34.875,0 a17.4375,17.4375 0 1,0 -34.875,0 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M47.53125,56.953125 a14.484375,14.484375 0 1,0 28.96875,0 a14.484375,14.484375 0 1,0 -28.96875,0 Z" />
+</vector>

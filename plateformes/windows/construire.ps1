@@ -7,7 +7,9 @@
 #                                                   dist\windows\Piston-<version>.msix, que le Store signe
 #                                                   (store\AppxManifest.xml) ; ses mises à jour passent par le
 #                                                   Store, l'application n'en cherche pas elle-même
-#   ... -Store -SignerPourEssai                     en plus, Piston-<version>-essai.msix, signé par un
+#                                                   (Piston-<version>-<arch>.msix : un paquet par architecture,
+#                                                   x64 ou arm64, celle de la machine qui construit)
+#   ... -Store -SignerPourEssai                     en plus, Piston-<version>-<arch>-essai.msix, signé par un
 #                                                   certificat d'essai créé pour l'occasion (Piston-essai.cer
 #                                                   à côté) : pour l'installer hors du Store, sur un PC de test
 #                                                   ou dans la CI
@@ -18,7 +20,12 @@
 # est une distribution WSL2 créée au premier lancement (src/jobsearch/vm/wsl.py) : rien d'autre à installer.
 #
 # Il faut : uv, Rust (stable, MSVC), Node.js (pour l'outil de Tauri), CMake et LLVM (pour whisper.cpp, la
-# dictée). Les runners Windows de GitHub les ont (.github/workflows/windows.yml).
+# dictée ; sur ARM64, clang-cl de LLVM et Ninja, du composant CMake de Visual Studio). Les runners Windows de GitHub les ont
+# (.github/workflows/windows.yml).
+#
+# Aucun programme livré ne dépend du « Microsoft Visual C++ Redistributable », absent d'un Windows neuf :
+# piston.exe lie le runtime en statique (app/.cargo/config.toml) et le Python de python.org livre son
+# vcruntime140.dll ; verifier_runtime.py le contrôle à la fin, et la construction échoue sinon.
 #
 # Variables, toutes facultatives :
 #   PISTON_CLE_MAJ                 clé publique des mises à jour (minisign) : sans elle, pas de mises à jour
@@ -122,6 +129,12 @@ if ($LASTEXITCODE -ne 0) { throw "Le code embarqué ne se charge pas." }
 Remove-Item -Recurse -Force (Join-Path $Site "pip"), (Join-Path $Site "pip-*.dist-info"), `
   (Join-Path $Site "docx\templates\default-docx-template"), `
   (Join-Path $Res "python\include"), (Join-Path $Res "python\libs") -ErrorAction SilentlyContinue
+# Les parties de pywin32 que Piston n'utilise pas (il ne se sert que de win32com.client, pour Outlook) et qui
+# demandent un runtime absent d'un Windows neuf : l'éditeur Pythonwin et win32ui (MFC, mfc140u.dll), MAPI
+# (MSVCP140.dll).
+Remove-Item -Recurse -Force (Join-Path $Site "pythonwin"), (Join-Path $Site "win32comext\mapi") -ErrorAction SilentlyContinue
+& $Py -c "import win32com.client, pythoncom"
+if ($LASTEXITCODE -ne 0) { throw "pywin32 ne se charge plus sans Pythonwin ni MAPI." }
 # Les lanceurs .exe des commandes des modules (python\Scripts) et ceux de venv : Piston lance tout par
 # `python -m`, et ces petits programmes non signés, qui lancent un processus, sont ce que l'antivirus et le kit de
 # certification du Store relèvent.
@@ -133,6 +146,42 @@ Push-Location $App
 npx --yes @tauri-apps/cli@2 icon (Join-Path $Racine "ressources\icone.png") -o icons | Out-Null
 
 # 5. L'enveloppe et l'installateur (NSIS, par utilisateur, sans droits d'administrateur).
+#    Sur ARM64, whisper.cpp (ggml) refuse le compilateur de Microsoft (« MSVC is not supported for ARM, use
+#    clang »). Le crate cmake impose au générateur Visual Studio la chaîne de Microsoft (-Thost=x64), qui
+#    contredit ClangCL : whisper.cpp est donc construit avec Ninja et clang-cl (LLVM), dans l'environnement de
+#    développement ARM64 de Visual Studio (en-têtes, bibliothèques, Ninja), avec le même runtime statique (/MT).
+#    Les variables suffixées par la cible ne valent que pour aarch64-pc-windows-msvc.
+#    Sur ARM64, la dictée n'est pas encore construite : whisper.cpp s'y compile (Ninja et clang-cl, ci-dessous),
+#    mais les liaisons Rust que bindgen en tire ont une disposition fausse (whisper_full_params), et celles que
+#    livre whisper-rs-sys décrivent la glibc de Linux. L'application ARM64 sort donc sans dictée, et l'enveloppe
+#    n'en montre pas le bouton. PISTON_DICTEE_ARM64=1 reprend l'essai.
+if ($Arch -eq "Arm64" -and -not $env:PISTON_DICTEE_ARM64 -and -not $env:PISTON_SANS_DICTEE) {
+  Write-Warning "ARM64 : construction sans la dictée (PISTON_DICTEE_ARM64=1 pour l'essayer)."
+  $env:PISTON_SANS_DICTEE = "1"
+}
+#    whisper.cpp vise tous les PC, pas le processeur de la machine qui construit (app/ggml-portable.cmake :
+#    sans lui, ggml s'optimisait pour le runner et pouvait planter ailleurs, à la première dictée).
+if (-not $env:PISTON_SANS_DICTEE) {
+  $env:CMAKE_PROJECT_INCLUDE = (Join-Path $App "ggml-portable.cmake").Replace('\', '/')
+}
+if ($Arch -eq "Arm64" -and -not $env:PISTON_SANS_DICTEE) {
+  $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+  $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
+  if (-not $vs) { throw "Visual Studio avec les outils C++ ARM64 introuvable (Microsoft.VisualStudio.Component.VC.Tools.ARM64)." }
+  Import-Module (Join-Path $vs "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
+  Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=arm64 -host_arch=arm64" | Out-Null
+  $clang = (Get-Command clang-cl -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+  if (-not $clang) { $clang = Join-Path $env:ProgramFiles "LLVM\bin\clang-cl.exe" }
+  if (-not (Test-Path $clang)) { throw "clang-cl introuvable : installer LLVM (winget install LLVM.LLVM)." }
+  if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { throw "Ninja introuvable dans l'environnement de Visual Studio (composant CMake)." }
+  $env:CMAKE_GENERATOR_aarch64_pc_windows_msvc = "Ninja"
+  $env:CC_aarch64_pc_windows_msvc = $clang
+  $env:CXX_aarch64_pc_windows_msvc = $clang
+  # Avec Ninja, le crate cmake remplace les drapeaux C++ par ceux du crate cc, sans les exceptions C++ que le
+  # générateur Visual Studio activait de lui-même (gguf.cpp : « cannot use 'try' with exceptions disabled »).
+  $env:CXXFLAGS_aarch64_pc_windows_msvc = "/EHsc"
+  Write-Host "whisper.cpp pour ARM64 : Ninja et $clang"
+}
 $config = @{ version = $Version; bundle = @{ createUpdaterArtifacts = [bool]$env:TAURI_SIGNING_PRIVATE_KEY } }
 if ($env:PISTON_SIGNATURE) { $config.bundle.windows = @{ signCommand = $env:PISTON_SIGNATURE } }
 # La section plugins > updater : la même clé publique et le même flux que l'application (majs.rs). Elle est
@@ -149,6 +198,8 @@ if ($env:PISTON_SANS_DICTEE) { $options += @("--", "--no-default-features") }
 npx --yes @tauri-apps/cli@2 @options
 if ($LASTEXITCODE -ne 0) { throw "construction de l'enveloppe en échec" }
 Pop-Location
+$Programme = Join-Path $App "target\release\piston.exe"
+$Verifier = Join-Path $PSScriptRoot "verifier_runtime.py"
 
 New-Item -ItemType Directory -Force $Sortie | Out-Null
 if ($Store) {
@@ -167,7 +218,7 @@ if ($Store) {
   $Disposition = Join-Path $env:TEMP "piston-msix"
   if (Test-Path $Disposition) { Remove-Item -Recurse -Force $Disposition }
   New-Item -ItemType Directory -Force (Join-Path $Disposition "Assets") | Out-Null
-  Copy-Item (Join-Path $App "target\release\piston.exe") $Disposition
+  Copy-Item $Programme $Disposition
   Copy-Item -Recurse (Join-Path $Res "python"), (Join-Path $Res "racine") $Disposition
   foreach ($icone in "StoreLogo.png", "Square44x44Logo.png", "Square150x150Logo.png") {
     Copy-Item (Join-Path $App "icons\$icone") (Join-Path $Disposition "Assets")
@@ -184,12 +235,16 @@ if ($Store) {
   }
   if ($interdits) { $interdits.FullName | Write-Host; throw "Des noms de fichiers sont refusés dans un paquet MSIX (ci-dessus)." }
 
+  # Le runtime Visual C++ : chaque programme du paquet, tel qu'il sera installé.
+  & $Py -I -X utf8 $Verifier $Disposition --manifeste (Join-Path $Disposition "AppxManifest.xml")
+  if ($LASTEXITCODE -ne 0) { throw "Le paquet dépend d'un runtime Visual C++ absent d'un Windows neuf (ci-dessus)." }
+
   $Kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
   $outils = Get-ChildItem $Kits -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
     Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName "x64" } |
     Where-Object { Test-Path (Join-Path $_ "makeappx.exe") } | Select-Object -First 1
   if (-not $outils) { throw "MakeAppx introuvable : il faut le SDK de Windows (Windows Kits\10)." }
-  $msix = Join-Path $Sortie "Piston-$Version.msix"
+  $msix = Join-Path $Sortie "Piston-$Version-$($Identite['{ARCH}']).msix"
   $journal = & (Join-Path $outils "makeappx.exe") pack /o /h SHA256 /d $Disposition /p $msix 2>&1
   if ($LASTEXITCODE -ne 0) { $journal | Select-Object -Last 40 | Write-Host; throw "MakeAppx : le paquet ne se construit pas" }
   if ($SignerPourEssai) {
@@ -202,7 +257,7 @@ if ($Store) {
     Export-PfxCertificate -Cert $cert -FilePath $pfx -Password (ConvertTo-SecureString $mdp -AsPlainText -Force) | Out-Null
     Export-Certificate -Cert $cert -FilePath (Join-Path $Sortie "Piston-essai.cer") | Out-Null
     # Le paquet pour Partner Center reste tel quel (le Store le signe) ; la copie d'essai est signée.
-    $essai = Join-Path $Sortie "Piston-$Version-essai.msix"
+    $essai = Join-Path $Sortie "Piston-$Version-$($Identite['{ARCH}'])-essai.msix"
     Copy-Item $msix $essai -Force
     & (Join-Path $outils "signtool.exe") sign /q /fd SHA256 /f $pfx /p $mdp $essai
     if ($LASTEXITCODE -ne 0) { throw "signature d'essai en échec" }
@@ -213,7 +268,11 @@ if ($Store) {
   return
 }
 
-# 6. Dans dist\windows : l'installateur, et pour une publication, latest.json (le flux des mises à jour).
+# 6. Le runtime Visual C++ : le programme et les ressources que l'installateur pose.
+& $Py -I -X utf8 $Verifier $Programme $Res
+if ($LASTEXITCODE -ne 0) { throw "L'application dépend d'un runtime Visual C++ absent d'un Windows neuf (ci-dessus)." }
+
+# 7. Dans dist\windows : l'installateur, et pour une publication, latest.json (le flux des mises à jour).
 $nsis = Get-ChildItem (Join-Path $App "target\release\bundle\nsis") -Filter "*.exe" | Select-Object -First 1
 $installateur = Join-Path $Sortie "Piston-$Version-installation.exe"
 Copy-Item $nsis.FullName $installateur -Force

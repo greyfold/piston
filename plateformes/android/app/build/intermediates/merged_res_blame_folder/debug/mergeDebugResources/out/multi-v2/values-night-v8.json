@@ -1,0 +1,38 @@
+{
+    "logs": [
+        {
+            "outputFile": "app.rechercheemploi.telecommande.app-mergeDebugResources-39:/values-night-v8/values-night-v8.xml",
+            "map": [
+                {
+                    "source": "/Users/jeremymatter/ai-job-search-app/plateformes/android/app/src/main/res/values-night/themes.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endLines": "4",
+                        "endColumns": "12",
+                        "endOffsets": "204"
+                    },
+                    "to": {
+                        "startLines": "3",
+                        "startColumns": "4",
+                        "startOffsets": "94",
+                        "endLines": "5",
+                        "endColumns": "12",
+                        "endOffsets": "243"
+                    }
+                },
+                {
+                    "source": "/Users/jeremymatter/ai-job-search-app/plateformes/android/app/src/main/res/values-night/colors.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "38",
+                        "endOffsets": "89"
+                    }
+                }
+            ]
+        }
+    ]
+}

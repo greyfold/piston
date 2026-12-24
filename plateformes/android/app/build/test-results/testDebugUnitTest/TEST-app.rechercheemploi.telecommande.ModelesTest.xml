@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="app.rechercheemploi.telecommande.ModelesTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-15T22:02:43.687Z" hostname="Jeremy-M.local" time="0.04">
+  <properties/>
+  <testcase name="detail" classname="app.rechercheemploi.telecommande.ModelesTest" time="0.019"/>
+  <testcase name="entreeEtErreur" classname="app.rechercheemploi.telecommande.ModelesTest" time="0.0"/>
+  <testcase name="candidatures vides ou partielles" classname="app.rechercheemploi.telecommande.ModelesTest" time="0.003"/>
+  <testcase name="profil incomplet" classname="app.rechercheemploi.telecommande.ModelesTest" time="0.001"/>
+  <testcase name="annonces" classname="app.rechercheemploi.telecommande.ModelesTest" time="0.0"/>
+  <testcase name="vm sans statut" classname="app.rechercheemploi.telecommande.ModelesTest" time="0.001"/>
+  <testcase name="ordreEtOublier" classname="app.rechercheemploi.telecommande.ModelesTest" time="0.0"/>
+  <testcase name="etat" classname="app.rechercheemploi.telecommande.ModelesTest" time="0.002"/>
+  <testcase name="sante" classname="app.rechercheemploi.telecommande.ModelesTest" time="0.0"/>
+  <testcase name="candidatures" classname="app.rechercheemploi.telecommande.ModelesTest" time="0.001"/>
+  <testcase name="etat en mode local avec des nulls" classname="app.rechercheemploi.telecommande.ModelesTest" time="0.006"/>
+  <testcase name="appairage" classname="app.rechercheemploi.telecommande.ModelesTest" time="0.004"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

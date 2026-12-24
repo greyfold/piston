@@ -122,8 +122,11 @@ fn main() {
                     *app.state::<Enveloppe>().page_en_attente.lock().unwrap() = page;
                 }
             }
-            // Ouverte à la connexion de session (« --cache ») : seulement l'icône, comme sur Mac.
-            let cache = std::env::args().any(|a| a == "--cache");
+            // Ouverte à la connexion de session (« --cache », ou la tâche de démarrage du paquet du Store) :
+            // seulement l'icône, comme sur Mac.
+            let cache = std::env::args().any(|a| a == "--cache") || paquet::lancee_au_demarrage();
+            // Dans le paquet du Store : rouverte par Windows après le redémarrage qui active WSL (paquet.rs).
+            paquet::rouvrir_apres_redemarrage();
             navigation::creer_fenetre(app.handle(), !cache)?;
             plateau::creer(app.handle())?;
             superviseur::lancer(app.handle());

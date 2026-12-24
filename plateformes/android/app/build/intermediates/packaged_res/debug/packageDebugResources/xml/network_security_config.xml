@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Le superviseur de l'ordinateur parle HTTP en clair sur le port 8778 de son adresse Tailscale.
+  C'est acceptable parce que :
+  - le trafic passe dans le tunnel WireGuard de Tailscale, chiffré de bout en bout ;
+  - l'application refuse dans son code toute adresse hors de Tailscale avant la moindre connexion
+    (donnees/Adresses.kt : nom en .ts.net, IPv4 de 100.64.0.0/10, IPv6 de fd7a:115c:a1e0::/48), et la
+    vue web du tableau de bord renvoie au navigateur toute page d'un autre hôte.
+  Une domain-config ne sait pas décrire une plage d'adresses IP (100.64.0.0/10) : le clair est donc permis
+  ici de façon générale, et c'est le code qui restreint les destinations.
+-->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -112,6 +112,64 @@ def test_second_demarrage_sans_reinstaller_le_systeme(faux, monkeypatch):
     assert not any(s.startswith(invite.PROVISION_SYSTEME[:30]) for _, s in faux.scripts)
 
 
+def test_wslg_retire_et_reseau_filtre_avant_le_code_du_compte(faux, monkeypatch):
+    """Premier démarrage : WSLg est retiré de la distribution (rendu privé avant d'être démonté, pour ne pas
+    toucher aux autres distributions), puis le filtre réseau est posé dès nftables installé, avant tout script
+    au nom du compte."""
+    vm.creer()
+    faux.scripts.clear()
+    wsl.allumer()
+    scripts = faux.scripts
+    i_masque = next(i for i, (u, s) in enumerate(scripts) if "/mnt/wslg" in s)
+    assert scripts[i_masque][0] == "root"
+    masque = scripts[i_masque][1]
+    assert masque.index("--make-rprivate") < masque.index("umount -l")
+    i_systeme = next(i for i, (_, s) in enumerate(scripts) if s.startswith(invite.PROVISION_SYSTEME[:30]))
+    i_filtre = next(i for i, (_, s) in enumerate(scripts) if "table inet piston_filtre" in s)
+    i_compte = next(i for i, (u, _) in enumerate(scripts) if u == "piston")
+    assert i_systeme < i_filtre < i_compte
+    filtre = scripts[i_filtre][1]
+    assert scripts[i_filtre][0] == "root"
+    assert "meta skuid != $U accept" in filtre and "U=$(id -u piston)" in filtre
+    for reseau in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10", "fc00::/7"):
+        assert reseau in filtre
+    assert "ip daddr 10.200.0.0/30 accept" in filtre                     # Chrome (DevTools) reste joignable
+    assert "ip saddr 10.200.0.2 ip daddr @prives4 reject" in filtre      # Chrome n'atteint pas le réseau local
+    assert "th dport 53 accept" in filtre                                # le DNS de WSL
+
+
+def test_le_filtre_est_repose_a_chaque_demarrage(faux):
+    vm.creer()
+    faux.provisionne = True
+    faux.scripts.clear()
+    wsl.allumer()
+    assert any("table inet piston_filtre" in s for _, s in faux.scripts)
+    assert any("/mnt/wslg" in s for _, s in faux.scripts)
+
+
+def test_filtre_en_echec_arrete_le_demarrage_masque_en_echec_non(faux, monkeypatch):
+    journal = []
+    monkeypatch.setattr(vm, "journal_vm", journal.append)
+    reel = faux.__call__
+
+    def wsl_qui_refuse(motif):
+        def appel(cmd, input=None, **kw):
+            if isinstance(input, bytes) and motif.encode() in input:
+                faux.scripts.append(("root", motif))
+                return subprocess.CompletedProcess(cmd, 1, stdout=b"wslg encore monte", stderr=b"refus")
+            return reel(cmd, input=input, **kw)
+        return appel
+
+    vm.creer()
+    faux.provisionne = True
+    monkeypatch.setattr(vm, "EXECUTER", wsl_qui_refuse("/mnt/wslg"))
+    wsl.allumer()                                                        # le démarrage continue…
+    assert any("WSLg n'a pas pu être retiré" in j for j in journal)      # … et le journal le dit
+    monkeypatch.setattr(vm, "EXECUTER", wsl_qui_refuse("table inet piston_filtre"))
+    with pytest.raises(vm.VMImpossible, match="filtre réseau"):
+        wsl.allumer()
+
+
 def test_sans_isolation_chrome_sur_la_boucle_locale(faux, monkeypatch):
     monkeypatch.setattr(vm, "r", lambda: {"isolation_reseau": False})
     assert wsl._hote_chrome() == "127.0.0.1"
@@ -281,6 +339,25 @@ def test_redemarrer_windows_sans_forcer(monkeypatch):
     assert appels == ["ExitWindowsEx"]
     assert windows.EWX_REBOOT == 0x02 and not windows.EWX_REBOOT & (0x04 | 0x10)   # ni EWX_FORCE ni FORCEIFHUNG
     assert windows.RAISON_REDEMARRAGE & 0x80000000                               # prévu
+    # Rouvre les applications inscrites (Piston du Store) ; toujours sans forcer.
+    assert windows.EWX_RESTARTAPPS == 0x40 and not windows.EWX_RESTARTAPPS & (0x04 | 0x10)
+
+
+def test_redemarrer_sans_programme_a_rouvrir_n_ecrit_rien_dans_le_registre(monkeypatch):
+    """Dans le paquet du Store, l'enveloppe ne donne pas PISTON_APPLICATION : aucune valeur RunOnce (le Store
+    virtualise HKCU), Windows rouvre Piston par EWX_RESTARTAPPS."""
+    import sys
+    import types
+    from jobsearch.hote import windows
+    ecrit = []
+    faux_registre = types.SimpleNamespace(
+        HKEY_CURRENT_USER=1, REG_SZ=1,
+        CreateKey=lambda *a: (_ for _ in ()).throw(AssertionError("RunOnce écrit")),
+        SetValueEx=lambda *a: ecrit.append(a))
+    monkeypatch.setitem(sys.modules, "winreg", faux_registre)
+    appels = []
+    windows.redemarrer(rouvrir=None, api=lambda: appels.append("ExitWindowsEx"))
+    assert appels == ["ExitWindowsEx"] and ecrit == []
 
 
 def test_copie_du_code_par_tar_sur_l_entree(faux, tmp_path):

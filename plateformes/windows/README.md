@@ -18,19 +18,27 @@ La même application que sur Mac, sur Windows 11 (x64 d'abord, ARM64 ensuite). T
   root y pourrait monter les disques de Windows. D'où le durcissement de `vm/wsl.py` : ni montage automatique,
   ni interopérabilité (aucun `.exe` lancé depuis la VM), compte `piston` sans sudo pour le travailleur, les
   moteurs et Chrome (ce qui demande root vient de Windows, `wsl -u root`), seul `partage-vm` monté, Chrome et
-  l'écran dans un espace de noms réseau à part (WSL relaierait sinon DevTools et VNC vers Windows). Le risque
-  qui reste : une faille du noyau Linux donnerait accès au compte Windows.
+  l'écran dans un espace de noms réseau à part (WSL relaierait sinon DevTools et VNC vers Windows), WSLg (écran,
+  presse-papiers, son et micro du bureau de Windows) retiré de la distribution, et un filtre nftables : le compte
+  `piston` et Chrome n'atteignent qu'Internet, ni le PC par la passerelle de WSL, ni le réseau local. Les risques
+  qui restent : la boucle locale est commune à toutes les distributions WSL2 du compte (et, en réseau
+  « mirrored », à Windows) ; une faille du noyau Linux donnerait accès au compte Windows.
 - **WSL s'active une fois, depuis l'application** : rien à taper. Si WSL manque, l'écran de démarrage
   l'explique et propose « Préparer mon PC ». Piston lance alors `wsl.exe --install --no-distribution` avec les
   droits d'administrateur, et Windows demande son accord (contrôle de compte d'utilisateur) ; `wsl.exe` tourne
   sans fenêtre, sinon un terminal noir s'ouvrirait. Un bouton redémarre ensuite le PC (API `ExitWindowsEx`,
   sans forcer, comme « Redémarrer » du menu Démarrer ; aucun programme lancé), et Piston se rouvre à la session suivante (clé
-  `RunOnce` du compte, chemin donné par l'enveloppe dans `PISTON_APPLICATION`). Si la virtualisation est
+  `RunOnce` du compte, chemin donné par l'enveloppe dans `PISTON_APPLICATION` ; dans le paquet du Store,
+  `RegisterApplicationRestart` et `EWX_RESTARTAPPS`, voir « Par le Microsoft Store »). Si la virtualisation est
   coupée dans le PC, l'écran le dit en clair. Voir `vm/wsl.py` (`preparer`) et `hote/windows.py`.
 - **Processeurs et mémoire** de la VM : WSL les règle pour toutes les distributions à la fois
   (`%USERPROFILE%\.wslconfig`), que l'application ne touche pas ; `vm.cpus` et `vm.memoire` n'ont pas d'effet.
 - **Dictée** : whisper.cpp sur le PC (modèle « small » multilingue, 190 Mo, téléchargé à la première dictée,
-  empreinte vérifiée). La reconnaissance de Windows enverrait la voix à Microsoft.
+  empreinte vérifiée). La reconnaissance de Windows enverrait la voix à Microsoft. whisper.cpp est compilé pour
+  un socle d'instructions fixe, pas pour la machine qui construit (`app/ggml-portable.cmake` : AVX2, BMI2, FMA et
+  F16C sur x64, comme tout PC sous Windows 11) ; sur un processeur plus ancien, le bouton du micro n'apparaît pas.
+  **Pas encore sur ARM64** : whisper.cpp s'y compile, mais les liaisons Rust que bindgen en tire ont une
+  disposition fausse ; le paquet ARM64 sort sans dictée, et sans bouton du micro.
 - **Courrier** : Outlook (classique) en lecture seule, en plus d'iCloud Mail (IMAP, comme sur Mac) ; Gmail par le connecteur Claude.
 - **Coffre à clés** : le gestionnaire d'identification de Windows (jeton Apify).
 - **Notifications** : toasts Windows, au nom de Piston, par l'API de Windows (WinRT, paquets `winrt-*`) dans le
@@ -54,6 +62,9 @@ winget install --id Rustlang.Rustup            # puis : rustup default stable-ms
 winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 winget install --id Kitware.CMake              # dictée (whisper.cpp)
 winget install --id LLVM.LLVM                  # dictée (bindgen de whisper-rs)
+# Sur un PC ARM64, la construction se fait sans la dictée (voir « Dictée » plus haut). Pour l'essayer quand même
+# (PISTON_DICTEE_ARM64=1) : les outils C++ ARM64 et le composant CMake de Visual Studio (Ninja) ; whisper.cpp
+# refuse le compilateur de Microsoft sur ARM, construire.ps1 le construit alors avec Ninja et clang-cl (LLVM).
 [Environment]::SetEnvironmentVariable("LIBCLANG_PATH", "C:\Program Files\LLVM\bin", "User")
 ```
 
@@ -136,7 +147,11 @@ Le script repart de zéro à chaque fois (`plateformes\windows\app\ressources` e
 3. installe les dépendances aux versions et sommes de `uv.lock`, relie le code par un `.pth` relatif, et
    vérifie que `jobsearch` se charge avec `hote.SYSTEME == "windows"` ;
 4. tire les icônes de `ressources\icone.png` ;
-5. construit l'enveloppe et l'installateur NSIS (par utilisateur, sans droits d'administrateur).
+5. construit l'enveloppe et l'installateur NSIS (par utilisateur, sans droits d'administrateur) ;
+6. vérifie qu'aucun programme livré ne dépend du « Microsoft Visual C++ Redistributable », absent d'un Windows
+   neuf (`verifier_runtime.py`) : piston.exe lie le runtime en statique (`app/.cargo/config.toml`), le Python de
+   python.org livre son `vcruntime140.dll`, et les parties de pywin32 qui demandent MSVCP140 ou MFC (Pythonwin,
+   MAPI), inutilisées, sont retirées. La construction échoue sinon.
 
 Résultat : `dist\windows\Piston-<version>-installation.exe` (la version vient de `pyproject.toml`). La
 construction prend plusieurs minutes la première fois (Rust compile tout, avec `lto`).
@@ -223,25 +238,38 @@ Le Store distribue un paquet MSIX qu'il signe lui-même : ni SmartScreen ni l'an
 sans certificat à acheter. Le produit « Piston Emploi » (Store ID `9PH0G8W0TB5W`, compte développeur individuel,
 éditeur affiché « Greyfold ») est dans Partner Center ; son identité est écrite dans `construire.ps1`.
 
-- `plateformes\windows\construire.ps1 -Store` construit `dist\windows\Piston-<version>.msix`
-  (`store/AppxManifest.xml`). La CI (`windows.yml`, tâche `store`) le construit, le signe pour essai, l'installe
-  et lance Piston par son alias pour vérifier que le tableau de bord répond : l'artefact `piston-windows-store`.
+- `plateformes\windows\construire.ps1 -Store` construit `dist\windows\Piston-<version>-<arch>.msix`
+  (`store/AppxManifest.xml`), pour l'architecture de la machine (x64 ou arm64). La CI (`windows.yml`, tâche
+  `store`, sur x64 et sur ARM64) le construit, le signe pour essai, l'installe et lance Piston par son alias : le
+  tableau de bord doit répondre, les données être dans LocalState, et aucun runtime Visual C++ ne doit être pris
+  au système. Artefacts `piston-windows-store-x64` et `piston-windows-store-arm64`.
+- Une seule capacité restreinte, `runFullTrust`. Le Store a refusé `unvirtualizedResources` le 23.12.2026 (réservée
+  à certains jeux) : Windows virtualise donc les écritures du paquet dans AppData et HKCU, et Piston fait sans.
+  - **Données** dans le dossier du paquet, `%LOCALAPPDATA%\Packages\<famille du paquet>\LocalState\Recherche
+    emploi` : un vrai dossier, que la VM WSL voit (`partage-vm`, disque de la distribution). Windows l'efface à la
+    désinstallation. Au premier lancement, les données d'une installation sans le Store
+    (`%LOCALAPPDATA%\Recherche emploi`) y sont **copiées** une fois, sauf le disque de la VM, qui reste où il est
+    (la distribution garde son nom) ; l'ancien dossier n'est pas touché (`app/src/paquet.rs`, `migrer`).
+  - **Ouvrir à la connexion** : la tâche de démarrage du manifeste (`PistonDemarrage`, éteinte au départ), que
+    la personne voit aussi dans Paramètres › Applications › Démarrage (`app/src/ouverture.rs`).
+  - **Réouverture après le redémarrage qui active WSL** : `RegisterApplicationRestart` (l'enveloppe s'inscrit au
+    lancement, ni après un plantage ni après un blocage), et le redémarrage passe `EWX_RESTARTAPPS`. Effet de
+    bord : si Piston est ouvert, Windows le rouvre aussi après un redémarrage de Windows Update.
 - Dans le paquet, l'application ne cherche pas ses mises à jour (le Store s'en charge) ; ses notifications
-  portent l'identité du paquet ; `piston://` est déclaré par le manifeste ; la réouverture après le redémarrage
-  de WSL et « Ouvrir à la connexion » passent par l'alias `piston-emploi.exe` (`app/src/paquet.rs`), car le
-  chemin du programme change à chaque mise à jour du Store.
-- Les écritures ne sont pas virtualisées (`unvirtualizedResources`) : les données restent dans
-  `%LOCALAPPDATA%\Recherche emploi`, où la VM WSL lit `partage-vm`.
-- Pour chaque version : Partner Center › Piston Emploi › nouvelle soumission › Packages, déposer
-  `Piston-<version>.msix` de l'artefact (pas la copie `-essai`, signée pour essai), puis soumettre. La soumission ne se publie
-  qu'au clic sur « Publish now » (options de soumission).
+  portent l'identité du paquet ; `piston://` et l'alias `piston-emploi.exe` sont déclarés par le manifeste.
+- Pour chaque version : Partner Center › Piston Emploi › nouvelle soumission › Packages, déposer les deux paquets
+  `Piston-<version>-x64.msix` et `Piston-<version>-arm64.msix` des artefacts (pas les copies `-essai`, signées
+  pour essai), puis soumettre. La soumission ne se publie qu'au clic sur « Publish now » (options de
+  soumission). La réponse aux questions de la certification, la description et les notes pour les testeurs
+  sont dans `docs/store/`.
 - Le téléchargement direct (installateur NSIS) reste possible ; le site peut renvoyer vers
   `https://apps.microsoft.com/detail/9PH0G8W0TB5W`.
 
 ## Désinstaller
 
-Quitter Piston (la VM s'éteint), puis Paramètres › Applications › Piston › Désinstaller. Les données restent dans
-`%LOCALAPPDATA%\Recherche emploi` ; pour tout effacer, données et VM comprises :
+Le guide pour la personne, version du Store et installateur : `docs/store/desinstaller.md`. En bref, pour
+l'installateur : quitter Piston (la VM s'éteint), puis Paramètres › Applications › Piston › Désinstaller. Les
+données restent dans `%LOCALAPPDATA%\Recherche emploi` ; pour tout effacer, données et VM comprises :
 
 ```powershell
 wsl --unregister Piston-emploi
