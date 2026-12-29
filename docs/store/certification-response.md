@@ -76,7 +76,7 @@ prouve chaque phrase. Ne rien coller de la partie 2.
 >
 > **What stays after uninstalling.** Windows deletes the package and its LocalState folder, which holds the app
 > data, the virtual disk of the WSL distribution and the AI assistants' sign-ins (stored inside that disk). Three
-> things stay, and the user guide and description explain how to remove them:
+> things stay, and the Store description explains how to remove them:
 > - the WSL registration of the distribution `Piston-emploi`: `wsl --unregister Piston-emploi`;
 > - up to two generic credentials in Windows Credential Manager (`jobsearch-apify`, `jobsearch-icloud`), which
 >   only exist if the user stored those optional keys. In-app "Erase my data" removes them;
@@ -98,6 +98,11 @@ prouve chaque phrase. Ne rien coller de la partie 2.
 > It lists what the app stores on the PC, what it sends to the user's own AI provider (contact details replaced by
 > tags first), the other services it contacts, the optional reports, the microphone (local dictation only) and how
 > to delete the data.
+>
+> **Consent (policy 10.5.2).** Before anything else, the first screen asks the user to accept the terms of use.
+> Section 6 names what is sent to the AI provider the user chooses, what is masked first, and how to withdraw the
+> consent (sign out under "Réglages > Fournisseur d'IA"). Nothing is sent until the user connects their own account.
+> The terms can be read in French, English and German.
 
 ### Justification de `runFullTrust` (Submission options › Restricted capabilities)
 
@@ -189,9 +194,9 @@ WSLg non monté, filtre chargé, passerelle Windows et adresses privées refusé
   allemande, la fiche DE prend l'adresse anglaise). Elle couvre le CV, les candidatures, le courrier lu, le micro
   (dictée locale), l'envoi au fournisseur d'IA choisi, les autres services contactés et les signalements. Source :
   `src/views/PistonPrivacy.astro` du dépôt du site ; à relire dès que l'app change ce qu'elle envoie.
-- **10.5.2** : l'envoi des données de la personne à son fournisseur d'IA demande un accord explicite et un moyen
-  de le retirer. L'accord passe aujourd'hui par la connexion de son propre compte d'IA. À vérifier avant la
-  soumission : un écran qui le dit en clair.
+- **10.5.2** : l'accord explicite est dans les conditions d'utilisation, à accepter avant toute page
+  (`_conditions_fr.html`, point 6, et ses traductions ; `VERSION_CONDITIONS` dans `src/jobsearch/profil.py`). Il se
+  retire en se déconnectant du fournisseur d'IA. Test : `tests/test_conditions.py`.
 - **11.16** : déclarer l'IA générative dans Partner Center (questionnaire) et dans la description (fait, voir
   `description.md`) ; le bouton « Signaler » sert de canal de signalement (il n'apparaît que si le relais des
   signalements est configuré).

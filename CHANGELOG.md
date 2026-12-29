@@ -68,6 +68,9 @@ l'application est en essai et peut changer d'une version à l'autre.
   du bureau de Windows (WSLg), et l'IA et son navigateur n'atteignent plus le PC ni le réseau local, seulement
   Internet. L'écran qui active WSL dit qu'il s'agit d'un réglage de Windows pour tout le PC, avec les droits
   d'administrateur et un redémarrage.
+- **Un accord clair avant tout envoi à ton IA** : les conditions disent ce que l'application envoie à ton
+  fournisseur d'IA, ce qui est masqué avant, et comment retirer cet accord (Réglages › Fournisseur d'IA). Elles sont à
+  accepter une fois de plus à l'ouverture.
 - **Windows : Piston dans le Microsoft Store** (Suisse). Le Store signe l'application : Windows l'installe
   sans avertissement, et ses mises à jour passent par le Store.
 - **Windows : l'antivirus signalait Piston comme un virus après l'installation** (fausse alerte). L'application
