@@ -6,6 +6,9 @@ la description. Piston Emploi en a deux, hors de Windows lui-même :
   navigateur ;
 - un compte personnel chez un des assistants d'IA pris en charge.
 
+Les textes complets, prêts à coller, sont dans `partner-center/` (descriptions FR, EN, DE, note au testeur de moins de
+6000 caractères, justification de `runFullTrust` de moins de 500).
+
 Les deux premières lignes ci-dessous les annoncent. Il faut les coller **telles quelles, en tête** de chaque
 description. Le reste de la description vient ensuite, sans changement. La troisième ligne répond à la politique
 11.16 (IA générative). Pour l'anglais et l'allemand, une ligne dit que l'application est en français : le paquet

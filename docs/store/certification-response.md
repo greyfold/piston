@@ -14,6 +14,9 @@ prouve chaque phrase. Ne rien coller de la partie 2.
 
 ### Notes for certification
 
+Version courte réellement collée (la limite de Partner Center est de 6000 caractères) :
+`partner-center/notes-for-certification.txt`. Version longue :
+
 > **What changed since the 12/23/2026 report**
 >
 > **1. Policy 10.2.4.1, Microsoft C++ Redistributable (MSVCP140.dll).** Fixed: the app no longer depends on the
