@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import annonce
-from jobsearch import agent_claude, comptes, dossier as dmod, mcp_vm, profil, session_vm
+from jobsearch import agent_claude, comptes, dossier as dmod, hote, mcp_vm, profil, session_vm
 from jobsearch.hote.commun import CoffreMemoire
 
 
@@ -114,7 +114,8 @@ def test_preparation_donnees_personnelles_documents_et_compte_trousseau(reg, tmp
     textes = [j["texte"] for j in reg.journal(e)]
     assert any("remplissage lancé en arrière-plan" in x for x in textes)
     assert any("Portail Workday ouvert" in x for x in textes)
-    assert any("compte créé sur" in x and "trousseau" in x for x in textes)
+    # Le coffre à clés porte le nom du système (trousseau, gestionnaire d'identification…).
+    assert any("compte créé sur" in x and hote.libelle("coffre") in x for x in textes)
     assert any("Documents importés : CV et lettre" in x for x in textes)
     assert any("formulaire rempli, prêt à vérifier" in x for x in textes)
 
