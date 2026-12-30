@@ -30,31 +30,55 @@ from .prefilter import plier
 # Vocabulaire des objets de mails de candidature (recherche côté Mail).
 MOTS_OBJET = ["candidature", "postulation", "application", "applying", "votre dossier",
               "entretien", "interview", "poste", "position", "your application", "recrutement",
-              "recruitment", "bewerbung", "offre d'emploi", "job offer"]
+              "recruitment", "bewerbung", "vorstellungsgespräch", "bewerbungseingang",
+              "eingangsbestätigung", "offre d'emploi", "job offer"]
 
 # Logiciels de candidature : leurs mails ne nomment pas toujours l'employeur.
 EXPEDITEURS_ATS = ["smartrecruiters", "successfactors", "greenhouse", "workday", "myworkday",
                    "lever.co", "teamtailor", "personio", "recruitee", "jobup", "jobs.ch",
                    "abacus", "umantis", "softgarden", "taleo", "icims", "join.com", "talentsoft"]
 
+_CONFIRMATION = re.compile(
+    r"\b(?:confirmation (?:de |d.)(?:votre |notre |l.|un )?(?:entretien|rendez-vous)|"
+    r"(?:nous (?:vous )?confirmons|je vous confirme) (?:bien )?(?:votre |notre |l.|le )?(?:entretien|rendez-vous)|"
+    r"(?:entretien|rendez-vous) (?:est |a ete )?(?:bien )?confirme|"
+    r"interview (?:confirmation|(?:is |has been )?(?:confirmed|scheduled))|"
+    r"(?:we (?:are writing to )?confirm|pleased to confirm) your interview|"
+    r"bestatigung (?:ihres |des )?vorstellungsgesprachs|vorstellungsgesprach bestatigt)\b")
+_INCERTAIN = re.compile(
+    r"\b(?:annulation|annul(?:e|er|ons)|report(?:e|er|ons)?|reprogramm(?:e|er)|"
+    r"cancel(?:l?ed|lation)?|reschedul\w*|abgesagt|verschoben|"
+    r"pas (?:encore )?(?:recu|confirme|eu lieu)|not (?:yet )?(?:received|confirmed)|"
+    r"(?:veuillez|merci de|pouvez-vous) confirmer (?:votre |notre |l.)?entretien|please confirm your interview|"
+    r"confirmez votre candidature|confirm your application|confirmation requise|confirmation required)\b")
+
 _CLASSES = [
     ("offre", r"\b(offre d.emploi ferme|offre de contrat|proposition d.engagement|lettre d.engagement|"
               r"job offer|offer letter|pleased to offer|heureux de vous proposer le poste)\b"),
-    ("refus", r"\b(malheureusement|unfortunately|regret to inform|pas (?:pu )?(?:ete )?retenu|"
+    ("refus", r"\b(malheureusement|unfortunately|regret to inform|pas (?:pu )?(?:ete )?retenue?|"
               r"ne (?:pouvons|pourrons) pas donner (?:une suite|suite)|ne pas donner suite|"
               r"autres? (?:candidats?|profils?)|other candidates?|decided (?:to move forward|not to proceed)|"
               r"not (?:been )?selected|poste (?:a ete|est) pourvu|position has been filled|"
               r"ne correspond pas|does not match|we will not be moving forward)\b"),
-    ("entretien", r"\b(votre entretien|invitation ?: ?interview|interview with|recruiter interview|inviter? (?:a|pour) un entretien|entretien (?:telephonique|video|en visio)|"
+    ("entretien", r"\b(votre entretien|invitation (?:a|pour) un entretien|proposons un entretien|"
+                  r"einladung zum vorstellungsgesprach|invitation ?: ?interview|interview with|recruiter interview|inviter? (?:a|pour) un entretien|entretien (?:telephonique|video|en visio)|"
                   r"vous rencontrer|convenir d.un (?:rendez-vous|entretien)|vos disponibilites|"
                   r"invite you (?:to|for) an? (?:interview|call)|schedule an? (?:interview|call)|"
                   r"interview invitation|first round|premier entretien|next step in the process)\b"),
-    ("accuse", r"\b(bien recu votre (?:candidature|dossier)|accuse de reception de votre candidature|avons (?:bien )?recu votre candidature|"
+    ("accuse", r"\b((?:bien )?recu votre (?:candidature|postulation|dossier de candidature)|bien recu votre dossier|"
+               r"(?:candidature|postulation) (?:bien )?recue|"
+               r"(?:accuse de reception|confirmation de reception)\s*[-–—:]\s*(?:votre )?(?:candidature|postulation)|"
+               r"(?:accuse de|accusons|confirmation de|confirmons la) (?:bonne )?reception de (?:votre |la )?(?:candidature|postulation|dossier)|"
+               r"confirmation (?:de |d.)(?:votre )?(?:candidature|postulation)|"
+               r"votre (?:candidature|postulation) (?:a (?:bien )?ete |est )(?:bien )?(?:recue|enregistree)|"
+               r"application confirmation|confirm receipt of your application|bewerbungseingang|eingangsbestatigung ihrer bewerbung|"
+               r"eingang (?:ihrer|deiner) bewerbung|bewerbung (?:ist (?:bei uns )?eingegangen|erhalten)|"
                r"merci (?:pour|de) votre candidature|thanks? (?:you )?for (?:your application|applying)|"
                r"we have received your application|application (?:has been )?received|"
-               r"votre candidature .{0,80}?a ete (?:bien )?(?:recue|envoyee|transmise|enregistree)|"
-               r"(?:nous vous )?remercions d.avoir postule|merci d.avoir postule|candidature sera examinee|"
-               r"your application (?:has been )?(?:submitted|sent))\b"),
+               r"votre candidature .{0,80}?a ete (?:bien )?(?:recue|enregistree)|"
+               r"(?:nous vous )?remercions d.avoir postule|merci d.avoir postule|candidature sera examinee)\b"),
+    ("envoi", r"\b(votre candidature .{0,80}?a ete (?:bien )?(?:envoyee|transmise)|"
+              r"your application (?:has been )?(?:submitted|sent))\b"),
 ]
 _RE = [(c, re.compile(r, re.I)) for c, r in _CLASSES]
 
@@ -118,7 +142,7 @@ def motif_court(motif_refus_):
 _VOCABULAIRE = re.compile(
     r"\b(candidature|postulation|postule|application|applied|applying|apply|dossier de candidature|"
     r"recrutement|recruitment|recruiting|hiring|entretien|interview|poste de|position of|role of|"
-    r"your profile|votre profil|bewerbung)\b", re.I)
+    r"your profile|votre profil|bewerbung|vorstellungsgesprachs?)\b", re.I)
 
 # Alertes d'offres, rappels de candidature non envoyée, publicités : jamais des réponses.
 _PAS_UNE_REPONSE = re.compile(
@@ -170,16 +194,24 @@ def jetons_employeur(entreprise):
     return [m for m in nom_court(entreprise).split() if len(m) >= 4 and m not in vides]
 
 
+def _texte_reponse(objet, contenu):
+    return plier("\n".join(_phrases(objet) + _phrases(sans_recommandations(contenu))))
+
+
 def classer(objet, contenu):
-    t = plier("\n".join(_phrases(objet) + _phrases(contenu)))
+    t = _texte_reponse(objet, contenu)
     trouvees = [c for c, rx in _RE if rx.search(t)]
+    if _CONFIRMATION.search(t) and _VOCABULAIRE.search(t) and "entretien" not in trouvees:
+        trouvees.append("entretien")
     if "offre" in trouvees:
         return "offre", trouvees
+    if trouvees and _INCERTAIN.search(t):
+        return "ambigu", trouvees
     if "refus" in trouvees and "entretien" not in trouvees:
         return "refus", trouvees
     if "entretien" in trouvees and "refus" not in trouvees:
         return "entretien", trouvees
-    if trouvees == ["accuse"]:
+    if trouvees and set(trouvees) <= {"accuse", "envoi"}:
         return "accuse", trouvees
     return ("ambigu" if trouvees else "inconnu"), trouvees
 
@@ -347,7 +379,8 @@ def traiter(reg, messages):
     _schema(reg)
     ouvertes = reg.liste(["candidature", "entretien", "offre"])
     bilan = {"lus": len(messages), "lies": 0, "appliques": 0, "a_trancher": 0, "ignores": 0, "deja_vus": 0}
-    for m in messages:
+    # Les boîtes rendent souvent la confirmation avant l'invitation.
+    for m in sorted(messages, key=lambda m: (_date(m), m.get("received_date") or "")):
         ident = _ident(m)
         if reg.cx.execute("SELECT 1 FROM courriers WHERE id=?", (ident,)).fetchone():
             bilan["deja_vus"] += 1
@@ -357,7 +390,9 @@ def traiter(reg, messages):
             bilan["ignores"] += 1            # pas une réponse à une candidature : oublié, aucune trace
             continue
         bilan["lies"] += 1
-        classe, _ = classer(m.get("subject"), sans_recommandations(m.get("content_preview")))
+        classe, indices = classer(m.get("subject"), m.get("content_preview"))
+        if classe == "accuse" and indices == ["envoi"]:
+            classe = "envoi"       # le portail atteste l'envoi, pas encore la réception par l'entreprise
         recu = _date(m)
         f = coups[0] if len(coups) == 1 else None
         if not f:                               # logiciel de candidature, ou plusieurs postes possibles
@@ -365,7 +400,11 @@ def traiter(reg, messages):
                                              coups or ouvertes))
             coups = [f] if f else coups
         etat, message = "a_trancher", None
-        if f and classe in ("accuse", "refus", "entretien"):
+        if f and f.get("postulee_le") and recu < f["postulee_le"][:10]:
+            message = "courrier antérieur à la candidature"
+        elif f and classe == "envoi":
+            etat, message = "applique", "transmission par le portail"
+        elif f and classe in ("accuse", "refus", "entretien"):
             etat, message = _appliquer(reg, f, classe, recu, m, ident)
         elif not f:
             message = "employeur non identifié" if not coups else "plusieurs candidatures possibles"
@@ -384,34 +423,47 @@ def traiter(reg, messages):
     return bilan
 
 
-def _lier_entretien(reg, emp, ident, recu, objet, contenu):
-    """L'invitation prend sa place dans l'onglet Suivi : un entretien lié au mail, au rendez-vous qu'il propose."""
+def _appliquer_entretien(reg, emp, ident, recu, objet, contenu, donnees):
+    """Même traitement pour une invitation reconnue ou classée à la main."""
     from . import entretiens
-    entretiens.depuis_courrier(reg, emp, ident, recu, "%s\n%s" % (objet or "", sans_recommandations(contenu or "")))
+    f = reg.get(emp)
+    if not f or f["statut"] not in ("candidature", "entretien"):
+        raise actions.ActionRefusee("choisir une candidature en cours")
+    texte = _texte_reponse(objet, contenu)
+    confirme = bool(_CONFIRMATION.search(texte) and not _INCERTAIN.search(texte))
+    i = entretiens.depuis_courrier(reg, emp, ident, recu, texte, confirme=confirme)
+    e = entretiens.un(reg, emp, i)
+    if f["statut"] == "entretien" and (e["courrier_id"] != ident or e["a_confirmer"]):
+        return
+    if e["a_confirmer"]:
+        donnees["prochaine"] = "Répondre à l'invitation (mail du %s)" % recu
+    else:
+        donnees.update(date=e["date"], prochaine="Préparer l'entretien")
+    if f["statut"] == "entretien":
+        if f.get("echeance") and f["echeance"] > e["date"]:
+            return
+        actions.appliquer(reg, emp, "echeance", donnees)
+    else:
+        donnees["recu_le"] = recu
+        actions.appliquer(reg, emp, "entretien", donnees)
 
 
-def _appliquer(reg, f, classe, recu, m, ident=None):
-    """Applique un mail sans ambiguïté par les règles du tableau de bord. Une invitation à un entretien ajoute aussi
-    l'entretien, lié au mail, même quand la candidature est déjà en entretien (un deuxième tour)."""
-    statut = reg.get(f["empreinte"])["statut"]
-    if statut in ("refus", "offre"):
+def _appliquer(reg, f, classe, recu, m, ident):
+    """Applique un mail sans ambiguïté par les règles du tableau de bord."""
+    emp = f["empreinte"]
+    f = reg.get(emp)
+    if f["statut"] in ("refus", "offre"):
         return "applique", "déjà à jour au registre"
-    if classe == "entretien" and statut == "entretien":
-        if ident:
-            _lier_entretien(reg, f["empreinte"], ident, recu, m.get("subject"), m.get("content_preview"))
-        return "applique", "déjà à jour au registre"
-    if classe == "accuse" and reg.get(f["empreinte"]).get("accuse_le"):
+    if classe == "accuse" and f.get("accuse_le"):
         return "applique", "accusé déjà noté"
     donnees = {"date": recu, "note": "courrier du %s : « %s »" % (recu, (m.get("subject") or "")[:120])}
     if classe == "refus":
         donnees["motif"] = texte_motif(m.get("subject"), m.get("content_preview"), recu)
-    if classe == "entretien":
-        donnees["prochaine"] = "Répondre à l'invitation (mail du %s)" % recu
     try:
-        actions.appliquer(reg, f["empreinte"], {"accuse": "accuse", "refus": "refus",
-                                                "entretien": "entretien"}[classe], donnees)
-        if classe == "entretien" and ident:
-            _lier_entretien(reg, f["empreinte"], ident, recu, m.get("subject"), m.get("content_preview"))
+        if classe == "entretien":
+            _appliquer_entretien(reg, emp, ident, recu, m.get("subject"), m.get("content_preview"), donnees)
+        else:
+            actions.appliquer(reg, emp, classe, donnees)
         return "applique", None
     except actions.ActionRefusee as e:
         return "a_trancher", str(e)
@@ -534,10 +586,20 @@ def pour_le_tableau(reg, ouvertes):
     for c in a_trancher(reg):
         classement = suggestions(c["objet"], c["extrait"], c["expediteur"], c["recu_le"], ouvertes)
         f = la_plus_probable(classement)
-        classe = classer(c["objet"], c["extrait"])[0]
+        classe, indices = classer(c["objet"], c["extrait"])
+        if indices == ["envoi"] or c["classe"] == "ambigu":
+            classe = ""     # l'extrait peut avoir perdu la phrase qui change le sens du mail
         out.append({**c, "classement": classement, "proposee": f["empreinte"] if f else "",
                     "classe_proposee": classe if classe in ("refus", "entretien", "accuse", "offre") else ""})
     return out
+
+
+def accuse_recu(reg, emp, jour):
+    """L'accusé qui justifie la date dans le suivi, s'il vient d'un mail."""
+    if not jour or not reg.cx.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='courriers'").fetchone():
+        return None
+    return reg.cx.execute("SELECT expediteur, objet FROM courriers WHERE empreinte=? AND recu_le=? "
+                          "AND etat='applique' AND classe='accuse' ORDER BY lu_le LIMIT 1", (emp, jour)).fetchone()
 
 
 def recents(reg, jours=14):
@@ -561,9 +623,10 @@ def clore(reg, ident, etat="ignore", empreinte=None, classe=None):
         donnees = {"date": c["recu_le"], "note": "courrier du %s : « %s »" % (c["recu_le"], (c["objet"] or "")[:120])}
         if classe == "refus":
             donnees["motif"] = texte_motif(c["objet"], c["extrait"], c["recu_le"])
-        actions.appliquer(reg, emp, classe, donnees)
         if classe == "entretien":
-            _lier_entretien(reg, emp, ident, c["recu_le"], c["objet"], c["extrait"])
+            _appliquer_entretien(reg, emp, ident, c["recu_le"], c["objet"], c["extrait"], donnees)
+        else:
+            actions.appliquer(reg, emp, classe, donnees)
         reg.cx.execute("UPDATE courriers SET etat='applique', empreinte=?, classe=?, message='tranché à la main' "
                        "WHERE id=?", (emp, classe, ident))
     else:

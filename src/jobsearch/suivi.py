@@ -1,7 +1,7 @@
 """Le suivi d'une candidature : où elle en est, et tout ce qui s'est passé, dans l'ordre.
 
 L'onglet « Suivi » d'une annonce (dès le oui) montre en haut les grandes étapes (trouvée, oui,
-envoyée, entretien, réponse), puis les entretiens avec leurs notes (`entretiens.py`), puis la
+envoyée, préparation, entretien, réponse), puis les entretiens avec leurs notes (`entretiens.py`), puis la
 chronologie : chaque étape datée, écrite pour la personne, tirée des champs de l'annonce, de
 son journal et de ses entretiens. Rien n'est écrit ici : tout se lit.
 """
@@ -52,6 +52,21 @@ def trouvee_le(f):
     return None if apres and t > min(apres) else t
 
 
+def preparation(f, liste_entretiens, aujourdhui=None):
+    """Une préparation par candidature, réouverte à chaque tour sans perdre les réponses."""
+    auj = aujourdhui or dt.date.today()
+    notes = (f.get("extra") or {}).get("preparation_entretien") or {}
+    prochain = next((e for e in liste_entretiens if not e.get("date_connue", True)
+                     or (e["jour"] and (e["jour"] > auj or (e["jour"] == auj and not e.get("notes"))))), None)
+    active = (f["statut"] == "candidature" and bool(f.get("accuse_le"))) or (
+        f["statut"] == "entretien" and (bool(prochain) or not liste_entretiens))
+    if not active and not notes:
+        return None
+    tour = prochain.get("id") if prochain else None
+    return {"notes": notes, "active": active, "prochain": prochain, "tour": tour,
+            "faite": bool(notes.get("faite_le") and notes.get("tour") == tour)}
+
+
 def etapes(f, liste_entretiens, aujourdhui=None):
     """Les grandes étapes, pour le Stepper : [{libelle, date, etat}] où `etat` vaut « faite », « en_cours » (là où
     en est la candidature) ou « » (à venir, ou sautée : un refus sans entretien)."""
@@ -79,13 +94,20 @@ def etapes(f, liste_entretiens, aujourdhui=None):
     elif st == "entretien" and ent["etat"] == "faite":
         rep["etat"] = "en_cours"
 
-    return [
+    debut = [
         {"libelle": "Trouvée", "date": trouvee_le(f), "etat": "faite"},
         {"libelle": "Oui", "date": _jour(f.get("decision_le")), "etat": "faite"},
         {"libelle": "Envoyée", "date": _jour(f.get("postulee_le")),
          "etat": "faite" if envoyee else "en_cours" if st == "retenue" else ""},
-        ent, rep,
     ]
+    prepa = preparation(f, liste_entretiens, auj)
+    if prepa and prepa["active"]:
+        faite = prepa["faite"]
+        debut.append({"libelle": "Préparation", "etat": "faite" if faite else "en_cours",
+                      "date": _jour(prepa["notes"].get("faite_le")) if faite else None})
+        ent["etat"] = "en_cours" if faite else ""
+        rep["etat"] = ""
+    return debut + [ent, rep]
 
 
 def chronologie(f, journal, liste_entretiens, aujourdhui=None):
@@ -133,7 +155,7 @@ def chronologie(f, journal, liste_entretiens, aujourdhui=None):
     if f.get("accuse_le"):
         ajouter(f["accuse_le"], "Accusé de réception")
     for e in liste_entretiens:
-        if e.get("a_confirmer") and e.get("courrier") and e["date"] == str(e["courrier"]["recu_le"])[:10]:
+        if not e.get("date_connue", True):
             continue                               # date encore inconnue : l'invitation suffit
         ajouter("%s %s" % (e["date"], e["heure"]) if e.get("heure") else e["date"],
                 e["titre"] + (" avec %s" % e["avec"] if e.get("avec") else "")

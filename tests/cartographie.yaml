@@ -485,6 +485,7 @@ fonctionnalites:
       - /annonce/{emp}/original
       - /annonce/{emp}/texte
       - /annonce/{emp}/entretiens
+      - /annonce/{emp}/preparation
       - /annonce/{emp}/entretiens/{ident}
     tests:
       - tests/test_actions.py
@@ -501,6 +502,7 @@ fonctionnalites:
       - tests/test_interface_comportement.py::test_menu_actions_et_filtre_optgroup
       - tests/test_interface_comportement.py::test_coller_le_texte_d_une_annonce_sans_texte
       - tests/test_interface_comportement.py::test_suivi_ajouter_un_entretien_et_ses_notes
+      - tests/test_interface_comportement.py::test_preparation_apres_confirmation
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
     cas_limites:
       - "Onglet Suivi dès le oui, ouvert par défaut une fois la candidature envoyée ; entretien : date et heure illisibles refusées sans rien changer, même jour complété plutôt que doublé, entretien d'une autre annonce introuvable, notes bornées et rendues sans HTML brut, rendez-vous de la fiche repris une seule fois"
@@ -575,8 +577,10 @@ fonctionnalites:
     tests_interface:
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
       - tests/test_interface_comportement.py::test_suivi_ajouter_un_entretien_et_ses_notes
+      - tests/test_interface_comportement.py::test_preparation_apres_confirmation
     cas_limites:
       - Courrier sans lien avec une candidature ouverte jamais enregistré ; classement ambigu à trancher
+      - "Accusé de réception puis préparation sans rendez-vous fictif, relances préservées. Confirmation explicite du créneau après invitation, notes conservées, nouveau tour, refus et annulation."
       - "Invitation à un entretien (appliquée seule ou tranchée à la main) : un entretien lié au mail dans l'onglet Suivi, au rendez-vous lu dans le mail (trois mois au plus) sinon « date à confirmer » ; deuxième tour ajouté même déjà en entretien ; mail relu sans doublon ; entretien déjà noté ce jour-là lié plutôt que doublé ; anciennes invitations reprises une fois à la migration"
       - Clé enregistrée uniquement en local (depuis_le_mac) ; affichage des 4 derniers caractères seulement
       - Connecteur ou action inconnue ; boîte mail vide ou en panne

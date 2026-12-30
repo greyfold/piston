@@ -140,7 +140,7 @@ def _appliquer(reg, emp, t, d):
     elif t in ("entretien", "offre"):
         date = _date(d.get("date"))
         ch.update(statut=t, echeance=date, relance_le=None,
-                  reponse_le=f.get("reponse_le") or aujourdhui(),
+                  reponse_le=f.get("reponse_le") or _date(d.get("recu_le")),
                   prochaine_action=d.get("prochaine") or (
                       "Préparer l'entretien" if t == "entretien" else "Évaluer l'offre"))
     elif t == "refus":

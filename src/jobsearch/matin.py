@@ -67,16 +67,20 @@ def courrier_lu(reg, debut):
     _schema(reg)
     lignes = []
     for c in reg.cx.execute(
-            "SELECT c.classe, c.etat, c.message, a.entreprise, a.motif_refus FROM courriers c "
-            "LEFT JOIN annonces a ON a.empreinte=c.empreinte WHERE c.lu_le >= ? AND c.etat != 'ignore' "
+            "SELECT c.classe, c.etat, c.message, a.entreprise, a.motif_refus, e.a_confirmer FROM courriers c "
+            "LEFT JOIN annonces a ON a.empreinte=c.empreinte LEFT JOIN entretiens e ON e.courrier_id=c.id "
+            "WHERE c.lu_le >= ? AND c.etat != 'ignore' "
             "AND (c.message IS NULL OR c.message NOT LIKE 'déjà%%') ORDER BY c.recu_le", (debut,)):
         qui = c["entreprise"] or "employeur à identifier"
         if c["etat"] == "a_trancher":
             lignes.append("à trancher : %s (%s)" % (qui, c["message"] or c["classe"]))
         elif c["classe"] == "refus":
             lignes.append("refus %s (%s)" % (qui, motif_court(c["motif_refus"]).lower()))
+        elif c["classe"] == "entretien":
+            if c["a_confirmer"] is not None:
+                lignes.append(("entretien %s, à confirmer" if c["a_confirmer"] else "entretien %s, à préparer") % qui)
         else:
-            lignes.append({"entretien": "entretien %s, à confirmer", "accuse": "accusé de réception %s",
+            lignes.append({"accuse": "accusé de réception %s", "envoi": "candidature transmise à %s",
                            "offre": "offre %s"}.get(c["classe"], "%s") % qui)
     return lignes
 

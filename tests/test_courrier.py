@@ -163,3 +163,76 @@ def test_sans_signal_net_rien_n_est_preselectionne(reg):
     _, ouvertes = _ouvertes(reg)
     classement = courrier.suggestions("Votre candidature", "Merci.", "rh@ailleurs.ch", "2026-11-04", ouvertes)
     assert courrier.la_plus_probable(classement) is None
+
+
+@pytest.mark.parametrize("objet,texte,attendu", [
+    ("Votre postulation", "Nous accusons réception de votre postulation.", "accuse"),
+    ("Candidature", "Nous vous confirmons la bonne réception de votre dossier.", "accuse"),
+    ("Confirmation de candidature", "", "accuse"),
+    ("Accusé de réception – Postulation", "", "accuse"),
+    ("Candidature reçue", "", "accuse"),
+    ("Your application", "We confirm receipt of your application.", "accuse"),
+    ("Eingangsbestätigung", "Wir haben Ihre Bewerbung erhalten.", "accuse"),
+    ("Confirmation d’entretien", "Nous vous attendons le 23 octobre à 10h.", "entretien"),
+    ("Votre candidature", "Nous vous confirmons notre entretien du 23 octobre à 10h.", "entretien"),
+    ("Interview confirmation", "", "entretien"),
+    ("Bestätigung Ihres Vorstellungsgesprächs", "", "entretien"),
+    ("Votre entretien est annulé", "Merci pour votre candidature.", "ambigu"),
+    ("Votre entretien", "Merci de confirmer votre entretien.", "ambigu"),
+    ("Votre postulation", "Nous n'avons pas reçu votre postulation.", "ambigu"),
+    ("Confirmation de candidature", "Malheureusement, le poste est pourvu.", "refus"),
+])
+def test_formules_de_confirmation(objet, texte, attendu):
+    assert courrier.classer(objet, texte)[0] == attendu
+
+
+def test_ancien_accuse_et_annulation_restent_a_trancher(reg):
+    e = annonce(reg, entreprise="Exemple SA", statut="candidature", postulee_le="2026-10-21")
+    bilan = courrier.traiter(reg, [msg("Confirmation de candidature"),
+                                   dict(msg("Annulation de votre entretien"), received_date="2026-10-22")])
+    assert bilan["a_trancher"] == 2 and not reg.get(e)["accuse_le"]
+    assert reg.get(e)["statut"] == "candidature"
+
+
+def test_simple_transmission_du_portail_ne_confirme_pas_la_reception(reg):
+    e = annonce(reg, entreprise="Exemple SA", statut="candidature", postulee_le="2026-10-19")
+    courrier.traiter(reg, [msg("Votre candidature chez Exemple a été transmise", expediteur="Jobup <rh@jobup.ch>")])
+    assert not reg.get(e)["accuse_le"]
+    assert reg.cx.execute("SELECT classe FROM courriers").fetchone()[0] == "envoi"
+    courrier.traiter(reg, [msg("Votre candidature", "Nous avons bien reçu votre candidature.")])
+    assert reg.get(e)["accuse_le"] == "2026-10-20"
+
+
+def test_confirmation_de_rendez_vous_sans_rapport_avec_un_poste(reg):
+    annonce(reg, entreprise="Exemple SA", statut="candidature")
+    m = msg("Confirmation de votre rendez-vous", "Votre rendez-vous est confirmé le 22 octobre à 14h.")
+    assert courrier.traiter(reg, [m])["ignores"] == 1
+
+
+@pytest.mark.parametrize("contenu", [
+    "Rendez-vous le 23 octobre à 14h ou le 24 octobre à 10h.",
+    "Le 23 octobre à 14h, le 24 octobre à 10h.",
+    "Le 23 octobre à 14h ou 16h.",
+    "Le 23 octobre.",
+    "Nous reviendrons vers vous.",
+])
+def test_confirmation_sans_creneau_unique_reste_a_confirmer(reg, contenu):
+    from jobsearch import entretiens
+    e = annonce(reg, entreprise="Exemple SA", statut="candidature", postulee_le="2026-10-19")
+    courrier.traiter(reg, [msg("Confirmation de votre entretien", contenu)])
+    [x] = entretiens.tenus(reg, e)
+    assert x["a_confirmer"] and reg.get(e)["prochaine_action"].startswith("Répondre")
+
+
+def test_releve_des_connecteurs_et_alerte_pour_entretien_confirme(reg, monkeypatch):
+    from jobsearch import connecteurs, entretiens, matin
+    monkeypatch.setattr(connecteurs, "actif", lambda nom: nom == "gmail")
+    e = annonce(reg, entreprise="Exemple SA", statut="candidature", postulee_le="2026-10-19")
+    def lire(mots, debut):
+        assert "interview" in mots
+        return [msg("Interview confirmation", "On October 23, 2026 at 2:30 PM.")]
+    bilan = courrier.relever(reg, lire_gmail_=lire)
+    assert bilan["appliques"] == 1 and bilan["boites"] == ["Gmail"]
+    [x] = entretiens.tenus(reg, e)
+    assert x["heure"] == "14:30" and not x["a_confirmer"]
+    assert matin.courrier_lu(reg, "2000-01-01") == ["entretien Exemple SA, à préparer"]

@@ -145,9 +145,9 @@ def test_etapes_selon_le_statut(reg):
     futur = [{"jour": AUJ + dt.timedelta(days=3)}]
     passe = [{"jour": AUJ - dt.timedelta(days=3)}]
     f["statut"] = "entretien"
-    assert _etats(f, futur)[3:] == [("Entretien", "en_cours"), ("Réponse", "")]
+    assert _etats(f, futur)[3:] == [("Préparation", "en_cours"), ("Entretien", ""), ("Réponse", "")]
     assert _etats(f, passe)[3:] == [("Entretien", "faite"), ("Réponse", "en_cours")]
-    assert _etats(f, passe + futur)[3] == ("2 entretiens", "en_cours")
+    assert _etats(f, passe + futur)[3:5] == [("Préparation", "en_cours"), ("2 entretiens", "")]
     f.update(statut="offre", reponse_le="2026-12-10")
     assert _etats(f, passe)[3:] == [("Entretien", "faite"), ("Offre", "faite")]
     f["statut"] = "refus"
@@ -550,3 +550,78 @@ def test_page_candidatures_sans_candidature_ni_filtres(web, reg):
     annonce(reg, entreprise="Epsilon", statut="nouvelle")
     html = web.get("/candidatures?q=epsilon").text
     assert "Aucune candidature pour le moment" in html and 'class="filtres"' not in html
+
+
+def test_accuse_declenche_preparation_sans_creer_de_rendez_vous(web, reg):
+    from jobsearch import courrier
+    e = annonce(reg, entreprise="Exemple SA", statut="candidature", postulee_le=HIER, relance_le=DEMAIN,
+                echeance=DEMAIN, extra={"origine": "portail"})
+    m = _mail("Confirmation de réception de votre postulation", "Merci.", "accuse", AUJ.isoformat())
+    assert courrier.traiter(reg, [m, m])["appliques"] == 1
+    f = reg.get(e)
+    assert f["accuse_le"] == AUJ.isoformat() and f["statut"] == "candidature"
+    assert f["relance_le"] == f["echeance"] == DEMAIN and not f["reponse_le"]
+    assert not entretiens.tenus(reg, e) and not entretiens.a_venir(reg)
+    assert _etats(f)[3:5] == [("Préparation", "en_cours"), ("Entretien", "")]
+    url = "/annonce/%s" % e
+    for page in ("/candidatures", "/candidatures?statut=candidature", url):
+        html = web.get(page).text
+        assert "Réception confirmée" in html and url + "?onglet=entretien" in html
+    assert "Aucun entretien prévu" in web.get(url + "?onglet=entretien").text
+    data = {"motivation": "Projet local", "exemples": "</textarea><script>1</script>", "questions": "Équipe ?",
+            "faite": "1", "retour": "//exemple.invalid"}
+    r = web.post(url + "/preparation", data=data, follow_redirects=False)
+    assert r.headers["location"].startswith(url + "?onglet=entretien&")
+    page = web.get(url + "?onglet=entretien").text
+    assert "Projet local" in page and "Équipe ?" in page and "&lt;/textarea&gt;" in page
+    f = _relire(reg).get(e)
+    assert f["extra"]["origine"] == "portail"
+    assert _etats(f)[3:5] == [("Préparation", "faite"), ("Entretien", "en_cours")]
+    web.post(url + "/preparation", data={"motivation": "x" * 5001})
+    assert reg.get(e)["extra"] == f["extra"]
+    courrier.traiter(reg, [_mail("Votre entretien", "Nous vous invitons à un entretien.", "tour", AUJ.isoformat())])
+    assert "Projet local" in web.get(url + "?onglet=entretien").text
+    assert _etats(reg.get(e), entretiens.liste(reg, e))[3] == ("Préparation", "en_cours")
+    assert not entretiens.a_venir(reg)
+
+
+def test_confirmation_complete_invitation_et_declenche_preparation(web, reg):
+    from jobsearch import courrier
+    e = annonce(reg, entreprise="Exemple SA", statut="candidature", postulee_le=HIER)
+    proposition = _mail("Votre entretien", "Quelles sont vos disponibilités ?", "proposition", HIER)
+    confirmation = _mail("Confirmation de notre entretien", "Le %s à 14h30." % DEMAIN, "fixe", AUJ.isoformat())
+    bilan = courrier.traiter(reg, [confirmation, proposition, confirmation])
+    assert bilan["appliques"] == 2 and bilan["deja_vus"] == 1
+    [x] = entretiens.tenus(reg, e)
+    assert (x["date"], x["heure"], x["a_confirmer"]) == (DEMAIN, "14:30", False)
+    assert x["courrier"]["objet"] == confirmation["subject"]
+    f = reg.get(e)
+    assert f["statut"] == "entretien" and f["echeance"] == DEMAIN and f["reponse_le"] == HIER
+    assert f["prochaine_action"] == "Préparer l'entretien"
+    assert len(entretiens.a_venir(reg)) == 1
+    assert "14:30" in web.get("/annonce/%s?onglet=entretien" % e).text
+    entretiens.modifier(reg, e, x["id"], {"date": DEMAIN, "heure": "15h", "notes": "Note privée"})
+    reg.commit()
+    courrier.traiter(reg, [dict(confirmation, internet_message_id="rappel")])
+    [x] = entretiens.tenus(reg, e)
+    assert x["notes"] == "Note privée" and x["heure"] == "15:00"
+
+
+def test_confirmation_a_trancher_puis_appliquee_manuellement(reg):
+    from jobsearch import courrier
+    a = annonce(reg, entreprise="Exemple SA", titre="Analyste", statut="candidature", postulee_le=HIER)
+    b = annonce(reg, entreprise="Exemple SA", titre="Responsable", statut="candidature", postulee_le=HIER)
+    courrier.traiter(reg, [_mail("Interview confirmation", "On %s at 10:00" % DEMAIN, "c", AUJ.isoformat())])
+    [c] = courrier.a_trancher(reg)
+    assert not entretiens.tenus(reg, a) and not entretiens.tenus(reg, b)
+    courrier.clore(reg, c["id"], "applique", b, "entretien")
+    assert reg.get(b)["echeance"] == DEMAIN and reg.get(a)["statut"] == "candidature"
+    assert not entretiens.tenus(reg, b)[0]["a_confirmer"]
+
+
+def test_aucune_preparation_active_apres_refus(web, reg):
+    e = annonce(reg, statut="refus", accuse_le=HIER)
+    assert "onglet=entretien" not in web.get("/annonce/%s" % e).text
+    r = web.post("/annonce/%s/preparation" % e, data={"faite": "1"}, follow_redirects=False)
+    assert "ok=0" in r.headers["location"] and not _relire(reg).get(e)["extra"]
+    assert web.post("/annonce/inconnue/preparation").status_code == 404
