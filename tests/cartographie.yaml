@@ -752,6 +752,7 @@ fonctionnalites:
       - Échec d'hyperviseur dès instance() noté dans demarrage.json
       - "WSL absent, sans distribution ou virtualisation coupée : besoin noté, aucune commande à taper"
       - État distant lu en arrière-plan sans bloquer le rendu des pages web
+      - "Lancement d'une session Chrome : la session encore en vie d'une autre tâche est arrêtée d'abord (SIGTERM puis SIGKILL), pour ne pas fermer à sa fin l'onglet de la nouvelle ; zombies non attendus, sans /proc rien à arrêter"
     hors_automate:
       - "Workflow CI invité Linux amd64/arm64 (`.github/workflows/invite.yml`)"
 

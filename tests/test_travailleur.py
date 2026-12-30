@@ -215,3 +215,98 @@ def test_verifie_dit_que_l_abonnement_ne_suffit_pas(jeton_, monkeypatch):
     with pytest.raises(moteur.MoteurImpossible, match="abonnement ne suffit pas") as e:
         cl.Distant("http://testserver", jeton_).verifie("claude")
     assert e.value.bloquant
+
+
+# --- Une seule session dans le Chrome de la VM -------------------------------------------
+
+def _faux_proc(tmp_path, processus):
+    """Un /proc factice : {pid: (état, groupe, variables d'environnement ou None si illisible)}."""
+    proc = tmp_path / "proc"
+    for pid, (etat, groupe, variables) in processus.items():
+        _poser(proc, pid, etat, groupe, variables)
+    (proc / "self").mkdir()
+    return proc
+
+
+def _poser(proc, pid, etat, groupe, variables):
+    d = proc / str(pid)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "stat").write_bytes(b"%d (claude (2)) %s 1 %d 0 0" % (pid, etat.encode(), groupe))
+    if variables is not None:
+        (d / "environ").write_bytes(b"\0".join(v.encode() for v in variables) + b"\0")
+
+
+def test_arreter_les_sessions_des_autres_taches(tmp_path, monkeypatch):
+    import os
+    import shutil
+    import signal
+    proc = _faux_proc(tmp_path, {
+        100: ("S", 100, ["PATH=/bin", "JOBSEARCH_TACHE=17"]),  # moteur de la tâche 17, chef de son groupe
+        101: ("S", 100, ["JOBSEARCH_TACHE=17"]),               # son filtre Chrome, même groupe
+        200: ("S", 200, ["JOBSEARCH_TACHE=18"]),               # la tâche qu'on lance : épargnée
+        300: ("S", 300, ["PATH=/bin"]),                        # rien à voir
+        400: ("S", 7, ["JOBSEARCH_TACHE=16"]),                 # dans le groupe du travailleur : jamais
+        500: ("S", 500, None),                                 # processus d'un autre compte
+        600: ("S", 600, ["JOBSEARCH_TACHE=15"]),               # sourde à SIGTERM
+        700: ("Z", 700, ["JOBSEARCH_TACHE=14"]),               # finie, pas encore ramassée
+    })
+    signaux = []
+
+    def killpg(g, sig):
+        signaux.append((g, sig))
+        if sig == signal.SIGTERM and g == 100:          # la session 17 se termine aussitôt
+            shutil.rmtree(proc / "100")
+            _poser(proc, 101, "Z", 100, ["JOBSEARCH_TACHE=17"])
+
+    monkeypatch.setattr(os, "getpgid", lambda pid: 7, raising=False)
+    monkeypatch.setattr(os, "killpg", killpg, raising=False)
+    monkeypatch.setattr(signal, "SIGKILL", 9, raising=False)
+    assert serveur.arreter_autres_sessions("18", delai_s=0.5, proc=str(proc)) == 2
+    assert sorted(signaux) == [(100, signal.SIGTERM), (600, 9), (600, signal.SIGTERM)]
+    assert signaux.index((600, signal.SIGTERM)) < signaux.index((600, 9))
+
+
+def test_une_session_finie_n_est_pas_attendue(tmp_path, monkeypatch):
+    import os
+    import time
+    proc = _faux_proc(tmp_path, {100: ("S", 100, ["JOBSEARCH_TACHE=17"])})
+    monkeypatch.setattr(os, "getpgid", lambda pid: 7, raising=False)
+    monkeypatch.setattr(os, "killpg", lambda g, sig: _poser(proc, 100, "Z", 100, ["JOBSEARCH_TACHE=17"]),
+                        raising=False)
+    debut = time.monotonic()
+    assert serveur.arreter_autres_sessions("18", delai_s=5, proc=str(proc)) == 1
+    assert time.monotonic() - debut < 2                 # zombie : fini, pas de délai entier ni de SIGKILL
+
+
+def test_arreter_sans_autre_session_ni_proc(tmp_path, monkeypatch):
+    import os
+    proc = _faux_proc(tmp_path, {200: ("S", 200, ["JOBSEARCH_TACHE=18"]), 300: ("S", 300, [])})
+    (proc / "400").mkdir()                              # disparu entre la liste et la lecture
+    (proc / "500").mkdir()
+    (proc / "500" / "stat").write_bytes(b"illisible")
+    monkeypatch.setattr(os, "getpgid", lambda pid: 7, raising=False)
+    monkeypatch.setattr(os, "killpg", lambda *a: pytest.fail("rien à arrêter"), raising=False)
+    assert serveur.arreter_autres_sessions("18", delai_s=0.1, proc=str(proc)) == 0
+    assert serveur.arreter_autres_sessions("18", delai_s=0.1, proc=str(tmp_path / "absent")) == 0
+
+
+@pytest.mark.parametrize("route", ["/sessions", "/preremplir"])
+def test_le_lancement_arrete_d_abord_la_session_precedente(route, jeton_, tmp_path, monkeypatch):
+    import subprocess
+
+    class Fournisseur:
+        id = "claude"
+
+        def session(self, consigne, tache, donnees, reglages):
+            return ["moteur"], {}, None, None
+
+    ordre = []
+    monkeypatch.setattr(config, "DATA", tmp_path)
+    monkeypatch.setattr(moteur, "fournisseur", lambda *a: Fournisseur())
+    monkeypatch.setattr(serveur, "arreter_autres_sessions", lambda tache: ordre.append(("arret", tache)))
+    monkeypatch.setattr(subprocess, "Popen", lambda cmd, **kw: ordre.append(("lance", kw["env"]["JOBSEARCH_TACHE"]))
+                        or type("P", (), {"pid": 42})())
+    r = TestClient(serveur.app).post(route, json={"tache": "18", "consigne": "remplir"},
+                                     headers={"Authorization": "Bearer " + jeton_})
+    assert r.status_code == 200 and r.json()["ok"]
+    assert ordre == [("arret", "18"), ("lance", "18")]
