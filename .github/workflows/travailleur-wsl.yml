@@ -20,8 +20,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - version: v0.7.2
-            ref: refs/tags/v0.7.2
+          # La dernière version publiée (sans brouillon), résolue à chaque run : comparer le candidat
+          # à ce que les gens ont installé, sans numéro à tenir à jour ici.
+          - version: publiée
+            ref: ""
           - version: candidat
             ref: ${{ github.sha }}
     name: ${{ matrix.version }} · VM neuve puis existante
@@ -33,9 +35,19 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       # La version à tester, dans un worktree : actions/checkout échoue sur le sous-module orphelin
-      # (app/.build/checkouts/Sparkle) que contiennent les tags jusqu'à v0.7.2.
+      # (app/.build/checkouts/Sparkle) que contiennent les anciens tags.
       - name: Version à tester
-        run: git worktree add --detach piston-teste "${{ matrix.ref }}"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ matrix.ref }}
+        run: |
+          if [ -z "$REF" ]; then
+            REF=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+            test -n "$REF" || { echo "Aucune version publiée trouvée"; exit 1; }
+            echo "::notice::Dernière version publiée : $REF"
+          fi
+          git worktree add --detach piston-teste "$REF"
       - uses: astral-sh/setup-uv@v6
       - name: WSL sur le runner
         shell: pwsh
