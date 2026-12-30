@@ -29,9 +29,18 @@ whisper-rs = { version = "0.15", optional = true }
 sha2 = { version = "0.10", optional = true }
 ureq = { version = "2", optional = true }
 
-# « Ouvrir à la connexion » dans le paquet du Store (ouverture.rs) : la bibliothèque du greffon autostart.
+# Le paquet du Microsoft Store (paquet.rs, ouverture.rs) : son dossier de données (ApplicationData), sa tâche de
+# démarrage (StartupTask), son mode de lancement (AppInstance) et la réouverture après un redémarrage
+# (RegisterApplicationRestart). La version de windows que Tauri utilise déjà : rien de plus à compiler.
 [target.'cfg(windows)'.dependencies]
-auto-launch = "0.6"
+windows = { version = "0.62", features = [
+    "ApplicationModel",
+    "ApplicationModel_Activation",
+    "Foundation",
+    "Storage",
+    "Storage_Search",
+    "Win32_System_Recovery",
+] }
 
 [features]
 default = ["dictee"]

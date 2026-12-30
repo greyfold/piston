@@ -493,6 +493,10 @@ def redemarrage_en_attente():
 EWX_REBOOT = 0x02
 """ExitWindowsEx : redémarrer, sans EWX_FORCE (0x04) ni EWX_FORCEIFHUNG (0x10) : une application qui a du
 travail non enregistré le dit, comme pour « Redémarrer » du menu Démarrer."""
+EWX_RESTARTAPPS = 0x40
+"""Et rouvrir après la connexion les applications inscrites par RegisterApplicationRestart : Piston du Microsoft
+Store s'y inscrit (plateformes/windows/app/src/paquet.rs), car ses écritures dans HKCU, donc dans RunOnce, sont
+virtualisées et invisibles de Windows."""
 RAISON_REDEMARRAGE = 0x80000000 | 0x00040000 | 0x00000002
 """Prévu (SHTDN_REASON_FLAG_PLANNED), par une application (MAJOR_APPLICATION), pour une installation
 (MINOR_INSTALLATION) : ce que le journal des événements de Windows retient."""
@@ -500,7 +504,9 @@ RAISON_REDEMARRAGE = 0x80000000 | 0x00040000 | 0x00000002
 
 def redemarrer(rouvrir=None, api=None):
     """Redémarre le PC. `rouvrir` : le programme à lancer une fois, à la session suivante (RunOnce du compte,
-    sans droits d'administrateur). Par l'API de Windows, sans lancer `shutdown.exe` ni aucun autre programme."""
+    sans droits d'administrateur), donné par l'installation sans le Store ; dans le paquet du Store, l'enveloppe
+    ne le donne pas et Windows rouvre Piston lui-même (EWX_RESTARTAPPS). Par l'API de Windows, sans lancer
+    `shutdown.exe` ni aucun autre programme."""
     if rouvrir:
         import winreg
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER,
@@ -551,5 +557,5 @@ def _redemarrer_api():
             raise ctypes.WinError(erreur)
     finally:
         kernel32.CloseHandle(jeton)
-    if not user32.ExitWindowsEx(EWX_REBOOT, RAISON_REDEMARRAGE):
+    if not user32.ExitWindowsEx(EWX_REBOOT | EWX_RESTARTAPPS, RAISON_REDEMARRAGE):
         raise ctypes.WinError(ctypes.get_last_error())

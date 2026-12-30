@@ -55,8 +55,8 @@ pub fn lancer(app: &AppHandle) {
     for v in RETIREES {
         cmd.env_remove(v);
     }
-    // Pour rouvrir Piston après le redémarrage qui finit l'activation de WSL (vm/wsl.py, `redemarrer_ordinateur`) :
-    // le programme, ou l'alias du paquet du Store (paquet.rs).
+    // Pour rouvrir Piston après le redémarrage qui finit l'activation de WSL (vm/wsl.py, `redemarrer_ordinateur`,
+    // par RunOnce) : le programme. Absent dans le paquet du Store, que Windows rouvre lui-même (paquet.rs).
     if let Some(exe) = crate::paquet::programme() {
         cmd.env("PISTON_APPLICATION", exe);
     }

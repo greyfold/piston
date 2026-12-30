@@ -2,26 +2,29 @@
 <!--
   Le paquet MSIX de Piston pour le Microsoft Store, rempli par plateformes/windows/construire.ps1 -Store.
   Les valeurs entre accolades viennent de la construction : l'identité du paquet (Partner Center, « Identité du
-  produit »), la version, l'architecture.
+  produit »), la version, l'architecture (x64 ou arm64, un paquet par architecture).
 
-  - runFullTrust : Piston est une application de bureau (enveloppe Tauri, superviseur Python embarqué).
-  - unvirtualizedResources, et les écritures non virtualisées : les données de la personne restent dans
-    %LOCALAPPDATA%\Recherche emploi, où la machine virtuelle WSL lit le dossier partagé (partage-vm) ; un
-    dossier virtualisé lui serait invisible. Le registre du compte aussi : « Ouvrir à la connexion » et la
-    réouverture après le redémarrage qui active WSL.
+  - runFullTrust : Piston est une application de bureau (enveloppe Tauri, superviseur Python embarqué). C'est la
+    seule capacité restreinte. Aucune exception à la virtualisation (unvirtualizedResources, refusée par le
+    Store le 23.12.2026) : les données vont dans le dossier du paquet (LocalState), un vrai dossier que la
+    machine virtuelle WSL voit (app/src/paquet.rs) ; Windows l'efface à la désinstallation.
+  - la tâche de démarrage : « Ouvrir à la connexion » (app/src/ouverture.rs), éteinte tant que la personne ne
+    l'allume pas, à la place d'une valeur Run du registre ; lancée avec l'argument « cache » (l'icône seule).
   - le nom affiché, « Piston Emploi » : celui réservé dans Partner Center (« Piston » était pris).
   - piston:// : un clic sur une notification ramène l'application, à la page voulue.
-  - l'alias piston-emploi.exe : le chemin stable par lequel Piston se rouvre (app/src/paquet.rs).
+  - l'alias piston-emploi.exe : lancer Piston par son nom (la CI s'en sert).
   - le micro : la dictée, reconnue sur l'ordinateur ; la voix ne sort jamais.
+  - fr-FR seulement : l'application n'existe qu'en français (les fiches du Store en anglais et en allemand le
+    disent).
 -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
-  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap3 desktop desktop6 rescap">
+  IgnorableNamespaces="uap uap3 uap10 desktop rescap">
 
   <Identity Name="{NOM}" Publisher="{EDITEUR}" Version="{VERSION}" ProcessorArchitecture="{ARCH}" />
 
@@ -29,8 +32,6 @@
     <DisplayName>Piston Emploi</DisplayName>
     <PublisherDisplayName>{EDITEUR_AFFICHE}</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
-    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
-    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
   </Properties>
 
   <Dependencies>
@@ -60,13 +61,15 @@
             <desktop:ExecutionAlias Alias="piston-emploi.exe" />
           </uap3:AppExecutionAlias>
         </uap3:Extension>
+        <desktop:Extension Category="windows.startupTask" Executable="piston.exe" EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--cache">
+          <desktop:StartupTask TaskId="PistonDemarrage" Enabled="false" DisplayName="Piston Emploi" />
+        </desktop:Extension>
       </Extensions>
     </Application>
   </Applications>
 
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />
-    <rescap:Capability Name="unvirtualizedResources" />
     <DeviceCapability Name="microphone" />
   </Capabilities>
 </Package>

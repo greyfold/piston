@@ -32,6 +32,19 @@ def test_aujourdhui_attend_les_conditions_puis_les_retient(reg, monkeypatch):
     assert '<div class="actions-entete"><form class="choix-langue"' in page   # la langue à droite du titre
 
 
+def test_conditions_demandent_l_accord_pour_l_envoi_au_fournisseur_d_ia(reg, monkeypatch):
+    """Politique 10.5.2 du Microsoft Store : un accord explicite avant l'envoi, et comment le retirer."""
+    from jobsearch.web import app as appmod
+    monkeypatch.setattr(appmod, "_reg", lambda: type(reg)(reg.chemin))
+    web = TestClient(appmod.app)
+    for langue, accord, retrait in [("fr", "tu acceptes que l'application lui envoie", "en te déconnectant"),
+                                    ("en", "you agree that the app sends it", "by signing out"),
+                                    ("de", "stimmen Sie zu, dass die App ihm", "abmelden")]:
+        page = " ".join(web.get("/conditions?langue=" + langue).text.split())
+        assert accord in page and retrait in page
+        assert all(nom in page for nom in ("Anthropic", "OpenAI", "Google", "xAI"))
+
+
 def test_nouvelle_installation_accepter_les_conditions_mene_a_l_assistant(reg, monkeypatch, tmp_path):
     """Les conditions créent le profil : l'assistant de bienvenue (et le démarrage de la VM) ne doit pas sauter."""
     from jobsearch import config, profil

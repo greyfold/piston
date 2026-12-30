@@ -26,3 +26,9 @@ plateformes/*/app/gen/
 
 # Vidéos de présentation (brag) : produites à part, jamais dans le dépôt
 brag-output*/
+
+# Application Android : fichiers générés par Gradle et réglages de la machine (chemins trop longs pour Windows)
+plateformes/android/.gradle/
+plateformes/android/.kotlin/
+plateformes/android/**/build/
+plateformes/android/local.properties

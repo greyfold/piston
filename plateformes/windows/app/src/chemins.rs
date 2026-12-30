@@ -26,7 +26,22 @@ impl Chemins {
             }
         });
         let racine = std::env::var_os("PISTON_RACINE").map(PathBuf::from).unwrap_or_else(|| ressources.join("racine"));
-        let donnees = std::env::var_os("PISTON_DONNEES").map(PathBuf::from).unwrap_or_else(dossier_des_donnees);
+        let donnees = std::env::var_os("PISTON_DONNEES").map(PathBuf::from).unwrap_or_else(|| {
+            // Dans le paquet du Store : le dossier du paquet (paquet.rs), où une installation précédente sans
+            // le Store est copiée une fois.
+            let hors_paquet = dossier_des_donnees();
+            match crate::paquet::donnees() {
+                Some(dans_le_paquet) => {
+                    match crate::paquet::migrer(&hors_paquet, &dans_le_paquet) {
+                        Ok(Some(n)) => eprintln!("données reprises de {} ({n} fichiers)", hors_paquet.display()),
+                        Ok(None) => {}
+                        Err(e) => eprintln!("reprise des données de {} impossible : {e}", hors_paquet.display()),
+                    }
+                    dans_le_paquet
+                }
+                None => hors_paquet,
+            }
+        });
         let port = std::env::var("PISTON_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8775);
         Chemins { python, racine, donnees, port }
     }

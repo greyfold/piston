@@ -1,0 +1,17 @@
+Erfordert das Windows-Subsystem für Linux (WSL 2) und aktivierte Hardware-Virtualisierung: Beim ersten Start aktiviert Piston WSL mit deiner Zustimmung (Administratorrechte, danach ein Neustart) und lädt Ubuntu (Canonical) herunter.
+Erfordert außerdem eine Internetverbindung und dein eigenes Konto bei einem unterstützten KI-Assistenten: Claude Code, Codex, Antigravity CLI oder Grok Build (nicht mit Piston verbunden). Die App ist auf Französisch.
+Piston nutzt die generative KI deines Assistenten, um Stellenanzeigen zu analysieren und deine Unterlagen zu entwerfen; prüfe sie immer vor dem Versand und melde unangemessene Inhalte über die Schaltfläche „Signaler“ (Melden).
+
+Piston hilft dir bei der Stellensuche in der Schweiz, mit der KI deines eigenen Abonnements.
+
+Jeden Morgen liest Piston die Anzeigen der Quellen, die du auswählst, entfernt Duplikate und bewertet jede Anzeige auf einer Skala bis 100 im Vergleich zu deinem Profil, mit Begründung: Stärken, Lücken, zu prüfende Punkte, geschätzter Lohn. Du entscheidest mit einer Geste: ja, nein oder vielleicht.
+
+Für die ausgewählten Anzeigen bereitet Piston die Bewerbung vor: einen Lebenslauf und ein Schreiben, die zur Stelle passen. Du prüfst und überarbeitest sie, indem du direkt im Dokument kommentierst. Danach behält Piston deine Bewerbungen im Blick: Nachfassen, Antworten der Arbeitgeber, Vorbereitung auf Gespräche.
+
+Nichts geht ohne dich raus: Piston verschickt keine Bewerbung für dich. Auf deinen Wunsch kann es das Formular eines Arbeitgebers ausfüllen; du prüfst es und schickst es selbst ab.
+
+Deine Daten bleiben in einem Ordner auf deinem Computer. Um Anzeigen zu bewerten und deine Unterlagen zu schreiben, erhält die KI deinen Werdegang, aber Platzhalter statt deines Namens und deiner Kontaktdaten; die App setzt die echten Angaben wieder in Lebenslauf und Schreiben ein. Einzige Ausnahme: Wenn du die KI bittest, ein Formular auszufüllen, gibt sie dort deine echten Kontaktdaten ein. Die KI und ihr Browser laufen in einer separaten virtuellen Maschine, die Piston selbst einrichtet: Du musst keinen Befehl eingeben.
+
+Beim Deinstallieren löscht Windows die Daten von Piston: Kopiere vorher die Dokumente, die du behalten willst. Vor dem Deinstallieren entfernt „Réglages › Effacer mes données“ (Einstellungen › Meine Daten löschen) auch die gespeicherten Schlüssel. Um danach die virtuelle Maschine aus der WSL-Liste zu entfernen, öffne das Terminal und gib ein: wsl --unregister Piston-emploi. WSL bleibt auf dem PC installiert; du kannst es unter Einstellungen › Apps entfernen, wenn nichts anderes es verwendet.
+
+Piston ist kostenlos und eine Testversion. Das Abonnement deines KI-Assistenten ist nicht inbegriffen. Die Diktierfunktion ist auf ARM64-PCs nicht verfügbar.

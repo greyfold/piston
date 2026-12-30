@@ -697,7 +697,6 @@ def test_modifier_la_lettre_garde_la_note_de_travail(reg, dos):
     assert sources[i + 1] == "Your AI roadmap needs a product lead who can frame hard problems."
 
 
-# Des noms courts : pytest met le nom du test dans une variable d'environnement, limitée à 32 767 caractères sous Windows.
 @pytest.mark.parametrize("piece, texte, attendu", [
     ("photo", CV, "choisis le CV ou la lettre"),
     ("cv", " \n\n", "vide"),
@@ -705,7 +704,7 @@ def test_modifier_la_lettre_garde_la_note_de_travail(reg, dos):
     ("cv", "# Camille Exemple\nProduct Manager\n", "titres de section"),
     ("cv", CV + "- Salaire actuel 120 000\n", "salaire"),
     ("cv", CV + "- " + "x" * 40000 + "\n", "dépasse"),
-], ids=["autre-piece", "vide", "sans-nom", "sans-sections", "salaire", "trop-long"])
+], ids=["piece", "vide", "sans-nom", "sans-section", "salaire", "trop-long"])   # sous Windows, un nom de test tient en 32 Ko
 def test_modification_refusee(reg, dos, piece, texte, attendu):
     with pytest.raises(RetoucheImpossible, match=attendu):
         retouches.modifier(reg, dos, piece, texte)
