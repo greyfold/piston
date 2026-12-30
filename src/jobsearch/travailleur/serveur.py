@@ -183,6 +183,70 @@ async def detail(nom: str, request: Request):
 PORT_DEVTOOLS = 9222
 
 
+def _processus(proc="/proc"):
+    """(pid, groupe, tâche ou None) des processus vivants de la VM, zombies exclus : un moteur fini
+    que le travailleur n'a pas encore ramassé n'est plus là. La tâche vient de JOBSEARCH_TACHE,
+    posée au lancement ci-dessous ; un processus d'un autre compte (environ illisible) en a None."""
+    import os
+    try:
+        noms = os.listdir(proc)
+    except OSError:
+        return                             # pas de /proc : rien à voir
+    for nom in noms:
+        if not nom.isdigit():
+            continue
+        try:
+            with open(os.path.join(proc, nom, "stat"), "rb") as fh:
+                champs = fh.read().rsplit(b")", 1)[1].split()    # après « pid (nom) » : état, ppid, groupe…
+        except (OSError, IndexError):
+            continue                       # déjà fini
+        if len(champs) < 3 or champs[0] == b"Z" or not champs[2].isdigit():
+            continue
+        tache = None
+        try:
+            with open(os.path.join(proc, nom, "environ"), "rb") as fh:
+                for v in fh.read().split(b"\0"):
+                    if v.startswith(b"JOBSEARCH_TACHE="):
+                        tache = v.split(b"=", 1)[1].decode("ascii", "replace")
+                        break
+        except OSError:
+            pass
+        yield int(nom), int(champs[2]), tache
+
+
+def arreter_autres_sessions(tache, delai_s=10.0, proc="/proc"):
+    """Arrête les sessions d'autres tâches avant d'en lancer une : une seule tient Chrome. Le Mac
+    peut tenir une tâche pour finie (validée, non validée) pendant que sa session guette encore la
+    page ; à sa fin, son filtre Chrome ferme les onglets apparus depuis son début, y compris ceux
+    de la session suivante (onglet d'une action requise disparu, constaté le 29.12.2026). Arrêtée
+    ici, elle ferme les siens avant que la suivante n'ouvre le sien. SIGTERM d'abord (le filtre
+    ferme alors ses onglets), SIGKILL après `delai_s`. Renvoie le nombre de groupes arrêtés."""
+    import os
+    import signal
+    import time
+    try:
+        propre = os.getpgid(0)
+    except (OSError, AttributeError):
+        return 0
+    groupes = {g for _, g, t in _processus(proc) if t is not None and t != tache and g not in (propre, 0, 1)}
+    for g in groupes:
+        try:
+            os.killpg(g, signal.SIGTERM)
+        except OSError:
+            pass
+    limite = time.monotonic() + delai_s
+    restants = set(groupes)
+    while restants and time.monotonic() < limite:
+        time.sleep(0.2)
+        restants &= {g for _, g, _t in _processus(proc)}
+    for g in restants:
+        try:
+            os.killpg(g, getattr(signal, "SIGKILL", signal.SIGTERM))
+        except OSError:
+            pass
+    return len(groupes)
+
+
 @app.post("/sessions")
 async def session(request: Request):
     """La session du moteur demandé (`fournisseur`), avec pour seuls outils le filtre devant le
@@ -202,6 +266,7 @@ async def session(request: Request):
         commande, env, cwd, entree = f.session(d["consigne"], tache, str(DATA), reglages_session)
     except (moteur.MoteurImpossible, OSError) as e:
         return _refus(e, bloquant=True)
+    await run_in_threadpool(arreter_autres_sessions, tache)
     env = dict(env, JOBSEARCH_TACHE=tache, JOBSEARCH_DATA=str(DATA), DISPLAY=":1")
     env["PATH"] = os.path.expanduser("~/.local/bin") + ":/opt/node/bin:" + env.get("PATH", "/usr/bin:/bin")
     try:
@@ -231,6 +296,7 @@ async def preremplir(request: Request):
         return _refus("tâche manquante")
     dossier = DATA / "taches" / tache
     dossier.mkdir(parents=True, exist_ok=True)
+    await run_in_threadpool(arreter_autres_sessions, tache)
     env = dict(os.environ, JOBSEARCH_TACHE=tache, DISPLAY=":1")
     try:
         with open(dossier / "journal.txt", "a", encoding="utf-8") as journal:
