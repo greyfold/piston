@@ -3002,7 +3002,7 @@ async def demarrage_redemarrer_ordinateur():
         return RedirectResponse("/demarrage?msg=" + quote("Redémarrage impossible : %s" % e), status_code=303)
     if not fait:
         return RedirectResponse("/demarrage", status_code=303)
-    return RedirectResponse("/demarrage?msg=" + quote("%s redémarre. Piston se rouvrira tout seul." % hote.libelle("le").capitalize()),
+    return RedirectResponse("/demarrage?msg=" + quote("%s redémarre. Piston se rouvrira ensuite ; sinon, ouvre-le comme d'habitude." % hote.libelle("le").capitalize()),
                             status_code=303)
 
 

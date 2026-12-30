@@ -1,0 +1,17 @@
+Requires Windows Subsystem for Linux (WSL 2) and hardware virtualization enabled on the PC: on first launch, Piston turns on WSL with your consent (administrator approval, then a restart) and downloads Ubuntu (Canonical).
+Also requires an internet connection and your own account with a supported AI assistant: Claude Code, Codex, Antigravity CLI or Grok Build (not affiliated with Piston). The app is in French.
+Piston uses your assistant's generative AI to analyse job ads and draft your documents; always review them before sending, and report inappropriate content with the "Signaler" (Report) button.
+
+Piston helps you look for a job in Switzerland, with the AI of your own subscription.
+
+Every morning, Piston reads the job ads from the sources you choose, removes duplicates and scores each ad out of 100 against your profile, with its reasons: strengths, gaps, points to check, estimated salary. You decide in one gesture: yes, no or maybe.
+
+For the ads you keep, Piston prepares the application: a CV and a letter adapted to the position, which you review and refine by commenting directly on the document. It then tracks your applications: follow-ups, employers' replies, interviews to prepare.
+
+Nothing goes out without you: Piston never sends an application for you. When you ask, it can fill in an employer's form; you review it, and you are the one who submits it.
+
+Your data stays in a folder on your computer. To score ads and write your documents, the AI receives your career, but tags instead of your name and contact details; the app puts the real ones back into the CV and the letter. The only exception: when you ask the AI to fill in a form, it types your real contact details there. The AI and its browser run in a separate virtual machine that Piston sets up itself: no command to type.
+
+Uninstalling Piston deletes its data: first copy the documents you want to keep. Before uninstalling, "Réglages › Effacer mes données" (Settings › Erase my data) also removes the keys you saved. To then remove the virtual machine from the WSL list, open Terminal and type: wsl --unregister Piston-emploi. WSL stays installed on the PC; you can remove it in Settings › Apps if nothing else uses it.
+
+Piston is free and a trial version. The subscription to your AI assistant is not included. Dictation is not available on ARM64 PCs.

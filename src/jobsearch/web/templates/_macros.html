@@ -747,7 +747,7 @@
 {# Préparer le système, une fois, avant la machine virtuelle (Windows : activer WSL). `p` : vm.preparation(),
    {besoin, etat, detail, deja}. Rien à taper : « Préparer ton PC » (POST /demarrage/preparer) lance l'activation,
    le système demande l'accord de la personne, puis « Redémarrer maintenant » (POST /demarrage/redemarrer-ordinateur)
-   finit le travail ; l'application se rouvre seule. Pendant l'activation, [data-suivi-preparation] recharge la
+   finit le travail ; l'application se rouvre (RunOnce, ou RegisterApplicationRestart dans le paquet du Store). Pendant l'activation, [data-suivi-preparation] recharge la
    page dès que l'état change (base.html). Version de travail, en attendant la maquette retenue. #}
 {% macro preparation_systeme(p, principal=false) -%}
 {% if p.etat == "en_cours" %}
@@ -759,7 +759,7 @@
 {% elif p.etat == "a_redemarrer" %}
 <div class="etat-tache ok">{{ icone("coche") }}<div>
   <p class="fort">C'est presque fini : il reste à redémarrer {{ ordi.le }}</p>
-  <p>Enregistre d'abord ton travail ouvert dans les autres applications. Piston se rouvrira tout seul après le redémarrage et préparera sa machine.</p>
+  <p>Enregistre d'abord ton travail ouvert dans les autres applications. Après le redémarrage, Piston se rouvre et prépare sa machine ; s'il ne se rouvre pas, ouvre-le comme d'habitude.</p>
   <form method="post" action="/demarrage/redemarrer-ordinateur" class="boutons"><button type="submit"{% if principal %} class="go"{% endif %}>Redémarrer maintenant</button></form>
 </div></div>
 {% else %}
@@ -777,7 +777,8 @@
   {% else %}
   <p class="fort">Une préparation de {{ ordi.systeme }}, une seule fois</p>
   <p>Pour protéger {{ ordi.ton }}, l'IA et le navigateur travaillent dans une machine virtuelle, à l'écart de tes fichiers. {{ ordi.systeme }} sait le faire, mais cette fonction est éteinte au départ : Piston l'allume pour toi.</p>
-  <p>1. Clique sur « Préparer {{ ordi.ton }} ». 2. {{ ordi.systeme }} te demande ton accord : clique sur Oui. 3. Après quelques minutes, redémarre {{ ordi.le }} avec le bouton qui apparaît : Piston se rouvrira tout seul.</p>
+  <p>C'est un réglage de {{ ordi.systeme }} pour tout {{ ordi.le }} : il demande ton accord d'administrateur, puis un redémarrage. Si tu réponds Non, rien ne change.</p>
+  <p>1. Clique sur « Préparer {{ ordi.ton }} ». 2. {{ ordi.systeme }} te demande ton accord : clique sur Oui. 3. Après quelques minutes, redémarre {{ ordi.le }} avec le bouton qui apparaît : Piston se rouvre ensuite, sinon ouvre-le comme d'habitude.</p>
   {% endif %}
   <form method="post" action="/demarrage/preparer" class="boutons"><button type="submit"{% if principal %} class="go"{% endif %}>{{ ("Préparer " ~ ordi.ton) if p.etat == "a_faire" and not p.deja and p.besoin != "virtualisation" else "Réessayer" }}</button></form>
 </div></div>

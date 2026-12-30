@@ -1,4 +1,6 @@
 import datetime as dt
+import time
+import types
 
 import pytest
 
@@ -234,7 +236,9 @@ def test_delai_conseille_lu_dans_le_journal_de_debogage(tmp_path):
 
 def test_relance_apres_le_delai_d_indeed(monkeypatch):
     attentes = []
-    monkeypatch.setattr(indeed.time, "sleep", attentes.append)
+    # Le `time` du module seulement : remplacer time.sleep partout compterait aussi les attentes d'autres fils.
+    monkeypatch.setattr(indeed, "time", types.SimpleNamespace(sleep=attentes.append,
+                                                               monotonic=time.monotonic))
     ratee = FausseSession()
     ratee.serveurs, ratee.tour = {"claude.ai Indeed": "failed"}, lambda message, delai: []
     ratee.attente_conseillee = lambda: 42

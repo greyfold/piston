@@ -3231,7 +3231,6 @@ dependencies = [
 name = "piston"
 version = "0.7.0"
 dependencies = [
- "auto-launch",
  "cpal",
  "serde",
  "serde_json",
@@ -3247,6 +3246,7 @@ dependencies = [
  "ureq",
  "url",
  "whisper-rs",
+ "windows 0.62.2",
 ]
 
 [[package]]
