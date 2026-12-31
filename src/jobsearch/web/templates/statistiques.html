@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, etat_vide %}
+{% block titre %}Statistiques · Piston{% endblock %}
+{% block contenu %}
+{# Statistiques des candidatures (statistiques.py) : fermées tant que moins de `etat.seuil` candidatures sont
+   envoyées (un état vide dit combien il en manque) ; ensuite les chiffres clés, le rythme des dernières
+   semaines (une barre .progression sous chaque date), puis le détail par source et par canal d'envoi. Rien ne s'y modifie. #}
+{% if not s %}
+{% call etat_vide("statistiques", "Tes statistiques arrivent bientôt", titre_balise="h1",
+     description="Elles s'ouvrent à %d candidatures envoyées : tu en as envoyé %d, encore %d." % (etat.seuil, etat.envoyees, etat.manque)) %}
+    <a class="bouton go" href="/candidatures">Voir mes candidatures {{ icone("suivant") }}</a>
+{% endcall %}
+{% else %}
+<h1>Statistiques</h1>
+<p class="muet">Ce que disent tes {{ s.envoyees }} candidatures envoyées.</p>
+
+<div class="chiffres">
+  <div class="chiffre"><b>{{ s.envoyees }}</b><span>envoyées</span></div>
+  <div class="chiffre"><b>{{ s.taux_reponse }} %</b><span>de réponses ({{ s.reponses }})</span></div>
+  <div class="chiffre{{ ' atteint' if s.entretiens }}"><b>{{ s.taux_entretien }} %</b><span>d'entretiens ({{ s.entretiens }})</span></div>
+  <div class="chiffre{{ ' atteint' if s.offres }}"><b>{{ s.offres }}</b><span>offre{{ 's' if s.offres > 1 }}</span></div>
+  <div class="chiffre"><b>{{ s.en_attente }}</b><span>en attente de réponse</span></div>
+  <div class="chiffre"><b>{% if s.delai_median is not none %}{{ s.delai_median }} j{% else %}–{% endif %}</b><span>délai médian de réponse</span></div>
+</div>
+
+<h2>Rythme des {{ s.rythme | length }} dernières semaines</h2>
+<div class="tableau"><table>
+  <thead><tr><th>Semaine du</th><th class="nb">Envoyées</th></tr></thead>
+  <tbody>
+  {% for r in s.rythme %}
+    <tr>
+      <td class="petit">{{ r.debut | date_fr(True) }}{% if r.en_cours %} <span class="muet">(en cours)</span>{% endif %}
+        <div class="progression" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ r.part }}" aria-label="Semaine du {{ r.debut | date_fr(True) }}, par rapport à la meilleure"><i style="width: {{ r.part }}%"></i></div></td>
+      <td class="nb">{{ r.n }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+
+{% for titre, colonne, lignes in [("Par source", "Source", s.par_source), ("Par canal d'envoi", "Canal", s.par_canal)] if lignes %}
+<h2>{{ titre }}</h2>
+<div class="tableau"><table>
+  <thead><tr><th>{{ colonne }}</th><th class="nb">Envoyées</th><th class="nb">Réponses</th><th class="nb">Entretiens</th><th class="nb">Taux d'entretien</th></tr></thead>
+  <tbody>
+  {% for l in lignes %}
+    <tr><td>{{ l.nom }}</td><td class="nb">{{ l.envoyees }}</td><td class="nb">{{ l.reponses }}</td>
+        <td class="nb">{{ l.entretiens }}</td><td class="nb">{{ l.taux_entretien }} %</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endfor %}
+{% endif %}
+{% endblock %}

@@ -73,7 +73,10 @@ def test_dossier_de_bout_en_bout(reg, isole):
     assert any(n == "Compact" and t.startswith("• Formé 300") for n, t in styles)
     assert cv.styles["Body Text"].font.name == "Arial"
     lettre = Document(str(chemin / dossier.nom_fichier(reg.get(e), "lettre")))
-    assert lettre.paragraphs[0].text.startswith("Lausanne, le ") and lettre.paragraphs[0].style.name == "Body Text"
+    # L'adresse de la personne, puis celle de l'employeur, puis la date (lettre.poser_entetes)
+    assert lettre.paragraphs[0].text.startswith("Camille Exemple\n") and lettre.paragraphs[0].style.name == "Body Text"
+    assert lettre.paragraphs[1].text.startswith(reg.get(e)["entreprise"])
+    assert lettre.paragraphs[2].text.startswith("Lausanne, le ")
 
 
 def test_modeles_livres_neutres_et_complets():

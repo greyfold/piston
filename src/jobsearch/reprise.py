@@ -605,8 +605,10 @@ def completer_profil(brut):
         v = _ligne(v)
         if not v or not _vide(profil.lire(p, "identite." + k)):
             continue
-        if k == "civilite" and v not in profil.CIVILITES:
-            continue
+        if k == "civilite":
+            v = profil.ANCIENNES_CIVILITES.get(v, v)
+            if v not in profil.CIVILITES:
+                continue
         if k == "date_naissance":
             if not _date(v):
                 continue

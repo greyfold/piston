@@ -1,20 +1,20 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icone, etat_vide, bouton_ajout, modale_annonce %}
+{% from "_macros.html" import icone, etat_vide, menu_ajout, modale_annonce, modale_spontanee %}
 {% block titre %}Offres · Piston{% endblock %}
 {% block contenu %}
 {% if not stats.total %}
 {% call etat_vide("recherche", "Aucune annonce pour le moment", titre_balise="h1",
      description="Chaque passage lit tes sources et range ici toutes les annonces trouvées, retenues ou écartées par le tri.") %}
     <a class="bouton" href="/sources">Voir mes sources</a>
-    {{ bouton_ajout("ajout-annonce", "Ajouter une annonce", classe="go") }}
+    {{ menu_ajout(classe="go") }}
 {% endcall %}
 {% else %}
 <header class="entete-page"><div class="ligne-entete-page">
   <div class="titre-entete-page"><h1>Offres</h1></div>
-  <div class="actions-entete">{{ bouton_ajout("ajout-annonce", "Ajouter une annonce", classe="") }}</div>
+  <div class="actions-entete">{{ menu_ajout(classe="") }}</div>
 </div></header>
 <form class="filtres" method="get" role="search" data-filtre-auto>
-  <input type="text" name="q" value="{{ q }}" placeholder="Entreprise ou intitulé, puis Entrée" aria-label="Chercher une entreprise ou un intitulé">
+  <input type="text" name="q" value="{{ q }}" placeholder="Entreprise, intitulé ou lieu" aria-label="Chercher une entreprise, un intitulé, une ville ou un canton">
   <select name="statut" aria-label="Statut">
     <option value="">À suivre (sans les non)</option>
     <option value="tous" {{ 'selected' if statut == 'tous' }}>Tous les statuts</option>
@@ -25,6 +25,10 @@
     {% for s, n in stats.par_source.items() %}<option value="{{ s }}" {{ 'selected' if s == source }}>{{ s }} ({{ n }})</option>{% endfor %}
   </select>
 </form>
+<p class="petit muet">
+  {% if cantons %}Cantons recherchés : {{ cantons | join(", ") }}. {% endif %}<a href="/profil/recherche">Modifier les cantons</a>.
+  {% if not statut %}Une recherche inclut aussi les annonces écartées.{% endif %}
+</p>
 {% if not fiches and not statut and not q and not source %}
 {% call etat_vide("recherche", "Aucune annonce à suivre", titre_balise="h2",
      description="Les annonces écartées (non, doublons, expirées) ne s'affichent pas ici ; elles restent consultables.") %}
@@ -56,4 +60,5 @@
 {% endif %}
 {% endif %}
 {{ modale_annonce(fonctions.trancher) }}
+{{ modale_spontanee() }}
 {% endblock %}

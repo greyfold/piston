@@ -89,7 +89,8 @@ h1, h2, h3, .marque, .chiffre b, .note-glob { font-family: var(--police-titres);
 .logo-marque::before { left: 0; width: .89em; height: .89em; background: var(--marque-rond); }
 .logo-marque::after { left: .4em; width: .74em; height: .74em; background: var(--marque-rond-2); opacity: var(--marque-opacite); }
 
-main { max-width: 1120px; margin: 0 auto; padding: 1.25rem 16px 4rem; }
+/* La colonne du contenu, sous l'en-tête : 1000 px au plus (marges comprises en plus), centrée. */
+main { max-width: calc(1000px + 32px); margin: 0 auto; padding: 1.25rem 16px 4rem; }
 
 /* Bandeau (Nexus Banner) : une ligne de texte, le sens tenu par son point ; seule l'erreur garde un fond. */
 .bandeau { border-radius: var(--rayon); padding: .15rem 0; margin-bottom: 1rem; display: flex; gap: .6rem; align-items: center;
@@ -110,13 +111,18 @@ main { max-width: 1120px; margin: 0 auto; padding: 1.25rem 16px 4rem; }
 /* Chiffre clé (Nexus Stat) : sans cadre, le chiffre et son libellé posés sur le fond. */
 .chiffre { padding: .25rem 0; }
 .chiffre b { display: block; font-size: 1.35rem; font-variant-numeric: tabular-nums; }
-.chiffre span { color: var(--texte-3); font-size: .82rem; }
+.chiffre > span { color: var(--texte-3); font-size: .82rem; }
+/* Chiffres d'une évaluation (macro `notes`) : trois colonnes égales sur toute la largeur, même sans salaire. */
+.chiffres.trois { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: .6rem; }
+.chiffres.trois .chiffre b { white-space: nowrap; }
+.chiffres.trois .chiffre b small { white-space: normal; }
+@media (max-width: 560px) { .chiffres.trois .chiffre b { font-size: 1.15rem; } }
 .chiffre.chaud b { color: var(--alerte); }
 .chiffre.atteint b { color: var(--vert-fonce); }
 /* Chiffre clé qui mène à sa section (tableau de bord) : il remplace le compteur du titre de la section. */
 a.chiffre { display: block; color: inherit; text-decoration: none; transition: transform .15s ease-out; }
 a.chiffre:hover { text-decoration: none; transform: translateY(-1px); }
-a.chiffre:hover span { color: var(--texte); text-decoration: underline; }
+a.chiffre:hover > span { color: var(--texte); text-decoration: underline; }
 a.chiffre:active { transform: translateY(0); }
 a.chiffre:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { a.chiffre { transition: none; } a.chiffre:hover { transform: none; } }
@@ -192,7 +198,7 @@ button:active:not(:disabled), .bouton:active { transform: translateY(1px); }
 button.go { background: var(--vert); border-color: var(--vert); color: var(--sur-vert); }
 button.go:hover { background: var(--vert-survol); border-color: var(--vert-survol); }
 button.non { color: var(--alerte); }
-button.discret { border-color: transparent; background: transparent; color: var(--texte-2); padding-inline: .5rem; }
+button.discret, a.bouton.discret { border-color: transparent; background: transparent; color: var(--texte-2); padding-inline: .5rem; }
 
 /* Disclosure (Nexus ExplainDisclosure) : pas de triangle du navigateur ; un chevron Lucide après le libellé
    (icone("chevron", "icone chevron")), qui se retourne à l'ouverture. */
@@ -276,21 +282,15 @@ dl.champs dd { margin: 0; overflow-wrap: anywhere; }
 .etat-vide .bouton .icone { width: 1rem; height: 1rem; }
 code { font-size: .85em; background: var(--surface-2); padding: .05rem .3rem; border-radius: 4px; }
 
-.notes { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .6rem; }
 .note-glob { font-weight: 700; font-size: 1.05rem; font-variant-numeric: tabular-nums; color: var(--texte-2); }
 .note-glob small { font-size: .7em; font-weight: 500; color: var(--texte-3); margin-left: 1px; }
 .note-glob.haute, .note-glob.haute small { color: var(--lien); }
 .note-glob.moyenne { color: var(--texte-2); }
-.note-profil { font-size: .85rem; font-weight: 600; color: var(--texte-2); font-variant-numeric: tabular-nums; }
 .alertes { margin-top: .6rem; background: var(--alerte-pale); color: var(--alerte); border-radius: var(--rayon-champ); padding: .5rem .7rem; font-size: .86rem; }
 .alertes ul { margin: .3rem 0 0; padding-left: 1.1rem; }
 .alertes li { margin: .2rem 0; color: var(--texte); }
 .alertes li.forte::marker { color: var(--alerte); }
 .alertes q { display: block; color: var(--texte-2); font-style: italic; }
-.salaire { font-size: .85rem; font-weight: 600; color: var(--marine); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.salaire small { font-weight: 500; color: var(--texte-3); margin-left: .15rem; }
-.bloc-salaire { margin-top: .6rem; padding: .5rem .7rem; border-radius: var(--rayon-champ); background: var(--surface-2); font-size: .9rem; }
-.bloc-salaire q { display: block; font-style: italic; color: var(--texte-2); margin-top: .2rem; }
 select { max-width: 100%; text-overflow: ellipsis; }
 .carte { min-width: 0; overflow-wrap: anywhere; }
 .boutons > select, .boutons > .liste-recherche { flex: 1 1 200px; }
@@ -313,7 +313,11 @@ select { max-width: 100%; text-overflow: ellipsis; }
 .onglets-docs a { padding: .35rem .75rem; border-radius: 999px; border: 1px solid var(--bord); color: var(--texte-2); background: var(--surface); font-size: .9rem; }
 .onglets-docs a.actif { border-color: var(--vert); background: var(--vert-pale); color: var(--vert-fonce); font-weight: 600; }
 .onglets-docs a:hover { text-decoration: none; border-color: var(--texte-3); }
-.onglets-docs .format { font-size: .7rem; font-weight: 700; color: var(--texte-3); margin-left: .25rem; letter-spacing: .04em; }
+/* Documents du dossier : les onglets (CV, lettre) à gauche, les actions du document (Modifier, Télécharger, Plein
+   écran) à droite, sur une ligne ; elles passent dessous quand la place manque. */
+.barre-documents { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; margin-bottom: .6rem; }
+.barre-documents .onglets-docs, .barre-documents .boutons { margin: 0; }
+.note-apercu { margin-top: .6rem; }
 .apercu { border: 1px solid var(--bord); border-radius: var(--rayon); overflow: hidden; background: #e9ecea; }
 .apercu iframe { display: block; width: 100%; height: min(85vh, 1150px); border: 0; }
 @media (max-width: 640px) { .apercu iframe { height: 75vh; } }
@@ -386,6 +390,21 @@ input[type=radio] { border-radius: 50%; }
 .bandeaux-page > .bandeau > span:not(.point) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .bandeaux-page > .bandeau.alerte { background: var(--alerte-pale); border-color: var(--alerte); }
 .bandeaux-page > .bandeau.attention { border-color: var(--attention); }
+/* Bandeau de la machine virtuelle (Nexus Banner, persistant) : tout en haut du contenu, sans croix, tant que l'IA et
+   le navigateur ne peuvent pas marcher ; l'échec porte son action, « Relancer » (base.html). */
+.bandeau-vm { flex-wrap: wrap; margin: 0 0 1.25rem; padding: .6rem .6rem .6rem .9rem; border-radius: var(--rayon-champ);
+  background: var(--surface); border: 1px solid var(--bord); color: var(--texte); font-size: .9rem; }
+.bandeau-vm > span:not(.point) { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; }
+.bandeau-vm.alerte { padding: .6rem .6rem .6rem .9rem; border-color: var(--alerte); }
+.bandeau-vm.alerte a { color: inherit; text-decoration: underline; }
+.bandeau-vm .action-bandeau { flex: none; }
+main:has(> .liste-detail) > .bandeau-vm { margin: .75rem 1.5rem; }
+/* Connexion à l'IA en attente de la machine virtuelle (_connexion_ia.html) : le bouton grisé, un clic dit pourquoi. */
+[data-connexion-ia][aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+:is(button, .bouton)[data-connexion-ia][aria-disabled="true"]:not(.go, .lien-neutre, .fournisseur):hover { border-color: var(--contour); }
+button.fournisseur[aria-disabled="true"]:hover { border-color: var(--bord); background: var(--surface); }
+:is(button, .bouton)[data-connexion-ia][aria-disabled="true"]:active { transform: none; }
+a[data-connexion-ia][aria-disabled="true"]:not(.bouton), button.lien-neutre[data-connexion-ia][aria-disabled="true"] { color: var(--texte-3); }
 .flash-message > .icone { flex: none; width: 1.15rem; height: 1.15rem; color: var(--vert); }
 .flash-message.ko { border-color: var(--alerte); }
 .flash-message.ko > .icone { color: var(--alerte); }
@@ -415,7 +434,8 @@ nav.onglets-annonce a:hover { text-decoration: none; color: var(--texte); }
 .prepa blockquote p:last-child { margin-bottom: 0; }
 .entretien-prochain.proche { border-color: var(--vert); box-shadow: inset 3px 0 0 var(--vert); }
 
-/* Bouton Claude pendant la session : bloqué, avec un indicateur qui tourne. */
+/* Bouton en cours (Nexus Button, état loading) : bloqué, avec un indicateur qui tourne, de l'envoi d'un formulaire
+   à la page suivante (base.html) ou pendant une session de l'IA ; l'indicateur prend la place de l'icône. */
 button:disabled { cursor: not-allowed; opacity: .6; }
 button.occupe { cursor: progress; opacity: .85; display: inline-flex; align-items: center; gap: .45em; }
 button.go:disabled:hover { background: var(--vert); }
@@ -424,6 +444,7 @@ button.occupe::before {
   border: 2px solid currentColor; border-right-color: transparent; animation: tourne .8s linear infinite;
 }
 @keyframes tourne { to { transform: rotate(360deg); } }
+button.occupe > .icone { display: none; }
 @media (prefers-reduced-motion: reduce) { button.occupe::before { animation-duration: 2.4s; } }
 .echec-tache { display: inline-block; font-size: .82rem; font-weight: 600; color: var(--alerte); background: var(--alerte-pale); border-radius: 999px; padding: .25rem .6rem; }
 .puce.etat-tache { white-space: normal; max-width: 100%; }
@@ -559,6 +580,15 @@ body.accueil main { max-width: 36rem; padding-top: .5rem; }
 .stepper .libelle { font-size: .85rem; font-weight: 500; color: var(--texte-3); }
 .stepper li.en_cours .libelle { color: var(--vert-fonce); }
 .stepper li.faite .libelle { color: var(--texte-2); }
+/* La date d'une étape, sous son libellé (onglet Suivi d'une annonce). */
+.stepper .date-etape { margin-top: -.3rem; font-size: .78rem; color: var(--texte-3); font-variant-numeric: tabular-nums; }
+.corps-onglet .etapes-suivi { margin: .5rem 0 .75rem; }
+
+/* Notes d'un entretien (onglet Suivi) : le texte de la personne, en Markdown, sous l'en-tête de sa carte. */
+.notes-entretien { margin-top: .75rem; font-size: .92rem; line-height: 1.55; overflow-wrap: anywhere; max-width: 72ch; }
+.notes-entretien > :first-child { margin-top: 0; }
+.notes-entretien > :last-child { margin-bottom: 0; }
+.carte-entretien .tete > button { flex: none; white-space: nowrap; }   /* « Confirmer la date » ne se coupe pas */
 
 .actions-accueil { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: 1.75rem; flex-wrap: wrap; }
 .actions-accueil.centre { justify-content: center; }
@@ -803,7 +833,7 @@ button.interrupteur:focus-visible { outline: 2px solid var(--vert); outline-offs
    tête, puis les espaces de travail ; le lien « Réglages » en bas ; le lien ouvert porte la bordure verte.
    Sous 760 px, une barre en haut, en ligne. */
 body:has(> .menu-lateral) { display: grid; grid-template-columns: 15rem minmax(0, 1fr); align-items: start; }
-body:has(> .menu-lateral) > main { width: 100%; max-width: 1200px; padding: 1.75rem 2.5rem 4rem; }
+body:has(> .menu-lateral) > main { width: 100%; max-width: calc(1000px + 5rem); padding: 1.75rem 2.5rem 4rem; }
 .menu-lateral { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column;
   gap: 1rem; padding: 1rem .75rem 1.5rem 0; background: var(--surface); border-right: 1px solid var(--bord); }
 .tete-menu { display: flex; flex-direction: column; gap: .5rem; }
@@ -840,10 +870,6 @@ body.fenetre-mac dialog.volet { padding-top: var(--barre-fenetre); }
 .menu-lateral .tete-menu a.marque { display: inline-flex; align-self: flex-start; gap: .26em; border-left: 0; color: var(--marque-texte);
   font-size: 1.3rem; font-weight: 700; }
 .menu-lateral .tete-menu a.marque:hover { background: none; }
-/* Un point « à compléter » à droite d'un lien (profil incomplet) : dans le menu, collé au bord droit. */
-.a-remplir { display: inline-block; width: .45rem; height: .45rem; border-radius: 50%; background: var(--attention); flex: none;
-  vertical-align: middle; margin-left: .35rem; }
-.menu-lateral .a-remplir { margin-left: auto; }
 /* Le bouton des notifications : une ligne du menu ; le compte des nouvelles à droite, coloré comme la plus grave. */
 .bouton-notifications, .bouton-menu { width: 100%; background: none; border-top: 0; border-right: 0; border-bottom: 0; text-align: left;
   cursor: pointer; }
@@ -917,7 +943,7 @@ dialog.modale .depot { margin-top: 1rem; }
 
 /* Ton parcours et ce qui compte : entretiens guidés par l'IA (parcours.html, criteres_entretien.html) */
 .cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.parcours-page { max-width: 1120px; }
+.parcours-page { max-width: 1000px; }
 .tete-parcours { align-items: flex-start; margin-bottom: 1.25rem; }
 .tete-parcours .surtitre { margin: 0 0 .2rem; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--texte-3); }
 .tete-parcours .intro { color: var(--texte-2); margin: .35rem 0 0; max-width: 68ch; line-height: 1.5; }
@@ -1295,13 +1321,21 @@ form[data-postuler] { display: inline; margin: 0; }
 .panneau-menu form { margin: 0; }
 .element-menu { display: flex; align-items: center; gap: .55rem; width: 100%; padding: .5rem .6rem; border: 0; border-radius: calc(var(--rayon-champ) - 1px - .3rem);
   background: none; color: var(--texte); font-weight: 500; text-align: left; }
-.element-menu:hover { background: var(--surface-2); }
+.element-menu:hover { background: var(--surface-2); text-decoration: none; }
 .element-menu:focus-visible { outline: 2px solid var(--vert); outline-offset: 0; }
 .element-menu .icone { width: 1rem; height: 1rem; color: var(--texte-3); }
 .element-menu.danger, .element-menu.danger .icone { color: var(--alerte); }
 .element-menu.danger:hover { background: var(--alerte-pale); }
 @keyframes menu-entree { from { opacity: 0; transform: translateY(-.25rem); } }
 @media (prefers-reduced-motion: reduce) { .panneau-menu { animation: none; } }
+/* Menu « Ajouter » (Nexus DropdownMenu, déclencheur à libellé) : un bouton ordinaire (sa classe vient de la page)
+   suivi d'un chevron qui se retourne à l'ouverture ; le panneau est celui du menu d'actions (macro menu_ajout). */
+.menu-ajout { position: relative; display: inline-flex; align-self: flex-start; }
+.menu-ajout > .bouton-ajout .chevron { width: .9em; height: .9em; transition: transform .18s ease-out; }
+.menu-ajout > .bouton-ajout[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .menu-ajout > .bouton-ajout .chevron { transition: none; } }
+.menu-ajout .panneau-menu { min-width: 14rem; }
+.menu-ajout .panneau-menu.a-gauche { right: auto; left: 0; }
 /* Sur une carte (Go donné, à envoyer) : le statut et son menu côte à côte, en haut à droite. */
 .statut-carte { display: flex; align-items: center; gap: .35rem; flex: none; }
 /* Carte d'un oui à envoyer, carte d'un entretien (Nexus Card) : l'en-tête, les repères, puis un pied collé au bas
@@ -1328,7 +1362,7 @@ form[data-postuler] { display: inline; margin: 0; }
 .detail-criteres .tableau { margin-top: .5rem; }
 .section-suivi + .section-suivi { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--bord); }
 .section-suivi .boutons { margin-top: .4rem; }
-.bandeau .action-bandeau { margin: 0 0 0 auto; }
+.bandeau .action-bandeau { margin: 0 0 0 auto; flex: none; }
 
 /* Fichiers à joindre (Nexus Card) : après « Postuler sur le site », les documents du dossier, un par ligne,
    chacun téléchargeable ; « Tout télécharger » en haut à droite. */
@@ -1342,11 +1376,31 @@ form[data-postuler] { display: inline; margin: 0; }
 
 /* Onglet Dossier : les espacements de l'ancienne page du dossier. */
 .bandeau-dossier { margin-top: 0; }
+/* Refaire le dossier dans une langue (Nexus SelectField + Button) : la liste « Langue » (champs.js) à gauche de
+   « Refaire », dans le bandeau ; en étroit, ils passent ensemble sous le texte. */
+.refaire-dossier { display: flex; align-items: center; gap: .5rem; }
+.refaire-dossier .liste-recherche { width: 12rem; }
+@media (max-width: 640px) {
+  .bandeau-dossier { flex-wrap: wrap; }
+  .bandeau-dossier .refaire-dossier { flex-basis: 100%; justify-content: flex-end; }
+}
 .intro-documents { margin: -.4rem 0 .6rem; }
 .taux-mots-cles { margin: .45rem 0 .8rem; }
 .consigne-mots-cles { margin: 0 0 .35rem; }
 .aide-mots-cles { margin: .35rem 0 0; }
 .detail-mots-cles { margin-top: .7rem; }
+/* Éditeur du CV et de la lettre (onglet Dossier, edition.js) : la pièce sur sa page, comme l'aperçu du Word ; au-dessus,
+   une barre qui reste en vue pendant qu'on écrit : la mise en forme (gras) et l'IA à gauche, l'état de
+   l'enregistrement automatique à droite (ambre tant qu'il reste à faire, rouge s'il a échoué). */
+.barre-edition { position: sticky; top: .5rem; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .4rem .75rem; margin-bottom: .6rem; padding: .45rem .5rem .45rem .9rem; background: var(--surface); border: 1px solid var(--bord);
+  border-radius: var(--rayon-champ); }
+.barre-edition .boutons { margin: 0; }
+.barre-edition [data-gras][aria-pressed="true"] { background: var(--vert-pale); color: var(--vert-fonce); }
+.etat-edition.attente { color: var(--attention); }
+.etat-edition.erreur { color: var(--alerte); font-weight: 600; }
+.aide-edition { margin-top: .6rem; }
+
 /* Retouches de l'onglet Dossier : une carte par retouche à valider, ses bandeaux et son écart espacés comme la
    carte des mots-clés ; les retouches passées en repli. */
 .carte-retouche { margin-bottom: 1rem; }
@@ -1364,14 +1418,17 @@ form[data-postuler] { display: inline; margin: 0; }
 .citation-commentaire { margin: 0 0 .35rem; padding: .35rem .7rem; border-left: 3px solid var(--vert); color: var(--texte-2);
   font-size: .85rem; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .modale .citation-commentaire { margin-top: 1rem; -webkit-line-clamp: 6; }
-/* File des retouches (colonne de droite) : une carte par commentaire, le résultat replié sous « Voir la
-   retouche » ; non lu, le bord de la carte prend la couleur de l'action ; en attente, la carte s'efface. */
+/* File des retouches (sous l'aperçu) : une carte par commentaire, le résultat replié sous « Voir la retouche » ;
+   non lu, le bord de la carte prend la couleur de l'action ; en attente, la carte s'efface. Celles qui ont une bulle
+   sur l'aperçu n'y sont plus (elles s'ouvrent en fil) : vide, la file ne prend plus de place. Jamais `display: none`
+   sur elle : un fil ouvert depuis sa bulle y reste rangé, et serait masqué avec elle. */
 .file-retouches { display: flex; flex-direction: column; gap: .75rem; margin-bottom: 1rem; }
+.file-retouches:not(:has(> .carte-retouche:not([popover]))) { margin-bottom: 0; }
 .file-retouches > .carte-retouche { margin-bottom: 0; }
 .carte-retouche.non-lue { border-color: var(--vert); }
 .carte-retouche.en-attente { background: var(--surface-2); }
 .carte-retouche .tete { margin-bottom: .5rem; }
-.pile-puces { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+.pile-puces { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; align-items: center; }
 .texte-commentaire { margin: 0 0 .25rem; font-size: .9rem; overflow-wrap: anywhere; }
 .carte-retouche form { margin: 0; }
 .carte-retouche > .etat-tache { margin-top: .75rem; }
@@ -1380,23 +1437,76 @@ form[data-postuler] { display: inline; margin: 0; }
 .detail-retouche > .bandeau, .detail-retouche > .tableau { margin-top: .75rem; }
 .detail-retouche > .ligne-carte, .detail-retouche > .meta { margin-top: .6rem; }
 .detail-retouche > form .boutons { margin-top: .9rem; }
+.retouches-dossier { margin-top: 1.5rem; }
 
-/* Documents à gauche, retouches à droite dès que la zone fait 900 px (requête de conteneur : la page de l'annonce
-   comme le volet de détail) ; en dessous, les retouches passent sous l'aperçu. La colonne reste en vue pendant que
-   l'aperçu défile et défile seule si elle est plus haute que la fenêtre. */
-.documents-retouches { container-type: inline-size; }
-@container (min-width: 900px) {
-  .documents-retouches > .grille-retouches { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 1.5rem; align-items: start; }
-  .colonne-retouches { position: sticky; top: 1rem; max-height: calc(100dvh - 2rem); overflow-y: auto; overscroll-behavior: contain; }
-  .colonne-retouches .tableau th, .colonne-retouches .tableau td { padding: .75rem .9rem; }
+/* Bulle de retouche (Nexus Button, rond à icône seule) : posée sur l'aperçu au bord droit de la page, à la hauteur du
+   passage commenté ; elle ouvre le fil de la retouche. Pleine en --vert quand un résultat attend (non lu, à
+   valider), contour vert avec le .spinner pendant que l'IA travaille, neutre en attente. */
+.apercu[data-bulles] { position: relative; }
+.bulle-retouche { position: absolute; z-index: 2; right: .5rem; margin-top: -1rem; width: 2rem; height: 2rem;
+  padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px;
+  border: 1px solid var(--contour); background: var(--surface); color: var(--texte-2); box-shadow: 0 2px 8px rgba(0, 0, 0, .18);
+  transition: background-color 150ms ease-out, border-color 150ms ease-out, transform 100ms ease-out; }
+.bulle-retouche .icone { width: 1rem; height: 1rem; }
+.bulle-retouche:hover { border-color: var(--texte); color: var(--texte); }
+.bulle-retouche:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.bulle-retouche.a-voir { background: var(--vert); border-color: var(--vert); color: var(--sur-vert); }
+.bulle-retouche.a-voir:hover { background: var(--vert-survol); border-color: var(--vert-survol); color: var(--sur-vert); }
+.bulle-retouche.en-cours { border-color: var(--vert); }
+.bulle-retouche.en-cours > .spinner { width: 1rem; height: 1rem; margin: 0; }
+.bulle-retouche[aria-expanded="true"] { outline: 2px solid var(--vert); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .bulle-retouche { transition: none; } }
+/* Le passage d'une retouche, surligné au survol de sa bulle et pendant que son fil est ouvert : au caractère près
+   (API des surlignages ; dans l'aperçu Word, champs.js ajoute la même règle au cadre), sinon ligne par ligne. */
+::highlight(passage-retouche) { background-color: color-mix(in srgb, var(--vert) 28%, transparent); }
+.calque-texte span.passage-marque { background: color-mix(in srgb, var(--vert) 28%, transparent); }
+
+/* Fil d'une retouche (Nexus Card, flottante comme le panneau du Nexus DropdownMenu) : la carte de la retouche,
+   ouverte depuis sa bulle à côté d'elle (popover, placé par champs.js) ; Échap ou un clic ailleurs la ferme. Sous
+   640 px, elle monte du bas de l'écran sur toute la largeur. */
+.carte-retouche[popover] { position: fixed; inset: auto; margin: 0; width: min(26rem, calc(100vw - 2rem));
+  max-height: min(80vh, 44rem); overflow-y: auto; overscroll-behavior: contain; color: var(--texte);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+.carte-retouche[popover]:popover-open { animation: menu-entree 180ms ease-out; }
+.fermer-fil { display: none; }
+.carte-retouche[popover] .fermer-fil { flex: none; display: inline-flex; padding: .3rem; margin: -.3rem -.4rem 0 .1rem; border: 0;
+  border-radius: 999px; background: none; color: var(--texte-3); }
+.carte-retouche[popover] .fermer-fil:hover { background: var(--surface-2); color: var(--texte); }
+.carte-retouche[popover] .fermer-fil:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.fermer-fil .icone { width: 1.1rem; height: 1.1rem; }
+@media (max-width: 640px) {
+  .carte-retouche[popover] { inset: auto 0 0 0; width: auto; max-height: 75vh; border-radius: var(--rayon) var(--rayon) 0 0; }
 }
+@media (prefers-reduced-motion: reduce) { .carte-retouche[popover]:popover-open { animation: none; } }
+
+/* Info d'un chiffre clé (Nexus Card flottante, comme le fil d'une retouche ; macro `info_chiffre`) : l'icône
+   « info » après le libellé ouvre une carte (popover, placée sous l'icône par champs.js) qui détaille le chiffre.
+   Sous 640 px, elle monte du bas de l'écran sur toute la largeur. */
+.info-chiffre { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  width: 1.5rem; height: 1.5rem; min-height: 0; padding: 0; margin: -.2rem 0 0 .15rem; border: 0; border-radius: 999px;
+  background: none; color: var(--texte-3); }
+.info-chiffre .icone { width: .95rem; height: .95rem; }
+.info-chiffre:hover { background: var(--surface-2); color: var(--texte); }
+.info-chiffre:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; }
+.bulle-info[popover] { position: fixed; inset: auto; margin: 0; width: min(26rem, calc(100vw - 2rem));
+  max-height: min(70vh, 30rem); overflow-y: auto; overscroll-behavior: contain; color: var(--texte); font-size: .9rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+.bulle-info[popover]:popover-open { animation: menu-entree 180ms ease-out; }
+.bulle-info > p { margin: 0; }
+.bulle-info > * + * { margin-top: .4rem; }
+.bulle-info q { display: block; font-style: italic; color: var(--texte-2); }
+@media (max-width: 640px) {
+  .bulle-info[popover] { inset: auto 0 0 0; width: auto; border-radius: var(--rayon) var(--rayon) 0 0; }
+}
+@media (prefers-reduced-motion: reduce) { .bulle-info[popover]:popover-open { animation: none; } }
 
 /* Vue liste-détail (maquette Figma « Aujourd'hui — fenêtre Mac, trois volets ») : la liste à gauche, le détail de la
    ligne choisie à droite, chacun défile seul ; macros titre_liste / ligne_liste, partiel _volet_detail.html. Sous
    960 px, une seule colonne : la liste, ou le détail de la ligne choisie avec un retour vers elle. */
 body:has(> .menu-lateral) > main:has(> .liste-detail) { max-width: none; padding: 0; }
 .volet-liste { background: var(--surface); border-right: 1px solid var(--bord); padding-bottom: .75rem; }
-.volet-detail { min-width: 0; padding: 1.4rem 1.75rem 1.5rem; }
+/* Le contenu du volet tient dans la même colonne de 1000 px que les pages, centrée dans le volet. */
+.volet-detail { min-width: 0; padding: 1.4rem max(1.75rem, calc((100% - 1000px) / 2)) 1.5rem; }
 /* Au-dessus de 960 px, la vue tient dans la fenêtre : la page ne défile jamais (le menu reste en place), les deux
    volets prennent toute la hauteur, chacun avec sa barre de défilement (les bandeaux flottent par-dessus). */
 @media (min-width: 961px) {
@@ -1473,6 +1583,32 @@ html:has(> body.fenetre-mac) { overscroll-behavior: none; }
   .volet-liste { border-right: 0; }
   .liste-detail:not(.selection) .volet-detail, .liste-detail.selection .volet-liste { display: none; }
 }
+
+/* Postulation automatisée (Nexus Card & PageHeader) : état dans l'annonce, modale d'avertissement, vue pleine
+   largeur de vérification et d'envoi (/postuler/<emp>), et gestion des comptes des plateformes (/comptes). */
+.formulaire-en-ligne { display: inline; margin: 0; }
+.texte-modale-ia { margin: .85rem 0 .5rem; font-size: .92rem; line-height: 1.5; color: var(--texte); }
+.carte-postulation { margin-bottom: 1rem; padding: 1rem 1.25rem; }
+.carte-postulation.attention-postulation { border-color: var(--alerte); background: var(--alerte-pale); }
+.carte-postulation.prete-postulation { border-color: var(--vert); }
+.carte-postulation .tete-postulation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+.carte-postulation .detail-postulation { margin: .35rem 0 0; font-size: .88rem; color: var(--texte-2); }
+.carte-postulation.attention-postulation .detail-postulation { color: var(--texte); }
+
+body:has(> .menu-lateral) > main:has(> .page-postuler) { max-width: none; padding: 1rem 1.5rem 1.25rem; }
+.page-postuler { display: flex; flex-direction: column; gap: .85rem; }
+.barre-postuler { display: flex; flex-direction: column; gap: .6rem; padding: 1rem 1.25rem; }
+.ligne-barre-postuler { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; }
+.titre-barre-postuler { display: flex; flex-direction: column; gap: .15rem; min-width: 0; flex: 1 1 18rem; }
+.titre-barre-postuler h1 { margin: 0; font-size: 1.15rem; }
+.resume-barre-postuler { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .85rem; font-size: .85rem; color: var(--texte-2); }
+.page-postuler .ecran-vm { width: 100%; height: calc(100dvh - 14.5rem); min-height: 500px; border: 1px solid var(--bord);
+  border-radius: var(--rayon); background: var(--surface-2); }
+.compte-rapide { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: .25rem .65rem;
+  border: 1px solid var(--bord); border-radius: 999px; background: var(--surface-2); font-size: .82rem; }
+.mot-de-passe-revele { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .82rem;
+  padding: .15rem .45rem; border-radius: 6px; background: var(--surface-2); color: var(--texte); }
+.cellule-mdp { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
 
 /* Signaler (Nexus Modal) : la modale d'un signalement (_signalement.html, signalement.js), ouverte d'où qu'on soit
    par la ligne « Signaler » du menu, ou par ce bouton rond à icône seule dans les écrans sans menu (accueil,

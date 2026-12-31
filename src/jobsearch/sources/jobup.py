@@ -18,7 +18,7 @@ postulation).
 import datetime as dt
 from urllib.parse import urlencode
 
-from .base import Annonce, Client, RouteCassee, html_vers_texte
+from .base import Annonce, Client, RouteCassee, code_canton, html_vers_texte
 
 BASE = "https://www.jobup.ch"
 RECHERCHE = BASE + "/api/v1/public/search"
@@ -39,11 +39,20 @@ def convertir(doc, requete=None, source="jobup", base=BASE):
     lien = ((doc.get("_links") or {}).get("detail_fr") or {}).get("href") or \
         "%s/fr/emplois/detail/%s/" % (base, doc["job_id"])
     locs = doc.get("locations") or []
-    canton = locs[0].get("cantonCode") if locs else None
+    lieux = []
+    canton = None
+    for loc in locs:
+        code = code_canton(loc.get("cantonCode"))
+        canton = canton or code
+        ville = (loc.get("city") if len(locs) > 1 else doc.get("place")) or loc.get("city") or doc.get("place")
+        lieu = " ".join(x for x in (ville, code) if x)
+        if lieu and lieu not in lieux:
+            lieux.append(lieu)
+    lieu = " / ".join(lieux) or doc.get("place") or ""
     texte = html_vers_texte(doc.get("template_text") or "") or (doc.get("preview") or "")
     return Annonce(
         source=source, id_source=doc["job_id"], entreprise=(doc.get("company_name") or "?").strip(),
-        titre=titre, lieu=" ".join(x for x in (doc.get("place"), canton) if x), canton=canton,
+        titre=titre, lieu=lieu, canton=canton,
         url=lien, url_postuler=doc.get("application_url") or doc.get("external_url") or "",
         publiee_le=_date(doc.get("initial_publication_date") or doc.get("publication_date")),
         texte=texte.strip(), taux_min=min(grades) if grades else None,

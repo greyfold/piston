@@ -46,9 +46,10 @@ def _purger_taches():
 
 
 def _retirer_cles(coffre=None):
-    from . import cles
+    from . import cles, icloud
     for nom in cles.SERVICES:
         cles.retirer(nom, coffre)
+    (coffre if coffre is not None else hote.coffre()).retirer(icloud.TROUSSEAU)   # le mot de passe pour app
 
 
 def effacer(dossier=None, coffre=None, taches=True):

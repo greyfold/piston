@@ -88,7 +88,31 @@ pub fn recevoir(app: &AppHandle, message: Value) {
 
 type Echec = (String, Option<&'static str>);
 
+/// whisper.cpp est compilé pour un socle d'instructions fixe (ggml-portable.cmake) : AVX2, BMI2, FMA et F16C sur x64,
+/// comme tout PC qui fait tourner Windows 11 ; armv8.2 avec dotprod sur ARM64 (Snapdragon 850 et plus). Sur un
+/// processeur plus ancien (Windows 10), la dictée le dit au lieu de faire planter l'application.
+pub fn processeur_compatible() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        std::arch::is_x86_feature_detected!("avx2")
+            && std::arch::is_x86_feature_detected!("fma")
+            && std::arch::is_x86_feature_detected!("f16c")
+            && std::arch::is_x86_feature_detected!("bmi2")
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        std::arch::is_aarch64_feature_detected!("dotprod")
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        true
+    }
+}
+
 fn dicter(app: &AppHandle, langue: &str) -> Result<(), Echec> {
+    if !processeur_compatible() {
+        return Err(("la dictée demande un processeur plus récent que celui de ce PC".to_string(), None));
+    }
     let ctx = contexte(app)?;
     // Le micro : l'appareil d'entrée par défaut, son format, ramené en mono.
     let hote = cpal::default_host();
@@ -239,6 +263,12 @@ fn modele(app: &AppHandle) -> Result<PathBuf, Echec> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_processeur_qui_construit_peut_dicter() {
+        // Les machines de construction (Mac Apple, runners x64 et ARM64 de GitHub) ont ce socle.
+        assert!(processeur_compatible());
+    }
 
     #[test]
     fn reechantillonnage_de_48_a_16_khz() {

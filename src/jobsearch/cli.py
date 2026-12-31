@@ -300,9 +300,10 @@ def cmd_courrier(a):
         if not a.essai:
             print("Courrier relevé : %s" % courrier.relever(reg))
             return
-        r = reglages().get("courrier") or {}
         debut = courrier.depuis(reg)
-        messages = courrier.lire_boite(courrier.mots_recherche(reg), debut, r.get("comptes") or [])
+        messages, _, pannes, ignores = courrier.lire_boites(courrier.mots_recherche(reg), debut)
+        for p in pannes + ignores:
+            print("  %s" % p)
         ouvertes = reg.liste(["candidature", "entretien", "offre"])
         lies = 0
         for m in messages:
@@ -338,7 +339,14 @@ def cmd_preremplir(a):
         if a.jobroom:
             v, jetons = preremplissage.jobroom(reg, a.annonce)
             reg.fermer()
-            navigateur.preremplir_jobroom(v, jetons, apres_sauvegarde=lambda: preremplissage.noter_preuve(a.annonce))
+
+            def signaler(e):
+                if e.get("type") == "jobroom_fait":
+                    print(preremplissage.noter_preuve(a.annonce, bool(e.get("manuel"))))
+            etat, message = navigateur.saisir_preuves_jobroom(
+                [{"empreinte": a.annonce, "valeurs": v, "jetons": jetons}], signaler)
+            print("Job-Room : %s" % message)
+            return 0 if etat == "fait" else 1
         else:
             url, valeurs, docs = preremplissage.employeur(reg, a.annonce)
             reg.fermer()
@@ -517,7 +525,7 @@ def main(argv=None):
     s.add_argument("annonce", help="empreinte de l'annonce")
     s.add_argument("--jobroom", action="store_true", help="preuve Job-Room au lieu du formulaire de l'employeur")
     s.set_defaults(f=cmd_preremplir)
-    s = sp.add_parser("courrier", help="relève les réponses des employeurs (Apple Mail, lecture seule)")
+    s = sp.add_parser("courrier", help="relève les réponses des employeurs (iCloud Mail, Outlook, Gmail ; lecture seule)")
     s.add_argument("--essai", action="store_true", help="lit et classe sans rien écrire")
     s.add_argument("--relire", action="store_true", help="reclasse le courrier encore à trancher")
     s.set_defaults(f=cmd_courrier)

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_macros.html" import champs_spontanee %}
+{% block titre %}Candidature spontanée · Piston{% endblock %}
+{% block contenu %}
+{# La candidature spontanée se crée d'ordinaire dans sa modale (menu « Ajouter » d'Aujourd'hui et d'Offres) ; cette
+   page reprend la saisie quand la création est refusée, avec le message, et sert sans JavaScript. #}
+<p class="petit"><a href="/offres">← Offres</a></p>
+<h1>Candidature spontanée</h1>
+<p class="muet">Sans annonce : elle est retenue tout de suite et son dossier se prépare.</p>
+
+<form method="post" action="/offres/spontanee" class="carte profil" data-occupe="Création de la candidature…" data-vide-desactive>
+  {{ champs_spontanee(saisi, p="spontanee-page") }}
+  <div class="boutons pied"><button class="go">Créer la candidature</button></div>
+</form>
+{% endblock %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import entete_reglage, champ_lignes %}
+{% from "_macros.html" import entete_reglage, champ_lignes, bouton_ajout, modale_ajout, confirmation %}
 {% block contenu %}
 {% call entete_reglage(reglage) %}Ce que l'application peut lire pour toi, en lecture seule : rien n'est envoyé, déplacé ni effacé.{% endcall %}
 
@@ -25,7 +25,17 @@
     {% else %}
     <div class="petit muet ligne-carte">Pour l'activer : {{ c.activer }}</div>
     {% endif %}
-    {% if c.id in ("apple-mail", "outlook") %}
+    {% if c.id == "icloud" %}
+    <div class="petit ligne-carte">{% if icloud.adresse %}Boîte <b>{{ icloud.adresse }}</b>{% if depuis_le_mac %}{% if icloud.mot_de_passe %} · mot de passe pour app rangé dans le {{ ordi.coffre }}{% else %} · <b>mot de passe pour app absent du {{ ordi.coffre }}</b>{% endif %}{% endif %}.
+      {%- else %}Aucune boîte ajoutée.{% endif %}</div>
+    <div class="boutons ligne-carte">
+      {% if depuis_le_mac %}
+      {{ bouton_ajout("modale-icloud", "Remplacer la boîte" if icloud.adresse else "Ajouter ta boîte iCloud", classe="petit") }}
+      {% if icloud.adresse %}<button type="button" class="lien-danger petit" form="retirer-icloud" data-confirmer-modale="confirmer-retirer-icloud">Retirer</button>{% endif %}
+      {% else %}<span class="petit muet">À saisir depuis {{ ordi.ton }} : le réseau local n'est pas chiffré.</span>{% endif %}
+    </div>
+    {% endif %}
+    {% if c.id == "outlook" %}
     <form method="post" action="/connecteurs/{{ c.id }}/comptes" class="ligne-carte">
       {% set lignes = [] %}{% for x in comptes_mail %}{% set _ = lignes.append([x]) %}{% endfor %}
       {{ champ_lignes("comptes", "Comptes où chercher les réponses", [("", "Nom du compte", "Nom du compte dans " ~ c.nom)], lignes, "comptes-mail",
@@ -42,4 +52,31 @@
 {% endfor %}
 </div>
 {% endfor %}
+
+{% if depuis_le_mac %}
+{% call modale_ajout("modale-icloud", "Ta boîte iCloud", "/connecteurs/icloud/ajouter", libelle="Essayer et enregistrer",
+     occupe="Connexion à iCloud…", texte="L'application lit seulement les réponses des employeurs et tes alertes d'emploi : rien n'est envoyé, déplacé ni marqué comme lu.") %}
+  <ol class="petit">
+    <li>Sur <a href="https://account.apple.com" target="_blank" rel="noopener noreferrer">account.apple.com</a>, ouvre « Connexion et sécurité », puis « Mots de passe pour app ».</li>
+    <li>Crée un mot de passe nommé « Piston » et copie-le ici. Ce n'est pas le mot de passe de ton identifiant Apple.</li>
+  </ol>
+  <div class="grille-champs">
+    <div class="champ large">
+      <label for="icloud-adresse">Adresse iCloud <span class="requis" title="obligatoire">*</span></label>
+      <input type="email" id="icloud-adresse" name="adresse" value="{{ icloud.adresse }}" autocomplete="email" spellcheck="false" required autofocus aria-describedby="icloud-adresse-aide">
+      <div class="aide" id="icloud-adresse-aide">Elle finit par @icloud.com, @me.com ou @mac.com.</div>
+    </div>
+    <div class="champ large">
+      <label for="icloud-mdp">Mot de passe pour app <span class="requis" title="obligatoire">*</span></label>
+      <input type="password" id="icloud-mdp" name="mot_de_passe" placeholder="abcd-efgh-ijkl-mnop" autocomplete="off" spellcheck="false" required aria-describedby="icloud-mdp-aide">
+      <div class="aide" id="icloud-mdp-aide">16 lettres. Rangé dans le {{ ordi.coffre }} de {{ ordi.ton }}, jamais affiché.</div>
+    </div>
+  </div>
+{% endcall %}
+{% if icloud.adresse %}
+<form method="post" action="/connecteurs/icloud/retirer" id="retirer-icloud"></form>
+{{ confirmation("confirmer-retirer-icloud", "Retirer la boîte iCloud ?", "Le mot de passe pour app sera effacé du " ~ ordi.coffre ~ " de " ~ ordi.ton ~ ", et iCloud Mail ne sera plus lu.",
+     "Retirer la boîte", "retirer-icloud", "confirme", "1") }}
+{% endif %}
+{% endif %}
 {% endblock %}

@@ -349,6 +349,24 @@ def test_filtre_chrome_retire_et_refuse():
     assert r["result"]["isError"] and mcp_vm.refus({"id": 4, "method": "tools/call", "params": {"name": "click"}}) is None
 
 
+def test_filtre_chrome_ni_fichier_local_ni_ecriture_hors_documents():
+    """Le dossier de la tâche (donnees.json, secrets.json) ne s'ouvre pas dans Chrome et ne part pas sur un site."""
+    def appel(nom, **args):
+        return mcp_vm.refus({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": nom, "arguments": args}})
+    for url in ("file:///donnees/taches/2/secrets.json", "view-source:file:///etc/passwd", "chrome://settings",
+                "javascript:alert(1)"):
+        assert appel("navigate_page", url=url)["result"]["isError"]
+        assert appel("new_page", url=url)["result"]["isError"]
+    assert appel("new_page", url="https://exemple.ch/jobs") is None and appel("navigate_page", type="reload") is None
+    assert appel("new_page", url="about:blank") is None
+    assert appel("upload_file", uid="1_2", filePath="/donnees/taches/2/documents/cv.pdf") is None
+    for chemin in ("/donnees/taches/2/secrets.json", "/donnees/taches/2/donnees.json",
+                   "/donnees/taches/2/documents/../secrets.json", "/etc/passwd"):
+        assert appel("upload_file", uid="1_2", filePath=chemin)["result"]["isError"]
+    assert appel("take_screenshot", filePath="/donnees/taches/2/evenements.jsonl")["result"]["isError"]
+    assert appel("take_screenshot") is None
+
+
 def test_filtre_chrome_relaye(tmp_path):
     """Le filtre devant un faux serveur MCP : la liste revient filtrée, l'appel refusé ne part pas."""
     import sys
@@ -372,6 +390,81 @@ def test_filtre_chrome_relaye(tmp_path):
     assert rep[2]["result"]["isError"] and rep[3]["result"] == {"vu": "tools/call"}
 
 
+def _faux_serveur_mcp(tmp_path):
+    serveur = tmp_path / "faux.py"
+    serveur.write_text("import sys, json\n"
+                       "for l in sys.stdin:\n"
+                       "    m = json.loads(l)\n"
+                       "    print(json.dumps({'jsonrpc': '2.0', 'id': m['id'], 'result': {}}), flush=True)\n")
+    return serveur
+
+
+def test_filtre_chrome_ferme_les_onglets_de_la_session_a_la_fin(tmp_path):
+    """Une session terminée ne laisse aucun onglet : ceux apparus depuis son début se ferment, même si le
+    moteur a oublié de fermer le sien ; la fermeture vient après la dernière réponse relayée."""
+    import sys
+    journal = []
+    onglets = (lambda: journal.append("relevé") or {"avant-1"}, lambda avant: journal.append(("fermer", avant)))
+    entree = io.StringIO(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "click"}}) + "\n")
+    sortie = io.StringIO()
+    mcp_vm.chrome(entree, sortie, [sys.executable, str(_faux_serveur_mcp(tmp_path))], onglets=onglets)
+    assert journal == ["relevé", ("fermer", {"avant-1"})]
+    assert json.loads(sortie.getvalue().splitlines()[0])["id"] == 1
+
+
+def test_filtre_chrome_sans_releve_ne_ferme_rien(tmp_path):
+    """Chrome injoignable au début : on ne sait pas quels onglets sont à la session, aucun n'est fermé ; une
+    erreur à la fermeture n'empêche pas la session de finir."""
+    import sys
+    fermes = []
+
+    def releve_impossible():
+        raise OSError("Chrome injoignable")
+    mcp_vm.chrome(io.StringIO(""), io.StringIO(), [sys.executable, str(_faux_serveur_mcp(tmp_path))],
+                  onglets=(releve_impossible, fermes.append))
+    assert fermes == []
+
+    def fermeture_impossible(avant):
+        raise OSError("Chrome parti")
+    assert mcp_vm.chrome(io.StringIO(""), io.StringIO(), [sys.executable, str(_faux_serveur_mcp(tmp_path))],
+                         onglets=(lambda: set(), fermeture_impossible)) == 0
+
+
+def test_fermer_onglets_depuis_garde_ceux_d_avant_et_chrome_ouvert(monkeypatch):
+    """Seuls les onglets apparus depuis le relevé se ferment ; s'il n'en restait aucun autre, un onglet vide
+    s'ouvre d'abord (sous Linux, Chrome quitte avec sa dernière fenêtre)."""
+    from jobsearch import navigateur
+    pages = {"a": "page", "b": "page", "w": "service_worker"}
+    appels = []
+
+    def cdp(adresse, chemin, methode="GET"):
+        appels.append((methode, chemin))
+        if chemin == "/json/list":
+            return [{"id": i, "type": t} for i, t in pages.items()]
+        if chemin.startswith("/json/close/"):
+            pages.pop(chemin.rsplit("/", 1)[1])
+        elif chemin.startswith("/json/new"):
+            pages["vide"] = "page"
+        return None
+    monkeypatch.setattr(navigateur, "_cdp", cdp)
+    avant = navigateur.onglets_ouverts("http://vm:9222")
+    assert avant == {"a", "b"}                                      # les onglets seulement
+    assert navigateur.fermer_onglets_depuis(avant, "http://vm:9222") == 0 and ("GET", "/json/close/a") not in appels
+    pages.update(c="page", d="page")
+    assert navigateur.fermer_onglets_depuis(avant, "http://vm:9222") == 2
+    assert set(pages) == {"a", "b", "w"} and ("PUT", "/json/new?about:blank") not in appels
+    pages.clear()
+    pages["e"] = "page"                                             # la personne a fermé ceux d'avant
+    assert navigateur.fermer_onglets_depuis(avant, "http://vm:9222") == 1
+    assert set(pages) == {"vide"} and appels.index(("PUT", "/json/new?about:blank")) < appels.index(("GET", "/json/close/e"))
+
+
+def test_consigne_ferme_l_onglet_a_la_fin_de_la_tache():
+    from jobsearch import agent_claude
+    regles = agent_claude.REGLES_COMMUNES
+    assert "Dès que la tâche est terminée" in regles and "close_page" in regles
+
+
 def test_serveur_session_note_dans_sa_tache(tmp_path, monkeypatch):
     d = tmp_path / "taches" / "5"
     d.mkdir(parents=True)
@@ -391,8 +484,10 @@ def test_serveur_session_note_dans_sa_tache(tmp_path, monkeypatch):
     rep = {m["id"]: m for m in map(json.loads, sortie.getvalue().splitlines())}
     assert 0 not in rep and len(rep) == 7                                  # pas de réponse à une notification
     assert rep[1]["result"]["protocolVersion"] == "2025-03-26"
-    assert {o["name"] for o in rep[2]["result"]["tools"]} == {"preuves_en_attente", "formulaire", "etat_tache",
-                                                              "jobroom_fait", "envoyee"}
+    assert {o["name"] for o in rep[2]["result"]["tools"]} == {
+        "preuves_en_attente", "formulaire", "etat_tache", "jalon", "noter_compte", "saisir_mot_de_passe",
+        "attendre_action_utilisateur", "jobroom_fait", "envoyee",
+    }
     assert "https://x" in rep[3]["result"]["content"][0]["text"] and not rep[3]["result"]["isError"]
     assert rep[4]["result"]["isError"] and rep[6]["result"]["isError"] and rep[7]["result"]["isError"]
     lignes = [json.loads(l) for l in (d / "evenements.jsonl").read_text().splitlines()]

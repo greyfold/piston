@@ -61,21 +61,19 @@ jobs_ch:
   actif: true               # jobs.ch, même route que jobup, mêmes requêtes et mêmes lieux
 
 alertes_email:
-  # Alertes d'emploi reçues par e-mail (Apple Mail, Gmail) : le moteur en tire les offres.
+  # Alertes d'emploi reçues par e-mail (iCloud Mail, Gmail) : le moteur en tire les offres.
   # Chaque alerte lue est une tâche Claude sur l'abonnement : désactivé par défaut.
   actif: false
   mails_par_passage: 5
 
 
 courrier:
-  # Réponses des employeurs, par le serveur MCP Apple Mail (lecture seule).
-  # serveur_mcp : chemin du script de démarrage du serveur MCP ; vide = erreur claire, aucun repli.
-  comptes: []                # noms des comptes Apple Mail, choisis dans le profil
-  serveur_mcp: ""
+  # Réponses des employeurs (lecture seule). La boîte iCloud s'ajoute sur la page Connecteurs :
+  # son adresse va dans le profil, son mot de passe pour app dans le coffre à clés du système.
+  comptes: []                # noms des comptes d'Outlook (Windows), choisis dans le profil
 
 automatisation:
   # Sessions Claude dans le Chrome de la machine virtuelle (`claude` y est connecté).
-  jobroom_par_claude: true      # preuve Job-Room lancée dès qu'une candidature est notée envoyée
   formulaire_par_claude: true   # bouton « Remplir avec Claude » sur les cartes Go
 
 indeed:
@@ -114,5 +112,6 @@ notifications:
 signalements:
   # Le volet « Signaler » remet le signalement anonymisé à ce relais (services/relais-signalements), qui le
   # publie en issue dans le suivi du projet sur GitHub, avec son propre jeton. Adresse en https://. Vide : le
-  # volet n'apparaît pas.
-  relais: "https://greyfold.ch/piston/signalements/"
+  # volet n'apparaît pas. Les versions 0.7.x visent encore https://greyfold.ch/piston/signalements/, que le site
+  # réécrit vers cette adresse (sans redirection : un POST ne la suivrait pas).
+  relais: "https://greyfold.ch/product/piston/relais-signalements/"

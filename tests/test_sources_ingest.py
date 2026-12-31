@@ -125,3 +125,27 @@ def test_jobroom_garde_la_premiere_description():
     jc["jobDescriptions"] = [{"languageIsoCode": "en", "title": "Product Owner", "description": "Original in English."},
                              {"languageIsoCode": "fr", "title": "Product Owner", "description": "Traduction française, plus longue que l'original."}]
     assert jobroom.convertir(brut).texte == "Original in English."
+
+
+def test_codes_suisses_et_noms_du_profil():
+    from jobsearch.pays import CANTONS
+    from jobsearch.sources.base import code_canton
+    for code, nom in CANTONS.items():
+        assert code_canton(nom) == code_canton(code.lower()) == code
+    assert code_canton("CH") is None and code_canton("XX") is None
+
+
+def test_jobup_multisite_enrichit_le_lieu_et_repare_le_pretri(reg):
+    from jobsearch.prefilter import pre_trier
+    doc = dict(title="Product Manager", company_name="Exemple SA", job_id="12",
+               locations=[dict(city="Zürich", cantonCode="ZH")])
+    emp, = ingerer(reg, [jobup.convertir(doc)])["nouvelles"]
+    pre_trier(reg)
+    assert reg.get(emp)["statut"] == "C"
+    doc["locations"].append(dict(city="Lausanne", cantonCode="VD"))
+    assert ingerer(reg, [jobup.convertir(doc)])["enrichies"] == [emp]
+    pre_trier(reg)
+    f = reg.get(emp)
+    assert f["lieu"] == "Zürich ZH / Lausanne VD"
+    assert f["statut"] == "nouvelle" and not f["motif"] and f["passe_ecart"] is None
+    assert len(reg.liste()) == 1

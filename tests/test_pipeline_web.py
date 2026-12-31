@@ -42,7 +42,7 @@ def sans_api(monkeypatch):
 @pytest.fixture(autouse=True)
 def sans_courrier(monkeypatch):
     from jobsearch import courrier
-    monkeypatch.setattr(courrier, "lire_boite", lambda *a, **k: [])     # jamais le vrai Mail en test
+    monkeypatch.setattr(courrier, "lire_icloud", lambda *a, **k: [])     # jamais le vrai iCloud en test
 
 
 @pytest.fixture(autouse=True)
@@ -64,6 +64,19 @@ def test_passage_complet(reg):
     assert jr.details == 1           # le texte n'est lu que pour la survivante
     etapes = [e[0] for e in reg.cx.execute("SELECT statut FROM run_etapes WHERE run_id=?", (r["id"],))]
     assert etapes == ["ok"] * 12
+
+
+def test_dossier_sans_texte_ne_fait_pas_echouer_le_passage(reg, monkeypatch):
+    """Une retenue sans texte d'annonce : le passage reste complet et son résumé dit quoi faire."""
+    from jobsearch import dossier
+    produits = []
+    monkeypatch.setattr(dossier, "produire", lambda r, emp: produits.append(emp) or "pret")
+    annonce(reg, entreprise="Indeed SA", titre="Chef de projet IT", statut="retenue", texte="", sources=["indeed"])
+    jr = FausseSource("job-room", [Annonce("job-room", "1", "Exemple SA", "AI Product Manager")])
+    r = pipeline.Passage(reg, sources={"job-room": jr}).lancer()
+    assert r["statut"] == "complet", r
+    assert "en attente du texte de l'annonce : Indeed SA" in r["resume"] and "Coller le texte" in r["resume"]
+    assert produits == []
 
 
 def test_route_en_panne_passage_partiel_mais_termine(reg, sans_notification):
@@ -432,11 +445,15 @@ def test_cartes_montrent_note_et_alertes(web, reg):
     al = Alerte(gravite="forte", signal="Heures supplémentaires attendues", extrait="flexibilité horaire totale exigée")
     evaluation.evaluer_lot(reg, [reg.get(e)], c=FauxMoteur([_ev(note=84, alertes=[al])]), texte_profil="P")
     page = web.get("/").text
-    assert "84<small>/100</small>" in page and "Profil 70 %" in page
+    assert "84<small>/100</small>" in page and "100<small> %</small></b>\n    <span>Exigences du poste couvertes" in page   # une exigence, couverte
+    assert 'class="chiffres trois"' in page and "<span>Adéquation à tes critères</span>" in page   # chiffres clés, libellés en mots
+    assert "IA : oui" not in page
     assert "Heures supplémentaires attendues" in page and "flexibilité horaire totale exigée" in page
-    assert "130–150 k CHF" in page
+    assert "130–150<small> k&nbsp;CHF</small></b>" in page and "<span>Salaire estimé<button" in page
+    assert 'popovertarget="salaire-carte-%s"' % e in page and 'id="salaire-carte-%s" popover' % e in page
     detail = web.get("/annonce/" + e).text
     assert "Critères et exigences" in detail and "130’000 – 150’000 CHF" in detail
+    assert 'id="salaire-detail-%s" popover' % e in detail and "bloc-salaire" not in detail   # le détail du salaire, dans l'info
     assert 'aria-label="Adéquation par catégorie"' in detail and "85<small>/100</small>" in detail
     assert 'style="width: 85%"' in detail and "Pas de MLOps" in detail and "Atouts et écarts par catégorie" in detail
     assert "Rien d'exigé dans l'annonce pour : formation." in unescape(detail)
@@ -452,11 +469,32 @@ def test_annonce_evaluee_avant_l_analyse_par_categorie(web, reg):
     ancien = evaluation.lire(reg, e)["resultat"]
     del ancien["categories"]
     del ancien["exigences"][0]["categorie"]
+    del ancien["exigences"][0]["niveau"], ancien["exigences"][0]["indice"]
     reg.cx.execute("UPDATE evaluations SET resultat=?", (json.dumps(ancien),))
     reg.commit()
     detail = web.get("/annonce/" + e).text
     assert "82<small>/100</small>" in detail and "Own the AI product roadmap" in detail
     assert "Adéquation par catégorie" not in detail and "Atouts et écarts" not in detail
+    assert "Exigences couvertes :" not in detail and "non couverte" not in detail and "L'annonce dit" not in detail
+
+
+def test_adequation_montre_le_niveau_des_exigences(web, reg):
+    """Chaque exigence porte son niveau et le mot de l'annonce qui le donne ; une éliminatoire non
+    couverte est signalée en tête, et le bilan dit combien de chaque niveau le profil couvre."""
+    from jobsearch import evaluation
+    from jobsearch.evaluation import Exigence
+    from test_evaluation import FauxMoteur, _ev
+    texte = FR + "\n\n## Profil\n- Anglais courant indispensable, allemand un atout\n- Méthodes agiles <script>x</script>\n"
+    e = annonce(reg, statut="A", texte=texte)
+    x = lambda t, c: Exigence(exigence=t, couverture=c, categorie="langues", appui="", niveau="complementaire", indice="")
+    ev = _ev(exigences=[x("allemand", "oui"), x("Anglais courant", "non"), x("Méthodes agiles <script>x</script>", "partiel")])
+    evaluation.evaluer_lot(reg, [reg.get(e)], c=FauxMoteur([ev]), texte_profil="P")
+    detail = unescape(web.get("/annonce/" + e + "?onglet=adequation").text)
+    assert "Exigence éliminatoire non couverte : " in detail and "(« indispensable »)" in detail
+    assert "Exigences couvertes : éliminatoires 0 sur 1 · complémentaires 0 (+1 en partie) sur 1 · atouts 1 sur 1" in detail
+    assert 'title="L\'annonce dit « un atout »">atout</span>' in detail
+    assert "33<small> %</small>" in detail
+    assert "<script>x</script>" not in web.get("/annonce/" + e + "?onglet=adequation").text     # échappé
 
 
 def test_go_lance_le_dossier(web, reg, monkeypatch):
@@ -468,10 +506,27 @@ def test_go_lance_le_dossier(web, reg, monkeypatch):
     assert lances == [e] and "dossier" in r.headers["location"]
 
 
-def test_go_sans_texte_dit_que_le_dossier_est_impossible(web, reg):
+def test_go_sans_texte_dit_que_le_dossier_est_impossible(web, reg, monkeypatch):
+    from jobsearch import adresses
+    cherchees = []
+    monkeypatch.setattr(adresses, "renseigner_en_tache", cherchees.append)
     e = annonce(reg, statut="A", texte="")
     r = web.post("/action", data={"empreinte": e, "type": "go"}, follow_redirects=False)
     assert "impossible" in unquote(r.headers["location"]) and reg.get(e)["statut"] == "retenue"
+    assert cherchees == [e]                     # sans dossier en préparation, l'adresse se cherche quand même
+
+
+def test_go_avec_un_dossier_deja_la_cherche_l_adresse_de_l_employeur(web, reg, monkeypatch):
+    from jobsearch import adresses, dossier
+    lances, cherchees = [], []
+    monkeypatch.setattr(dossier, "produire_en_tache", lambda emp, reg=None: lances.append(emp))
+    monkeypatch.setattr(adresses, "renseigner_en_tache", cherchees.append)
+    e = annonce(reg, statut="A", texte=FR, cv_genere=1)
+    web.post("/action", data={"empreinte": e, "type": "go"}, follow_redirects=False)
+    assert not lances and cherchees == [e]
+    f = annonce(reg, statut="A", texte=FR, entreprise="Autre SA", titre="Autre poste")
+    web.post("/action", data={"empreinte": f, "type": "go"}, follow_redirects=False)
+    assert lances == [f] and cherchees == [e]   # le dossier cherche l'adresse lui-même
 
 
 def test_avancement_du_dossier_suivi_en_direct(web, reg, tmp_path, monkeypatch):
@@ -487,6 +542,24 @@ def test_avancement_du_dossier_suivi_en_direct(web, reg, tmp_path, monkeypatch):
         html = web.get(page).text
         assert 'data-suivi-dossier="%s"' % e in html and "2/5 · CV adapté" in html, page
     assert web.get("/dossier/inconnu/etat").status_code == 404
+
+
+def test_refaire_met_le_dossier_en_file_et_la_page_le_suit(web, reg, tmp_path, monkeypatch):
+    """« Refaire » pendant le démarrage de la machine virtuelle : le dossier attend son tour au lieu d'échouer."""
+    from jobsearch import dossier
+    monkeypatch.setattr(dossier, "DATA", tmp_path)
+    e = annonce(reg, statut="retenue", texte=FR)
+    dossier._schema(reg)
+    reg.cx.execute("INSERT INTO dossiers (empreinte, etat, erreur) VALUES (?, 'echec', 'la machine virtuelle démarre encore')", (e,))
+    reg.commit()
+    r = web.post("/dossier/%s/refaire" % e, data={"retour": "/annonce/%s?onglet=dossier" % e}, follow_redirects=False)
+    assert "Dossier en file d'attente" in unquote(r.headers["location"]) and dossier.LANCEMENTS
+    assert web.get("/dossier/%s/etat" % e).json() == {
+        "etat": "en_file", "etape": dossier.ETAPE_FILE, "libelle": "Dossier en file d'attente · le prochain"}
+    html = web.get("/annonce/%s?onglet=dossier" % e).text
+    assert 'data-suivi-dossier="%s"' % e in html and "Échec" not in html
+    assert "/dossier/%s/refaire" % e not in html                    # pas de second « Refaire » en attendant
+    assert "en file" in web.get("/").text
 
 
 def test_carte_affiche_delai_et_publication(web, reg):
@@ -650,14 +723,14 @@ def test_sans_objectif_sans_rappel(web, reg, sans_notification):
     assert "<span>cette semaine</span>" not in web.get("/").text
 
 
-def test_marquer_envoyee_depuis_le_tableau_de_bord_lance_claude(web, reg, jobroom_en_service):
+def test_marquer_envoyee_depuis_le_tableau_de_bord_ouvre_job_room(web, reg, jobroom_en_service):
     from jobsearch import agent_claude
     e = annonce(reg, statut="retenue")
     r = web.post("/action", data={"empreinte": e, "type": "candidature", "date": "2026-10-26", "canal": "portail"},
                  follow_redirects=False)
-    assert "Claude" in r.headers["location"] or "Claude" in __import__("urllib.parse").parse.unquote(r.headers["location"])
+    assert r.headers["location"].startswith("/navigateur?site=jobroom&")      # la connexion, tout de suite
     reg.cx.rollback()
-    assert agent_claude.derniere(reg, "jobroom")["session"] == "vm"
+    assert agent_claude.derniere(reg, "pre-jobroom") and not agent_claude.derniere(reg, "jobroom")
 
 
 def test_entretien_onglet_et_accueil(web, reg, tmp_path):
@@ -683,7 +756,7 @@ def test_sans_fiche_pas_d_onglet(web, reg):
     e = annonce(reg, statut="entretien", texte=FR)
     page = web.get("/annonce/%s?onglet=entretien" % e).text
     assert "?onglet=entretien" not in page and "rendez-vous" not in page and "?onglet=dossier" not in page
-    assert 'aria-current="page">Adéquation' in page                   # onglet inconnu : l'adéquation
+    assert 'aria-current="page">Suivi' in page                        # candidature partie : le suivi
 
 
 def test_onglet_analyse_montre_controles_et_pieces(web, reg, tmp_path):
@@ -713,7 +786,7 @@ def test_onglet_analyse_montre_controles_et_pieces(web, reg, tmp_path):
 
 
 def test_postuler_sur_le_site_puis_les_fichiers_a_joindre(web, reg, tmp_path):
-    """« Remplir avec Claude » n'est plus proposé : « Postuler sur le site » ouvre le formulaire officiel, note
+    """À côté de « Remplir avec Claude », « Postuler sur le site » ouvre le formulaire officiel, note
     le clic, et l'onglet Dossier montre alors les fichiers à joindre, un par un ou tous ensemble."""
     import io
     import zipfile
@@ -725,7 +798,7 @@ def test_postuler_sur_le_site_puis_les_fichiers_a_joindre(web, reg, tmp_path):
     reg.cx.execute("INSERT INTO dossiers (empreinte, etat, chemin) VALUES (?,?,?)", (e, "pret", str(tmp_path)))
     reg.commit()
     accueil = web.get("/?ensuite=1").text
-    assert "Remplir avec Claude" not in accueil and 'data-postuler="https://exemple.ch/postuler"' in accueil
+    assert "Remplir avec Claude" in accueil and 'data-postuler="https://exemple.ch/postuler"' in accueil
     assert "Annuler la candidature" in accueil and 'class="menu-actions"' in accueil
     page = web.get("/annonce/%s?onglet=dossier" % e).text
     assert 'data-postuler="https://exemple.ch/postuler"' in page and "Fichiers à joindre" not in page
@@ -812,17 +885,18 @@ def test_page_confidentialite_montre_ce_que_l_ia_recoit(web, monkeypatch):
     assert "(1 dans ton profil)" in html
 
 
-def test_reglages_sans_dossier_et_comptes_mail_dans_connecteurs(web):
+def test_reglages_sans_dossier_et_comptes_mail_dans_connecteurs(web, monkeypatch):
     profil_page = web.get("/profil").text                                         # la liste des étapes
     assert 'href="/profil/dossier"' not in profil_page and 'href="/profil/objectifs"' in profil_page
     assert "Objectifs de postulation" in profil_page
     assert 'name="courrier.comptes"' not in web.get("/profil/objectifs").text
-    r = web.post("/connecteurs/apple-mail/comptes", data={"comptes": "iCloud\nTravail"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].endswith("#apple-mail")
+    r = web.post("/connecteurs/outlook/comptes", data={"comptes": "iCloud\nTravail"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("#outlook")
     assert profil.comptes_courrier() == ["iCloud", "Travail"]
+    monkeypatch.setattr("jobsearch.connecteurs._systeme", lambda: "windows")     # les comptes : ceux d'Outlook
     page = web.get("/connecteurs").text                                           # une valeur par champ (champ_lignes)
     assert 'name="comptes" value="iCloud"' in page and 'name="comptes" value="Travail"' in page and "<textarea" not in page.split('<dialog class="modale large signalement"')[0]
-    web.post("/connecteurs/apple-mail/comptes", data={"comptes": ["iCloud", "", "Perso"]})
+    web.post("/connecteurs/outlook/comptes", data={"comptes": ["iCloud", "", "Perso"]})
     assert profil.comptes_courrier() == ["iCloud", "Perso"]
     assert web.get("/premiers-pas/dossier?formulaire=1").status_code == 200       # toujours l'entretien
 
@@ -985,3 +1059,111 @@ def test_relances_sans_relance_due_pas_de_section(web, reg):
             prochaine_action="Considérer comme sans réponse")
     page = web.get("/?ensuite=1").text
     assert 'id="relances"' not in page and "deux relances sans réponse" not in page
+
+
+def test_refaire_le_dossier_dans_une_autre_langue(web, reg, tmp_path, monkeypatch):
+    """Onglet Dossier : la liste « Langue » (celle de l'annonce marquée et choisie par défaut) refait le dossier
+    dans la langue choisie ; une langue inconnue est refusée sans rien relancer ; sans langue, « Refaire » garde
+    celle du dossier."""
+    from jobsearch import dossier as dmod
+    relances = []
+    monkeypatch.setattr(dmod, "produire_en_tache", lambda emp, reg=None: relances.append(emp))
+    e = annonce(reg, statut="retenue", texte=FR, langue="fr")
+    reg.cx.executescript(dmod.SCHEMA)
+    reg.cx.execute("INSERT INTO dossiers (empreinte, etat, chemin) VALUES (?,?,?)", (e, "pret", str(tmp_path)))
+    reg.commit()
+    page = web.get("/annonce/%s?onglet=dossier" % e).text
+    assert '<select name="langue" aria-label="Langue du dossier" required>' in page
+    assert '<option value="fr" selected>Français (annonce)</option>' in page and '<option value="en">Anglais</option>' in page
+    assert "Langue de l'annonce</option>" not in page
+
+    retour = "/annonce/%s?onglet=dossier" % e
+    r = web.post("/dossier/%s/refaire" % e, data={"langue": "en", "retour": retour}, follow_redirects=False)
+    assert r.status_code == 303 and "ok=1" in r.headers["location"] and "en%20anglais" in r.headers["location"]
+    assert relances == [e] and reg.get(e)["extra"]["langue_dossier"] == "en"
+    page = web.get(retour).text
+    assert '<option value="en" selected>Anglais</option>' in page and '<option value="fr">Français (annonce)</option>' in page
+
+    r = web.post("/dossier/%s/refaire" % e, data={"langue": "<script>", "retour": retour}, follow_redirects=False)
+    assert r.status_code == 303 and "ok=0" in r.headers["location"] and "<script>" not in r.headers["location"]
+    assert relances == [e] and reg.get(e)["extra"]["langue_dossier"] == "en"      # rien relancé, rien changé
+
+    web.post("/dossier/%s/refaire" % e, data={"retour": retour}, follow_redirects=False)      # sans liste
+    assert relances == [e, e] and reg.get(e)["extra"]["langue_dossier"] == "en"
+    web.post("/dossier/%s/refaire" % e, data={"langue": "fr", "retour": retour}, follow_redirects=False)
+    assert "langue_dossier" not in reg.get(e)["extra"]
+
+    inconnue = annonce(reg, statut="retenue", texte=FR, titre="Autre poste", langue=None)
+    reg.cx.execute("INSERT INTO dossiers (empreinte, etat, chemin) VALUES (?,?,?)", (inconnue, "pret", str(tmp_path)))
+    reg.commit()
+    page = web.get("/annonce/%s?onglet=dossier" % inconnue).text      # langue de l'annonce inconnue
+    assert '<option value="" selected>Langue de l\'annonce</option>' in page
+
+
+def test_coller_le_texte_de_l_annonce(web, reg, monkeypatch):
+    """Sans texte, l'onglet Sources propose de le coller ; enregistré, l'annonce retenue part en dossier."""
+    from jobsearch import ajout, dossier
+    lances = []
+    monkeypatch.setattr(ajout, "a_evaluer", lambda r, emp: False)
+    monkeypatch.setattr(dossier, "produire_en_tache", lambda emp, reg=None: lances.append(emp))
+    e = annonce(reg, statut="retenue", texte="", sources=["indeed"], url="https://ch.indeed.com/viewjob?jk=1")
+    html = web.get("/annonce/%s?onglet=sources" % e).text
+    assert "Coller le texte" in html and 'action="/annonce/%s/texte"' % e in html
+
+    r = web.post("/annonce/%s/texte" % e, data={"texte": "trop court"}, follow_redirects=False)
+    assert r.status_code == 303 and "ok=0" in r.headers["location"] and "onglet=sources" in r.headers["location"]
+    assert reg.get(e)["texte"] == "" and lances == []
+
+    texte = "<script>alert(1)</script> Nous cherchons une personne pour conduire des projets numériques. " * 4
+    r = web.post("/annonce/%s/texte" % e, data={"texte": texte}, follow_redirects=False)
+    assert r.status_code == 303 and "ok=1" in r.headers["location"]
+    assert reg.get(e)["texte_origine"] == "plateforme" and lances == [e]
+    html = web.get("/annonce/%s?onglet=sources" % e).text
+    assert "<script>alert(1)</script>" not in html and "Coller le texte" not in html
+
+    assert web.post("/annonce/inconnue/texte", data={"texte": texte}).status_code == 404
+
+
+def test_coller_le_texte_evalue_puis_lance_le_dossier(web, reg, monkeypatch):
+    from jobsearch import ajout, dossier
+    appels = []
+    monkeypatch.setattr(ajout, "a_evaluer", lambda r, emp: True)
+    monkeypatch.setattr(ajout, "evaluer_en_tache", lambda emp, puis=None: appels.append((emp, puis)))
+    e = annonce(reg, statut="retenue", texte="")
+    r = web.post("/annonce/%s/texte" % e, data={"texte": "Description complète du poste à pourvoir. " * 8},
+                 follow_redirects=False)
+    assert "puis le dossier" in unquote(r.headers["location"])
+    assert appels and appels[0][0] == e and appels[0][1] is not None
+
+
+def test_modifier_l_employeur_depuis_l_onglet_sources(web, reg):
+    """L'onglet Sources d'une offre montre l'employeur et le fait modifier dans une modale (nom et adresse)."""
+    e = annonce(reg, statut="B", entreprise="Agence Placement SA", sources=["jobup"])
+    html = web.get("/annonce/%s?onglet=sources" % e).text
+    assert "Modifier l&#39;employeur" in html and 'value="Agence Placement SA"' in html
+    assert '<input type="hidden" name="type" value="employeur">' in html
+    retour = "/annonce/%s?onglet=sources" % e
+    r = web.post("/action", data={"empreinte": e, "type": "employeur", "retour": retour, "entreprise": "Ex <b>SA</b>",
+                                  "rue": "Rue du Lac", "numero": "4", "npa": "1400", "ville": "Yverdon-les-Bains"},
+                 follow_redirects=False)
+    assert r.status_code == 303 and "ok=1" in r.headers["location"] and "onglet=sources" in r.headers["location"]
+    f = reg.get(e)
+    assert f["entreprise"] == "Ex <b>SA</b>" and f["extra"]["adresse_employeur"]["npa"] == "1400"
+    html = web.get("/annonce/%s?onglet=sources" % e).text
+    assert "Ex &lt;b&gt;SA&lt;/b&gt;" in html and "<b>SA</b>" not in html and "Rue du Lac 4, 1400 Yverdon-les-Bains" in html
+    for mauvais in ({"npa": "12", "ville": "X"}, {"entreprise": "x" * 121}):
+        r = web.post("/action", data={"empreinte": e, "type": "employeur", "retour": retour, "entreprise": "Ex SA", **mauvais},
+                     follow_redirects=False)
+        assert "ok=0" in r.headers["location"]
+    assert reg.get(e)["entreprise"] == "Ex <b>SA</b>"
+
+
+def test_offres_recherche_par_lieu_et_par_canton_meme_ecartee(web, reg):
+    emp = annonce(reg, lieu="Zürich ZH / Épalinges VD", canton="ZH", statut="C", motif="Lieu : hors du canton VS")
+    lien = "/annonce/" + emp
+    for q in ("epalinges", "Vaud", "vd", "Zurich"):
+        html = web.get("/offres", params={"q": q}).text
+        assert lien in html and 'href="/profil/recherche"' in html
+    assert lien not in web.get("/offres?q=Vaud&statut=B").text
+    assert lien not in web.get("/offres?q=Vaud&source=indeed").text
+    assert lien in web.get("/offres?q=Vaud&statut=C&source=jobup").text

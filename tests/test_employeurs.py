@@ -108,7 +108,7 @@ def test_aucune_page_carriere_dans_le_code():
 def test_passage_lit_toute_la_page_carriere(reg, monkeypatch):
     from jobsearch import courrier, evaluation, pipeline
     from test_pipeline_web import FausseSource
-    monkeypatch.setattr(courrier, "lire_boite", lambda *a, **k: [])
+    monkeypatch.setattr(courrier, "lire_icloud", lambda *a, **k: [])
     monkeypatch.setattr(pipeline, "notifier", lambda *a, **k: None)
     monkeypatch.setattr("jobsearch.moteur.ouvrir", lambda: (_ for _ in ()).throw(evaluation.EvaluationImpossible("test")))
     re_ = _src("romande-energie", {("GET", "romande-energie.ch"): "johdi_page.html",

@@ -74,3 +74,36 @@ def recharger(reg, f, sources):
     reg.noter(f["empreinte"], "texte original introuvable sur les plateformes (annonce retirée ?)")
     reg.commit()
     return False
+
+
+# --- Texte collé à la main -------------------------------------------------------------
+# Une annonce que l'application ne sait pas lire (Indeed, LinkedIn, une plateforme qui ne sert qu'un
+# extrait) : la personne colle le texte de la page. Il compte comme l'original : c'est celui de l'employeur.
+
+TEXTE_MIN = 200                   # en deçà, c'est un titre ou une ligne, pas une annonce
+TEXTE_MAX = 30000
+
+
+class TexteRefuse(ValueError):
+    """Le texte collé ne peut pas servir de texte d'annonce."""
+
+
+def coller(reg, emp, texte):
+    """Enregistre le texte de l'annonce collé par la personne. Lève TexteRefuse s'il ne convient pas."""
+    f = reg.get(emp)
+    if not f:
+        raise TexteRefuse("annonce introuvable")
+    texte = re.sub(r"\n{3,}", "\n\n", (texte or "").replace("\r\n", "\n").replace("\r", "\n")).strip()
+    if not texte:
+        raise TexteRefuse("colle le texte de l'annonce")
+    if len(texte) < TEXTE_MIN:
+        raise TexteRefuse("texte trop court pour être l'annonce (%d caractères) : colle-la en entier" % len(texte))
+    texte = texte[:TEXTE_MAX]
+    ancien = f.get("texte") or ""
+    pub = f.get("publiee_le")
+    ref = dt.date.fromisoformat(pub[:10]) if pub and len(pub) >= 10 else None
+    reg.maj(emp, texte=texte, texte_origine="plateforme", langue=langue(texte),
+            delai_postulation=delai_postulation(texte, ref) or f.get("delai_postulation"))
+    reg.noter(emp, "texte de l'annonce collé à la main (%d caractères%s)"
+              % (len(texte), ", remplace %d" % len(ancien) if ancien else ""))
+    reg.commit()

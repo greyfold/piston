@@ -72,6 +72,17 @@ def jamais_le_vrai_moteur(monkeypatch):
     monkeypatch.setattr(moteur, "etats", lambda executer=None: {"claude": dict(etat)})
 
 
+@pytest.fixture(autouse=True)
+def la_file_des_dossiers_ne_tourne_pas_seule(monkeypatch):
+    """Un Go, un « Refaire » ou le démarrage du tableau de bord mettent le dossier en file : aucun fil ne la
+    prépare en arrière-plan pendant les tests (il attendrait l'IA absente). Les tests de la file lancent
+    `dossier._ouvrier` eux-mêmes ; les mises en marche demandées sont gardées dans `dossier.LANCEMENTS`."""
+    from jobsearch import dossier
+    lancements = []
+    monkeypatch.setattr(dossier, "LANCEMENTS", lancements, raising=False)
+    monkeypatch.setattr(dossier, "lancer_file", lambda *a, **k: lancements.append(a))
+
+
 COMMANDES_INTERDITES = ("claude", "codex", "agy", "gemini", "grok", "limactl", "security", "open", "osascript", "script",
                         "wsl", "wsl.exe", "powershell", "powershell.exe", "taskkill", "taskkill.exe", "secret-tool",
                         "notify-send", "icacls", "icacls.exe")
@@ -129,9 +140,17 @@ def tableau_de_bord_avec_jeton(monkeypatch, tmp_path):
 
 @pytest.fixture(autouse=True)
 def connecteurs_de_l_installation_d_exemple(monkeypatch):
-    """L'installation d'exemple (fixtures/profil.yaml, comptes de Mail) est celle d'un Mac : ses connecteurs
-    (Apple Mail par défaut) sont les mêmes sous Windows et Linux. Le catalogue de chaque système a ses tests."""
+    """L'installation d'exemple (fixtures/profil.yaml) est celle d'un Mac : ses connecteurs (Chrome par défaut,
+    sans courrier propre au système) sont les mêmes sous Windows et Linux. Le catalogue de chaque système a ses tests."""
     monkeypatch.setattr("jobsearch.connecteurs._systeme", lambda: "macos")
+
+
+@pytest.fixture(autouse=True)
+def jamais_le_vrai_icloud(monkeypatch):
+    """Aucun test ne se connecte aux serveurs d'Apple : sans fabrique fournie, la connexion IMAP échoue."""
+    def refus(*a, **k):
+        raise AssertionError("un test a voulu joindre iCloud Mail : donner une fausse fabrique IMAP")
+    monkeypatch.setattr("jobsearch.icloud._imap_ssl", refus)
 
 
 @pytest.fixture(autouse=True)
@@ -149,6 +168,7 @@ def jamais_le_vrai_registre_du_commerce(monkeypatch):
     vrai = adresses.zefix
     monkeypatch.setattr(adresses, "zefix", lambda nom, ville="", client=None: vrai(nom, ville, client) if client else None)
     monkeypatch.setattr(adresses, "_texte_rendu", lambda url: "")              # ni Chrome ni réseau
+    monkeypatch.setattr(adresses, "renseigner_en_tache", lambda emp: None)    # pas de fil qui survit au test
     monkeypatch.setattr(adresses, "_client", lambda: httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(404))))
 
 
@@ -207,7 +227,8 @@ def annonce(reg, **champs):
 
 @pytest.fixture
 def jobroom_en_service(monkeypatch):
-    """Les preuves Job-Room sont coupées dans la version 1 (profil.HORS_VERSION) ; leur code reste et
-    ses tests le font tourner avec l'option remise en service."""
+    """Les preuves Job-Room sont au choix de la personne, éteintes d'office (Réglages › Job-Room) : leurs
+    tests les font tourner avec l'option activée."""
     from jobsearch import profil
-    monkeypatch.setattr(profil, "HORS_VERSION", set())
+    option = profil.option
+    monkeypatch.setattr(profil, "option", lambda nom, p=None: True if nom == "jobroom" else option(nom, p))

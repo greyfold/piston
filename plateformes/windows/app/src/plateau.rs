@@ -8,9 +8,7 @@ use serde_json::{json, Value};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
-use tauri_plugin_autostart::ManagerExt;
-
-use crate::{majs, navigation, superviseur, Enveloppe};
+use crate::{majs, navigation, ouverture, superviseur, Enveloppe};
 
 pub struct Plateau {
     passage: MenuItem<Wry>,
@@ -36,7 +34,7 @@ fn action(app: &AppHandle, id: &str, texte: &str) -> tauri::Result<MenuItem<Wry>
 }
 
 pub fn creer(app: &AppHandle) -> tauri::Result<()> {
-    let ouverture_auto = app.autolaunch().is_enabled().unwrap_or(false);
+    let ouverture_auto = ouverture::active(app);
     let p = Plateau {
         passage: info(app, "i-passage", "Lecture de l'état…")?,
         trancher: info(app, "i-trancher", "")?,
@@ -114,13 +112,10 @@ fn choisir(app: &AppHandle, id: &str) {
             superviseur::ordonner(app, json!({"ordre": if allumee { "vm_arreter" } else { "vm_demarrer" }}));
         }
         "ouverture" => {
-            let a = app.autolaunch();
-            let actif = a.is_enabled().unwrap_or(false);
-            let r = if actif { a.disable() } else { a.enable() };
-            if let Err(err) = r {
+            if let Err(err) = ouverture::basculer(app) {
                 message(app, &format!("Ouverture à la connexion impossible : {err}"));
             }
-            let _ = app.state::<Plateau>().ouverture.set_checked(a.is_enabled().unwrap_or(false));
+            let _ = app.state::<Plateau>().ouverture.set_checked(ouverture::active(app));
         }
         "majs-auto" => {
             let v = majs::basculer_automatique(app);

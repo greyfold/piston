@@ -16,7 +16,7 @@ LIBELLES = {
     "ordinateur": "Mac", "ton": "ton Mac", "le": "le Mac", "du": "du Mac", "sur": "sur ton Mac",
     "coffre": "trousseau", "reglages": "Réglages Système", "gestionnaire": "Moniteur d'activité",
     "systeme": "macOS", "en": "your Mac", "de": "Ihrem Mac", "de_gen": "Ihres Macs",
-    "dictee": "Dictée du Mac : Fn deux fois", "cmd": "⌘", "courrier": "Apple Mail",
+    "dictee": "Dictée du Mac : Fn deux fois", "cmd": "⌘", "courrier": "",
     "barre": "la barre des menus",
 }
 
@@ -167,6 +167,11 @@ def partage_purger(racine, sous, nom):
 def partage_lire(racine, sous, nom, fichier, maximum):
     from .posix import partage_lire as f
     return f(racine, sous, nom, fichier, maximum)
+
+
+def partage_ecrire(racine, sous, nom, fichier, octets):
+    from .posix import partage_ecrire as f
+    return f(racine, sous, nom, fichier, octets)
 
 
 def partage_lister(racine, sous):

@@ -216,3 +216,19 @@ def test_meme_regle_de_lien_dans_la_page():
     js = (Path(ajout.__file__).parent / "web" / "static" / "champs.js").read_text(encoding="utf-8")
     regle = re.search(r"var LIEN = /(.+)/i;", js).group(1).replace("\\/", "/")
     assert regle == ajout.URL_VALIDE.pattern
+
+
+def test_evaluation_en_tache_puis_la_suite_meme_en_echec(reg, monkeypatch):
+    """Le texte collé : l'évaluation tourne, puis le dossier, que l'évaluation ait réussi ou non."""
+    import threading
+    from jobsearch import evaluation
+    e = annonce(reg, statut="retenue", texte="x")
+    monkeypatch.setattr(ajout, "Registre", lambda: type(reg)(reg.chemin))
+    def en_panne(r, lot):
+        raise RuntimeError("IA absente (test)")
+    monkeypatch.setattr(evaluation, "evaluer_lot", en_panne)
+    fait = threading.Event()
+    ajout.evaluer_en_tache(e, puis=fait.set)
+    assert fait.wait(5)
+    assert e not in ajout.EN_COURS
+    assert any("évaluation impossible" in j["texte"] for j in reg.journal(e))

@@ -48,7 +48,7 @@ LIBELLES = _impl.LIBELLES
 le (« le Mac »), du (« du Mac »), sur (« sur ton Mac »), coffre (« trousseau »), reglages (« Réglages
 Système »), gestionnaire (« Moniteur d'activité »), systeme (« macOS »), en (« your Mac »), de (« Ihrem Mac »),
 de_gen (« Ihres Macs »), dictee (l'indice de la dictée du système), cmd (« ⌘ » ou « Ctrl »), courrier (le courrier
-local : « Apple Mail », « Outlook », ou vide), barre (« la barre des menus » ou « la zone de notification »)."""
+local : « Outlook » sous Windows, sinon vide), barre (« la barre des menus » ou « la zone de notification »)."""
 
 
 def libelle(cle):
@@ -153,6 +153,12 @@ def partage_lire(racine, sous, nom, fichier, maximum):
     """Les octets (au plus `maximum`) de `racine/sous/nom/fichier`, fichier ordinaire atteint sans suivre
     aucun lien ; sinon None."""
     return _impl.partage_lire(racine, sous, nom, fichier, maximum)
+
+
+def partage_ecrire(racine, sous, nom, fichier, octets):
+    """Remplace `racine/sous/nom/fichier` par `octets` (mode 0600), sans suivre aucun lien ; vrai si
+    c'est fait, faux si le dossier manque ou n'est pas un vrai dossier."""
+    return _impl.partage_ecrire(racine, sous, nom, fichier, octets)
 
 
 def partage_lister(racine, sous):

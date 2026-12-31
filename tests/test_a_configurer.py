@@ -39,7 +39,7 @@ def notes(monkeypatch):
     from jobsearch import courrier, moteur
     envoyees = []
     monkeypatch.setattr(pipeline, "notifier", lambda *a, **k: envoyees.append((a, k)))
-    monkeypatch.setattr(courrier, "lire_boite", lambda *a, **k: [])
+    monkeypatch.setattr(courrier, "lire_icloud", lambda *a, **k: [])
     monkeypatch.setattr(moteur, "ouvrir", lambda: (_ for _ in ()).throw(moteur.MoteurImpossible("test", bloquant=True)))
     return envoyees
 
@@ -97,7 +97,7 @@ def test_le_travailleur_transmet_l_etat_a_configurer():
 def web(reg, monkeypatch):
     from jobsearch.web import app as appmod
     monkeypatch.setattr(appmod, "_reg", lambda: type(reg)(reg.chemin))
-    monkeypatch.setattr(connecteurs, "actifs", lambda p=None: {"indeed", "apple-mail"})
+    monkeypatch.setattr(connecteurs, "actifs", lambda p=None: {"indeed", "icloud"})
     return TestClient(appmod.app)
 
 
@@ -119,5 +119,5 @@ def test_bandeau_et_carte_disent_quoi_faire(reg, notes, web, monkeypatch):
 
 def test_pas_de_bandeau_si_indeed_desactive(reg, notes, web, monkeypatch):
     _passage(reg, IndeedAbsent())
-    monkeypatch.setattr(connecteurs, "actifs", lambda p=None: {"apple-mail"})
+    monkeypatch.setattr(connecteurs, "actifs", lambda p=None: {"icloud"})
     assert "n'est pas branché" not in web.get("/").text

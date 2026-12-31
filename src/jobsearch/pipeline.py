@@ -200,12 +200,12 @@ class Passage:
             n["ok"], n["en_panne"] = routes_ok, [s for s in self.sources() if s not in routes_ok]
 
         with self.etape("courrier") as n:
-            # Réponses des employeurs (Apple Mail par MCP, lecture seule), avant le tri.
+            # Réponses des employeurs (iCloud Mail, Outlook, Gmail ; lecture seule), avant le tri.
             if self.p.get("courrier", True) and not getattr(self, "_sans_courrier", False) and not self.leger:
                 try:
                     n.update(courrier.relever(self.reg))
                 except courrier.CourrierNonConfigure as e:
-                    n["ignore"] = str(e)[:200]      # serveur non réglé : étape ignorée, pas un échec
+                    n["ignore"] = str(e)[:200]      # aucune boîte ajoutée : étape ignorée, pas un échec
                 except courrier.CourrierImpossible as e:
                     n["ignore"] = str(e)[:200]
                     self.echecs.append(("courrier", str(e)[:200]))
@@ -382,6 +382,7 @@ class Passage:
                 # Sans IA, chaque dossier échouerait et préviendrait la personne, chaque matin.
                 n["ignoree"], n["en_attente"], lot = "IA non connectée", len(lot), []
             n["a_produire"], n["prets"], n["a_revoir"], n["echecs"] = len(lot), 0, 0, 0
+            n["sans_texte"] = [f["entreprise"] for f in dossier.en_attente_du_texte(self.reg)]
             for f in lot:
                 try:
                     n["prets" if dossier.produire(self.reg, f["empreinte"]) == "pret" else "a_revoir"] += 1
@@ -472,6 +473,12 @@ class Passage:
         if ev.get("evaluees"):
             lignes.append("IA : %d annonce(s) notée(s), %d écartée(s) comme hors des postes visés "
                           "(à revoir dans Offres, statut C)." % (ev["evaluees"], ev.get("ecartees", 0)))
+        sans_texte = c("dossiers").get("sans_texte") or []
+        if sans_texte:
+            # Pas une panne : la personne seule peut le faire (Indeed et LinkedIn ne se lisent pas ici).
+            lignes.append("Dossier en attente du texte de l'annonce : %s. Colle-le sur la page de l'annonce "
+                          "(onglet Sources, « Coller le texte »)." % ", ".join(sans_texte[:5])
+                          + (" …" if len(sans_texte) > 5 else ""))
         dbl = c("doublons")
         if dbl.get("fusionnees"):
             lignes.append("Doublons entre plateformes : %d fusionnés." % dbl["fusionnees"])

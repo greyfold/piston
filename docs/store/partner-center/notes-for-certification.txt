@@ -1,0 +1,35 @@
+WHAT CHANGED SINCE THE 12/23/2026 REPORT
+
+1. Policy 10.2.4.1, Microsoft C++ Redistributable: dependency removed.
+piston.exe now links the Visual C++ runtime statically, including the speech library that pulled in MSVCP140.dll. The embedded Python ships its own vcruntime140.dll in the package. Unused Python modules that needed MSVCP140 or MFC were removed. Every build reads the import table of each .exe, .dll and .pyd and fails if a Visual C++ runtime DLL is not shipped. Automated tests on x64 and ARM64 Windows check that the installed app loads none from the system.
+
+2. Policy 10.6.3: the denied capability, unvirtualizedResources, is removed, with the desktop6 FileSystemWriteVirtualization and RegistryWriteVirtualization declarations. There is no virtualization exclusion any more, on Windows 10 or Windows 11: standard MSIX virtualization applies. Full declaration:
+<Capabilities>
+  <rescap:Capability Name="runFullTrust" />
+  <DeviceCapability Name="microphone" />
+</Capabilities>
+Replacements:
+- User data is now in the package's own LocalState folder, which Windows deletes on uninstall.
+- "Open at sign-in" is a declared windows.startupTask (TaskId PistonDemarrage, Enabled="false"). It is off until the user turns it on.
+- Reopening after the WSL restart uses RegisterApplicationRestart.
+The package writes no value under the Run or RunOnce keys.
+
+3. Remaining external dependency: Windows Subsystem for Linux, disclosed in the first line of the description.
+The AI assistants and the browser the app drives run in a dedicated WSL 2 distribution, never on the Windows host. If WSL is not enabled, the start screen says that it is a PC-wide Windows setting needing administrator approval and a restart, and offers a button. That button runs "wsl.exe --install --no-distribution" through the standard UAC prompt: the app's only elevation. The app itself writes nothing to HKLM. If the user declines, nothing changes.
+
+Isolation: the app's Linux account has no sudo. Automatic mounting of Windows drives and Windows interop are disabled in /etc/wsl.conf. The only Windows folder mounted is the app's own exchange folder. WSLg (display, clipboard, audio) is unmounted. An nftables rule blocks the app's account and its browser from private and link-local addresses (Windows host through the WSL gateway, local network); only DNS is allowed there. Known limit: all WSL 2 distributions of a Windows account share one kernel and one loopback interface. The app's local dashboard requires a per-install token.
+
+After uninstall: Windows deletes the package and LocalState, which holds the app data, the virtual disk of the distribution and the AI assistants' sign-ins. What stays, with removal steps in the Store description:
+- the WSL registration: wsl --unregister Piston-emploi
+- up to two optional entries in Credential Manager (jobsearch-apify, jobsearch-icloud), only if the user saved those keys; the in-app "Effacer mes données" removes them
+- WSL itself (Settings > Apps).
+
+HOW TO TEST
+The app is in French. First accept the terms of use ("J'accepte"; the list at the top offers English and German). If WSL is not enabled, click "Préparer ton PC", accept the UAC prompt, then "Redémarrer maintenant". The app then downloads Ubuntu from Canonical and prepares its virtual machine: 15 to 30 minutes, with an internet connection and hardware virtualization (nested virtualization in a VM).
+AI features need the tester's own account with Claude Code, Codex, Antigravity CLI or Grok Build. These are personal third-party accounts, so we cannot supply one. Without it, the dashboard, profile, job list and application tracking remain testable. The app asks for no payment information.
+On ARM64 the package has no dictation, and the microphone button is hidden.
+
+PRIVACY AND AI
+Privacy policy (10.5.1): https://greyfold.ch/product/piston/privacy/
+Consent (10.5.2): the terms accepted on first launch name what is sent to the user's own AI provider, what is masked first, and how to withdraw (sign out in "Réglages > Fournisseur d'IA"). Nothing is sent before the user connects their account.
+Generative AI (11.16): users can report inappropriate content with the "Signaler" (Report) button.

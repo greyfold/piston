@@ -50,7 +50,8 @@ def _plier(t):
 
 
 def _client():
-    return httpx.Client(timeout=15, headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"})
+    from . import reseau
+    return reseau.externe(timeout=15, headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"})
 
 
 def _ville_annonce(f):
@@ -194,6 +195,27 @@ def en_ligne(a):
     """« Avenue Général Guisan 70a, 1009 Pully »."""
     rue = " ".join(x for x in (a.get("rue"), a.get("numero")) if x)
     return ", ".join(x for x in (rue, "%s %s" % (a.get("npa", ""), a.get("ville", ""))) if x.strip())
+
+
+def renseigner_en_tache(emp):
+    """Cherche l'adresse en arrière-plan (au « Oui », quand aucun dossier ne se prépare : il la cherche lui-même),
+    puis la pose sur la lettre du dossier s'il y en a une."""
+    import threading
+
+    def tache():
+        from . import dossier
+        from .db import Registre
+        reg = Registre()
+        try:
+            if renseigner(reg, emp):
+                dossier.mettre_a_date(reg, emp)
+        except Exception:
+            reg.cx.rollback()
+        finally:
+            reg.fermer()
+    t = threading.Thread(target=tache, name="adresse-%s" % emp[:8], daemon=True)
+    t.start()
+    return t
 
 
 def renseigner(reg, emp, client=None):

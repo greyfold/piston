@@ -72,10 +72,6 @@ def test_decision_du_tableau_de_bord_l_emporte(reg):
     assert reg.get(e)["statut"] == "refus"
 
 
-def test_seul_l_outil_de_recherche_est_appele():
-    assert courrier.OUTIL_AUTORISE == "search_emails"
-
-
 def test_meme_employeur_departage_par_l_intitule(reg):
     annonce(reg, entreprise="Banque Pictet & Cie SA", titre="Transformation Manager", statut="candidature", postulee_le="2026-10-20")
     e = annonce(reg, entreprise="Pictet Asset Management", titre="Distribution Change & Adoption Lead (12-month fixed-term contract)",

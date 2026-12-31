@@ -317,8 +317,9 @@ def a_evaluer(reg, emp):
                                                                      texte_profil=texte_profil))
 
 
-def evaluer_en_tache(emp):
-    """Note d'adéquation en arrière-plan ; la page de l'annonce se recharge jusqu'à la fin."""
+def evaluer_en_tache(emp, puis=None):
+    """Note d'adéquation en arrière-plan ; la page de l'annonce se recharge jusqu'à la fin.
+    `puis` : lancé ensuite, que l'évaluation ait réussi ou non (le dossier, après le texte collé)."""
     if emp in EN_COURS:
         return
 
@@ -337,5 +338,10 @@ def evaluer_en_tache(emp):
         finally:
             EN_COURS.discard(emp)
             reg.fermer()
+        if puis:
+            try:
+                puis()
+            except Exception:
+                pass                        # la suite dit elle-même son échec (notification du dossier)
     EN_COURS.add(emp)
     threading.Thread(target=travail, name="evaluation-%s" % emp[:8], daemon=True).start()

@@ -4,6 +4,10 @@ puis figée à la date d'envoi.
 La date cible se déduit du registre : la date d'envoi (`postulee_le`) pour une
 candidature partie, sinon aujourd'hui. La ligne « Lausanne, le … » est réécrite
 dans Lettre.md et dans le Word, dans la langue de la ligne d'origine.
+
+Au-dessus de la date, deux blocs d'adresse, posés ici et non par l'IA : celle de la personne (son profil) et celle
+de l'employeur (`adresses`, cherchée au « Oui » ; à défaut, son nom et le lieu de l'annonce). Ils ne se posent que
+sur une lettre qui n'a encore rien au-dessus de sa date : ce que l'IA ou la personne y a écrit reste.
 """
 
 import datetime as dt
@@ -85,6 +89,99 @@ def nouvelle_ligne(ancienne, date, langue_lettre="fr"):
     m = _LIGNE.match(ancienne.strip())
     lieu = (m.group("lieu") or m.group("lieu2")).strip() if m else lieu_du_profil()
     return ligne_date(lieu, date, _langue_de(ancienne, langue_lettre))
+
+
+# --- En-têtes : expéditeur et destinataire -----------------------------------------------------------------
+
+LIGNES_AVANT_DATE = 30       # la date se cherche dans le haut de la lettre
+
+
+def _ligne_de_date(lignes):
+    return next((i for i, l in enumerate(lignes[:LIGNES_AVANT_DATE]) if est_ligne_date(l)), None)
+
+
+def expediteur(identite):
+    """Le bloc de la personne : nom, rue, NPA et localité, téléphone, e-mail (ce que son profil en connaît)."""
+    i = identite or {}
+    lignes = [" ".join(x for x in (i.get("prenom"), i.get("nom")) if x), i.get("adresse"),
+              " ".join(x for x in (str(i.get("npa") or ""), i.get("ville")) if x), i.get("telephone"), i.get("email")]
+    return [str(l).strip() for l in lignes if l and str(l).strip()]
+
+
+def destinataire(f):
+    """Le bloc de l'employeur : son nom, puis son adresse (`extra.adresse_employeur`) ; sans adresse connue, la
+    localité de l'annonce."""
+    a = (f.get("extra") or {}).get("adresse_employeur") or {}
+    lignes = [f.get("entreprise")]
+    if a:
+        lignes += [" ".join(x for x in (a.get("rue"), a.get("numero")) if x),
+                   " ".join(x for x in (str(a.get("npa") or ""), a.get("ville")) if x)]
+    else:
+        lignes.append(re.sub(r"\s+[A-Z]{2}$", "", (f.get("lieu") or "").split(",")[0].strip()))
+    return [str(l).strip() for l in lignes if l and str(l).strip()]
+
+
+def poser_entetes(texte, f, identite):
+    """La lettre avec l'adresse de la personne puis celle de l'employeur au-dessus de la ligne de date, chacune en
+    un bloc (une ligne vide entre elles). Si la lettre a déjà quelque chose au-dessus de sa date, cela reste, sauf
+    un bloc employeur posé avant que son adresse soit connue (son nom et la localité), complété dès qu'elle l'est.
+    Rien ne change sans ligne de date."""
+    note, sep, lettre = texte.partition("\n---")
+    if not sep:
+        note, lettre = "", texte
+    lignes = lettre.split("\n")
+    i = _ligne_de_date(lignes)
+    if i is None:
+        return texte
+    if any(l.strip() for l in lignes[:i]):
+        provisoire, complet = destinataire(dict(f, extra={})), destinataire(f)
+        for j in range(i - len(provisoire) + 1):
+            if complet != provisoire and [l.strip() for l in lignes[j:j + len(provisoire)]] == provisoire \
+                    and not (lignes[j + len(provisoire)].strip() if j + len(provisoire) < len(lignes) else ""):
+                lignes[j:j + len(provisoire)] = complet
+                return note + sep + "\n".join(lignes) if sep else "\n".join(lignes)
+        return texte
+    blocs = [b for b in (expediteur(identite), destinataire(f)) if b]
+    if not blocs:
+        return texte
+    entete = [l for b in blocs for l in b + [""]]
+    lignes = lignes[:i] + entete + lignes[i:]
+    return note + sep + "\n".join(lignes) if sep else "\n".join(lignes)
+
+
+def sans_entetes(lettre):
+    """La lettre à partir de sa ligne de date : ce que les contrôles lisent (les adresses n'ont rien à prouver)."""
+    lignes = lettre.split("\n")
+    i = _ligne_de_date(lignes)
+    return "\n".join(lignes[i:]) if i is not None else lettre
+
+
+# Ligne d'objet (« **Objet : … »**, « Subject: », « Betreff », « Concerne », « Re: ») et salutation (« Madame,
+# Monsieur, », « Dear Hiring Team, », « Sehr geehrte Damen und Herren, », « Gentile … ») : ce qu'un champ de
+# lettre en texte ne reçoit pas, et ce par quoi il commence.
+_OBJET = re.compile(r"^\W*(objet|concerne|sujet|subject|re|betreff|betrifft|oggetto)\s*:", re.I)
+_SALUTATION = re.compile(
+    r"^\W*(madame|monsieur|mesdames|messieurs|ch[eè]re?s?\b|bonjour|dear\b|hello\b|hi\b|to whom|good (morning|day)"
+    r"|sehr geehrte|liebe[rs]?\b|guten tag|hallo\b|gentil[ei]\b|egregi|spettabile|buongiorno|car[ao]\b)", re.I)
+
+
+def corps_lettre(lettre):
+    """Ce qu'un champ « lettre de motivation » en texte reçoit : la lettre à partir de sa salutation (paragraphes,
+    formule finale, nom), sans la note de travail, les adresses, le lieu et la date ni l'objet. Sans salutation
+    reconnue, tout ce qui suit la ligne d'objet ou, à défaut, la ligne de date. Les blocs de tête se cherchent avant le
+    premier long paragraphe seulement : une lettre sans en-tête reste entière."""
+    note, sep, texte = (lettre or "").partition("\n---")
+    if not sep:
+        texte = note
+    blocs = [b.strip() for b in re.split(r"\n\s*\n", texte) if b.strip()]
+    long_ = next((k for k, b in enumerate(blocs) if len(b) > 300), len(blocs))
+    tete = blocs[:min(long_, 30)]           # la tête s'arrête au premier vrai paragraphe
+    nu = lambda b: re.sub(r"[*_#`>]", "", b).strip()
+    i = next((k for k, b in enumerate(tete) if len(nu(b)) <= 90 and "\n" not in b and _SALUTATION.match(nu(b))), None)
+    if i is None:
+        fins = [k for k, b in enumerate(tete) if _OBJET.match(nu(b)) or any(est_ligne_date(nu(l)) for l in b.split("\n"))]
+        i = fins[-1] + 1 if fins else 0
+    return "\n\n".join(blocs[i:])
 
 
 def dater_markdown(texte, date, langue="fr"):

@@ -86,7 +86,7 @@ def test_accueil_recherche_ia_offres_puis_checklist(neuve, monkeypatch, reg):
     page = web.get("/bienvenue/recherche").text
     assert 'class="menu-lateral"' not in page and 'aria-current="step"' in page and "Ta recherche" in page
     assert page.index("Ta recherche") < page.index("Tes sources") < page.index("Ton IA") < page.index("Premières offres")
-    assert "Passer pour l'instant" in page and page.split('<dialog class="modale large signalement"')[0].count('class="carte-choix"') == 5
+    assert "Passer pour l'instant" in page and page.split('<dialog class="modale large signalement"')[0].count('class="carte-choix"') == 6
     # Objectifs de postulations : facultatifs, « non » par défaut ; « oui » demande au moins un nombre.
     assert 'name="rythme" value="non" checked' in page and 'name="objectifs.mois_min"' in page
     base = {"objectif": "partiel", "poste": "Product designer", "cantons": ["GE"]}
@@ -164,7 +164,7 @@ def test_identite_listes_calendrier_et_sans_exemples():
     from jobsearch import pays
     c = {x["cle"]: x for x in profil.etape("identite")["champs"]}
     assert not [k for k, x in c.items() if x["exemple"]]                  # aucun exemple dans les champs
-    assert "Mx" in c["identite.civilite"]["choix"] and c["identite.civilite"]["vide"] == "Ne pas préciser"
+    assert c["identite.civilite"]["choix"] == ["Madame", "Monsieur", "Neutre"] and c["identite.civilite"]["vide"] == "Ne pas préciser"
     assert c["identite.pays"]["choix"] == ["Suisse", "France"]
     assert len(pays.TOUS) == 197 and {"Suisse", "Portugal", "Côte d'Ivoire"} <= set(pays.TOUS)
     with pytest.raises(profil.ProfilInvalide):
@@ -318,18 +318,28 @@ def test_interface_qui_s_ouvre_et_options(neuve, monkeypatch, reg):
     assert 'value="go"' not in page
     r = web.post("/action", data={"empreinte": emp, "type": "go", "retour": "/"}, follow_redirects=False)
     assert "postuler" in unquote(r.headers["location"]) and reg.get(emp)["statut"] == "A"   # refusé côté serveur aussi
-    # Version 1 : ni page « Fonctions » (ni l'ancienne « Interface »), ni preuves Job-Room, même d'un profil d'avant.
+    # Pas de page « Fonctions » (ni l'ancienne « Interface ») ; les preuves Job-Room, au choix de la personne
+    # (Réglages › Job-Room), restent éteintes tant qu'elle ne les active pas, même d'un profil d'avant.
     for adresse in ("/fonctions", "/interface"):
         assert web.get(adresse, follow_redirects=False).headers["location"] == "/reglages"
     assert 'href="/fonctions"' not in web.get("/?ensuite=1").text
-    with pytest.raises(profil.ProfilInvalide):
-        profil.poser_option("jobroom", True)
     assert not profil.option("jobroom") and "preuves Job-Room" not in web.get("/").text
     from jobsearch import agent_claude, preremplissage
-    with pytest.raises(preremplissage.PreremplissageImpossible, match="pas dans cette version"):
+    with pytest.raises(preremplissage.PreremplissageImpossible, match="désactivées"):
         preremplissage.jobroom(reg, emp)
-    with pytest.raises(agent_claude.LancementImpossible, match="pas dans cette version"):
+    with pytest.raises(agent_claude.LancementImpossible, match="désactivées"):
         agent_claude.lancer(reg, "jobroom")
+    # Sans objectif de postulations, l'option ne s'allume pas ; avec, oui ; l'objectif retiré, elle s'éteint.
+    with pytest.raises(profil.ProfilInvalide, match="objectif de postulations"):
+        profil.poser_option("jobroom", True)
+    profil.enregistrer_objectifs("2", "")
+    profil.poser_option("jobroom", True)
+    assert profil.option("jobroom")
+    profil.enregistrer_objectifs("", "")
+    assert not profil.option("jobroom") and profil.lire(profil.charger(), "interface.jobroom") is None
+    profil.enregistrer_objectifs("", "8")
+    assert not profil.option("jobroom")                      # l'objectif revenu ne la rallume pas
+    profil.poser_option("jobroom", False)
     # Le profil de Camille (d'avant l'accueil) garde tout ; le suivi des objectifs suit les objectifs saisis.
     assert all(profil.fonctions({"identite": {"prenom": "J"}})[k] for k in ("offres", "noter", "postuler"))
     assert not profil.fonctions({"identite": {"prenom": "J"}})["jobroom"]
@@ -403,22 +413,27 @@ def test_vm_en_demarrage_ecran_bandeau_et_protections(neuve, monkeypatch, reg):
     assert r.status_code == 409 and "démarre encore (42 %)" in r.json()["message"]
     a["en_cours"] = False                                    # VM arrêtée en route : la modale la rallume
     lances = []
-    monkeypatch.setattr(appmod, "_vm_eteinte", lambda: True)
+    monkeypatch.setattr(appmod, "_vm_eteinte", lambda frais=False: True)
     monkeypatch.setattr(vm, "demarrer_en_arriere_plan", lambda: lances.append(1))
     r = web.post("/ia/connexion/claude/demarrer")
     assert r.status_code == 409 and "elle redémarre" in r.json()["message"] and lances == [1]
     assert "jobsearch vm" not in r.json()["message"]
-    monkeypatch.setattr(appmod, "_vm_eteinte", lambda: False)
+    monkeypatch.setattr(appmod, "_vm_eteinte", lambda frais=False: False)
     a["en_cours"] = True
 
     profil.terminer_accueil()                                # ouvertures suivantes : l'avancement seul
     page = web.get("/demarrage").text
     assert "Démarrage de la machine virtuelle" in page and "Continuer sans attendre" in page and 'data-fin="accueil"' in page
-    page = web.get("/sources").text                          # ailleurs : le bandeau
-    assert 'class="bandeau info" data-cle="vm" data-avancement-vm' in page and "environ <span data-reste>12</span> min" in page
+    page = web.get("/sources").text                          # ailleurs : le bandeau du haut, sans croix
+    bandeau = page.split('class="bandeau bandeau-vm info"')[1].split("</div>")[0]
+    assert 'data-etat-vm="demarre" data-avancement-vm data-fin="bandeau"' in bandeau
+    assert "environ <span data-reste>12</span> min" in bandeau and "data-fermer-bandeau" not in bandeau
+    assert page.index("bandeau-vm") < page.index("data-bandeaux-page")      # tout en haut, avant les flottants
+    assert 'data-vm-indisponible="La machine virtuelle démarre encore (42 %)' in page   # connexion à l'IA grisée
     a["en_cours"] = False
     assert web.get("/demarrage", follow_redirects=False).headers["location"] == "/"
-    assert "data-avancement-vm data-fin" not in web.get("/sources").text
+    page = web.get("/sources").text
+    assert 'class="bandeau bandeau-vm' not in page and "data-vm-indisponible" not in page
 
     monkeypatch.setattr(vm, "en_demarrage", lambda: True)    # une tâche de l'IA pendant le démarrage
     monkeypatch.setattr(vm, "avancement", lambda: dict(a, en_cours=True))
@@ -455,9 +470,15 @@ def test_vm_en_echec_nomme_l_etape_et_propose_la_relance(neuve, monkeypatch, reg
     avant = profil.charger()
     page = web.get("/demarrage").text                                     # ensuite : l'échec, plus de redirection
     assert "La machine virtuelle n'a pas démarré" in page and 'class="go">Relancer le démarrage' in page
-    page = web.get("/sources").text
-    assert 'data-cle="vm-echec"' in page and "étape : installation de l&#39;application" in page
-    assert 'href="/demarrage">Voir l\'erreur et relancer' in page
+    page = web.get("/sources").text                                       # partout : le bandeau du haut
+    bandeau = page.split('class="bandeau bandeau-vm alerte"')[1].split("</div>")[0]
+    assert 'data-etat-vm="echec"' in bandeau and "étape : installation de l&#39;application" in bandeau
+    assert 'href="/demarrage">Voir l\'erreur' in bandeau and "data-fermer-bandeau" not in bandeau
+    assert 'action="/demarrage/relancer"' in bandeau and ">Relancer</button>" in bandeau
+    assert "data-vm-indisponible=\"Ton IA se connecte dans la machine virtuelle, qui ne tourne pas" in page
+    r = web.post("/ia/connexion/claude/demarrer")                         # une page restée ouverte : refusé
+    assert r.status_code == 409 and "relance-la depuis le bandeau" in r.json()["message"]
+    assert web.get("/api/demarrage").json()["etat_vm"] == "echec"
     r = web.post("/demarrage/relancer", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/demarrage" and relances == [False]
     assert profil.charger() == avant                                       # rien de la personne n'est perdu
@@ -467,7 +488,7 @@ def test_vm_en_echec_nomme_l_etape_et_propose_la_relance(neuve, monkeypatch, reg
     page = web.get("/demarrage").text
     assert "prend plus de temps que prévu (<span data-ecoule>25</span> min)" in page
     assert "<div class=\"etat-tache\" data-bloquee hidden>" in page
-    assert 'data-cle="vm-echec"' not in web.get("/sources").text
+    assert 'class="bandeau bandeau-vm alerte"' not in web.get("/sources").text
     a.update(bloquee=True, ecoule_min=70)                                 # bien plus : relance forcée proposée
     page = web.get("/demarrage").text
     assert "<div class=\"etat-tache\" data-bloquee>" in page and 'name="forcer" value="1"' in page
@@ -586,3 +607,37 @@ def test_connexion_ratee_journalisee_sans_adresse(monkeypatch, tmp_path):
     journal = (tmp_path / "logs" / "connexion.log").read_text(encoding="utf-8")
     assert "Input/output error" in journal and "[adresse]" in journal and "state=secret" not in journal
     connexion_ia.annuler()
+
+
+def test_vm_arretee_bandeau_persistant_et_connexion_grisee(neuve, monkeypatch, reg):
+    """VM arrêtée (menu, fermeture manquée) : le bandeau du haut le dit sur chaque page, sans croix, avec
+    « Relancer » ; la connexion à l'IA attend. L'hyperviseur n'est relu qu'au plus toutes les 10 s, sauf pour
+    la connexion. Le menu n'a plus de point « à compléter » sur Réglages."""
+    from fastapi.testclient import TestClient
+    from jobsearch import vm
+    from jobsearch.travailleur import client
+    from jobsearch.web import app as appmod
+    monkeypatch.setattr(appmod, "_reg", lambda: type(reg)(reg.chemin))
+    monkeypatch.setattr(appmod, "_demarrage_vm", lambda: None)
+    monkeypatch.setattr(client, "distant", lambda: True)
+    lectures = []
+    monkeypatch.setattr(vm, "eteinte", lambda: lectures.append(1) or True)
+    monkeypatch.setitem(appmod._VM_ETEINTE, "lu", 0.0)
+    profil.terminer_accueil()
+    web = TestClient(appmod.app)
+    page = web.get("/sources").text
+    bandeau = page.split('class="bandeau bandeau-vm alerte"')[1].split("</div>")[0]
+    assert 'data-etat-vm="arretee"' in bandeau and "La machine virtuelle est arrêtée" in bandeau
+    assert ">Relancer</button>" in bandeau and "data-fermer-bandeau" not in bandeau
+    assert "data-vm-indisponible=" in page and 'class="a-remplir"' not in page
+    assert web.get("/api/demarrage").json()["etat_vm"] == "arretee"
+    assert len(lectures) == 1                                              # relu au plus toutes les 10 s
+    relances = []
+    monkeypatch.setattr(vm, "demarrer_en_arriere_plan", lambda: relances.append(1))
+    r = web.post("/ia/connexion/claude/demarrer")                         # la connexion relit, et la rallume
+    assert r.status_code == 409 and "elle redémarre" in r.json()["message"] and relances == [1] and len(lectures) == 2
+    monkeypatch.setattr(vm, "eteinte", lambda: False)                     # elle tourne : plus de bandeau
+    monkeypatch.setitem(appmod._VM_ETEINTE, "lu", 0.0)
+    page = web.get("/sources").text
+    assert 'class="bandeau bandeau-vm' not in page and "data-vm-indisponible" not in page
+    assert web.get("/api/demarrage").json()["etat_vm"] is None

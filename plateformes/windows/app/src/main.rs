@@ -15,6 +15,8 @@ mod chemins;
 mod dictee;
 mod majs;
 mod navigation;
+mod ouverture;
+mod paquet;
 mod plateau;
 mod superviseur;
 
@@ -78,7 +80,7 @@ fn main() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--cache"]),
+            Some(ouverture::ARGUMENTS.to_vec()),
         ))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init());
@@ -101,8 +103,9 @@ fn main() {
                 occupe: Mutex::new(None),
                 page_en_attente: Mutex::new(None),
             });
+            // piston:// dans le registre du compte ; le paquet du Store le déclare lui-même (paquet.rs).
             #[cfg(windows)]
-            {
+            if paquet::famille().is_none() {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 let _ = app.deep_link().register_all();
             }
@@ -119,8 +122,11 @@ fn main() {
                     *app.state::<Enveloppe>().page_en_attente.lock().unwrap() = page;
                 }
             }
-            // Ouverte à la connexion de session (« --cache ») : seulement l'icône, comme sur Mac.
-            let cache = std::env::args().any(|a| a == "--cache");
+            // Ouverte à la connexion de session (« --cache », ou la tâche de démarrage du paquet du Store) :
+            // seulement l'icône, comme sur Mac.
+            let cache = std::env::args().any(|a| a == "--cache") || paquet::lancee_au_demarrage();
+            // Dans le paquet du Store : rouverte par Windows après le redémarrage qui active WSL (paquet.rs).
+            paquet::rouvrir_apres_redemarrage();
             navigation::creer_fenetre(app.handle(), !cache)?;
             plateau::creer(app.handle())?;
             superviseur::lancer(app.handle());

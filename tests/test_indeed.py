@@ -1,4 +1,6 @@
 import datetime as dt
+import time
+import types
 
 import pytest
 
@@ -198,7 +200,7 @@ def test_passage_indeed_en_panne_n_emporte_pas_les_autres(reg, monkeypatch):
     from jobsearch import courrier, evaluation, pipeline
     from jobsearch.sources.base import Annonce
     from test_pipeline_web import FausseSource
-    monkeypatch.setattr(courrier, "lire_boite", lambda *a, **k: [])
+    monkeypatch.setattr(courrier, "lire_icloud", lambda *a, **k: [])
     monkeypatch.setattr(pipeline, "notifier", lambda *a, **k: None)
     monkeypatch.setattr("jobsearch.moteur.ouvrir", lambda: (_ for _ in ()).throw(evaluation.EvaluationImpossible("test")))
     s = FausseSession()
@@ -212,7 +214,7 @@ def test_passage_indeed_en_panne_n_emporte_pas_les_autres(reg, monkeypatch):
 def test_passage_ingere_indeed_sans_relire_le_detail(reg, monkeypatch, claude_dans_la_vm):
     from jobsearch import courrier, evaluation, pipeline
     from test_pipeline_web import FausseSource
-    monkeypatch.setattr(courrier, "lire_boite", lambda *a, **k: [])
+    monkeypatch.setattr(courrier, "lire_icloud", lambda *a, **k: [])
     monkeypatch.setattr(pipeline, "notifier", lambda *a, **k: None)
     monkeypatch.setattr("jobsearch.moteur.ouvrir", lambda: (_ for _ in ()).throw(evaluation.EvaluationImpossible("test")))
     r = pipeline.Passage(reg, sources={"job-room": FausseSource("job-room"), "indeed": _src(FausseSession())}).lancer()
@@ -234,7 +236,9 @@ def test_delai_conseille_lu_dans_le_journal_de_debogage(tmp_path):
 
 def test_relance_apres_le_delai_d_indeed(monkeypatch):
     attentes = []
-    monkeypatch.setattr(indeed.time, "sleep", attentes.append)
+    # Le `time` du module seulement : remplacer time.sleep partout compterait aussi les attentes d'autres fils.
+    monkeypatch.setattr(indeed, "time", types.SimpleNamespace(sleep=attentes.append,
+                                                               monotonic=time.monotonic))
     ratee = FausseSession()
     ratee.serveurs, ratee.tour = {"claude.ai Indeed": "failed"}, lambda message, delai: []
     ratee.attente_conseillee = lambda: 42
@@ -302,3 +306,20 @@ def test_appels_refuses_pour_limite_refaits_apres_l_attente(monkeypatch):
     assert "location: Lausanne" in s.messages[1] and "location: Genève" not in s.messages[1]   # seule la refusée
     assert offres[0].requetes == ["indeed:A"] and any(a.detail_charge for a in offres)          # détail repris
     assert attentes.count(35.0) == 2                         # 30 s demandées par Indeed + 5 s de marge
+
+
+@pytest.mark.parametrize("lieu,attendu", [
+    ("Lausanne, CH", "VD"), ("1003 Lausanne", "VD"), ("Lausanne, VD, Switzerland", "VD"),
+    ("Lugano, Ticino", "TI"), ("Zürich ZH / Lausanne VD", "ZH"), ("Lieu à convenir", None),
+])
+def test_indeed_garde_les_lieux_compatibles_ou_incertains(lieu, attendu):
+    brut = fixture("indeed_recherche.json")["result"].split("\n\n")[0].replace("Geneva, GE", lieu)
+    session = FausseSession(recherche={"result": brut})
+    a, = _src(session, cantons=("VD", "TI")).offres(a_lire=lambda a: False)
+    assert a.canton == attendu
+    if not attendu or "/" in lieu:
+        assert a.lieu == lieu
+
+
+def test_indeed_sans_choix_de_canton_ne_rejette_pas_tout():
+    assert len(_src(FausseSession(), cantons=()).offres(a_lire=lambda a: False)) == 9

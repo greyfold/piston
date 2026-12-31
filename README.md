@@ -4,8 +4,9 @@ Une application autoportante, pour Mac et pour Windows (Linux ensuite), qui aide
 emploi en Suisse : sourcing quotidien (Job-Room, jobup, jobs.ch, pages carrière, Indeed,
 LinkedIn par Apify), registre local, pré-tri, note d'adéquation et dossiers de candidature
 écrits avec l'IA de la personne (Claude, Codex, Antigravity ou Grok), suivi des relances.
-Les preuves Job-Room sont hors de cette version (`profil.HORS_VERSION`) : le code reste, l'option
-est éteinte. Les changements de chaque version sont dans `CHANGELOG.md`.
+Les preuves Job-Room (pour l'ORP) sont au choix, proposées à l'accueil avec l'objectif de postulations : dès
+qu'une candidature est marquée envoyée, Job-Room s'ouvre sur sa page de connexion dans le navigateur intégré ;
+la personne s'y connecte, puis l'application saisit la preuve en arrière-plan et l'invite à la contrôler. Les changements de chaque version sont dans `CHANGELOG.md`.
 
 Tout tourne dans l'application. Elle embarque son Python, ses dépendances et son code ; le moteur
 d'IA et Google Chrome tournent dans sa machine virtuelle (Lima sur Mac, une distribution WSL2 dédiée
@@ -104,7 +105,7 @@ un passage resté « démarré » sans verrou est clos « interrompu ».
 ### La frontière Mac / VM
 
 Le **Mac** garde tout ce qui est à la personne et tout ce qui écrit : la base, le profil, les
-dossiers de candidature, les sauvegardes, le trousseau (clé Apify), Apple Mail, le tableau de bord
+dossiers de candidature, les sauvegardes, le trousseau (clé Apify, mot de passe pour app d'iCloud), la lecture du courrier, le tableau de bord
 et l'orchestration du passage. Une base SQLite ne se partage pas entre le Mac et la VM (les verrous
 ne traversent pas le dossier partagé) : seul le Mac l'ouvre.
 
@@ -347,6 +348,21 @@ posée dans la VM à la fin de l'installation (`vm.code_installe`) et rendue par
 - Le rendu des pages en JavaScript et l'impression des PDF passent aussi par ce Chrome
   (`POST /chrome/rendre`, `/chrome/pdf`), dans un contexte isolé sans les cookies du profil.
 
+**Preuves Job-Room** (option éteinte d'office, cochée à l'accueil ou dans Réglages › Job-Room ; elle demande un
+objectif de postulations, et s'éteint s'il est retiré) : « Marquer envoyée » (`agent_claude.apres_envoi`) lance
+la tâche `pre-jobroom` et mène à la page Navigateur ; Chrome occupé, elle attend en file. « Saisir dans
+Job-Room » relance une saisie manquée. La tâche, sans IA (`navigateur.saisir_lot`, dans la VM par `preremplir_vm.py`). Elle ouvre Job-Room
+dans le Chrome de la VM, clique son bouton « Connexion » et mène à la page **Navigateur**, où la personne se
+connecte elle-même (eIAM, AGOV : 20 minutes au plus ; le mot de passe ne passe jamais par l'application). La
+suite tourne en arrière-plan, pour chaque preuve en attente : anti-doublon sur la liste « Recherches d'emploi »
+(même employeur et même poste), remplissage, un seul clic sur « Sauvegarder », puis la ligne doit apparaître une
+seule fois dans la liste (sinon tout s'arrête). Une preuve incomplète ou refusée par Job-Room n'est pas
+sauvegardée : elle reste à saisir par la personne, la suivante est tentée. La VM note `jobroom_connecte`,
+`jobroom_fait`, `jobroom_doublon` et `jobroom_a_completer` ; le Mac les vérifie (annonces confiées à la tâche
+seulement) avant de toucher la base, garde ce qui a été tapé (`extra.jobroom_controle`) et, à la fin, envoie un
+seul message qui ouvre Réglages › Job-Room : la liste à contrôler, avec le détail de chaque preuve saisie, où la
+personne compare avec Job-Room et clique « C'est bon ». L'envoi du formulaire du mois à l'ORP reste à la personne.
+
 « Se connecter » (page IA) lance la connexion du moteur dans la VM (`claude auth login`,
 `codex login --device-auth`, Antigravity, `grok login --device-code`) : les identifiants y restent.
 Codex, Antigravity et Grok ont chacun leur dossier personnel dans la VM (`~/moteurs/<id>`).
@@ -450,7 +466,7 @@ d'exemple (`tests/fixtures/config`, valeurs fictives), jamais sur `config/` ni s
 | `src/jobsearch/prefilter.py` | Les passes 0 et 1 du pré-tri (règles de `config/criteres.yaml`). |
 | `src/jobsearch/confidentialite.py` | Le masque des coordonnées avant chaque tâche d'IA. |
 | `src/jobsearch/dossier.py`, `lettre.py`, `modeles/` | Le dossier de candidature, la date de la lettre, les modèles Word et la méthode. |
-| `src/jobsearch/courrier.py`, `gmail.py` | Les réponses des employeurs (Apple Mail, Gmail), en lecture seule. |
+| `src/jobsearch/courrier.py`, `icloud.py`, `gmail.py` | Les réponses des employeurs (iCloud Mail par IMAP, Outlook, Gmail), en lecture seule. |
 | `src/jobsearch/followups.py`, `matin.py` | Relances, rythme, alerte du matin. |
 | `src/jobsearch/moteur/` | Le moteur IA : Claude Code, Codex, Antigravity CLI, Grok Build (`fournisseurs.py`). |
 | `src/jobsearch/mcp_vm.py` | Les deux serveurs MCP des sessions Chrome, dans la VM. |

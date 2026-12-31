@@ -13,23 +13,11 @@ Une adresse qu'aucun logiciel ne sert passe à la lecture par l'IA (page_ia.py).
 import re
 from urllib.parse import urlparse
 
-from .base import Annonce, RouteCassee, code_canton, html_vers_texte
+from .base import Annonce, RouteCassee, cantons_lieu, html_vers_texte
 from .employeurs import ETIQUETTE, Workday
 
 SUISSE = re.compile(r"(?i)\b(switzerland|suisse|schweiz|svizzera|swiss|CH)\b")
-VILLES = {"lausanne": "VD", "vevey": "VD", "montreux": "VD", "nyon": "VD", "morges": "VD", "renens": "VD",
-          "yverdon": "VD", "ecublens": "VD", "geneve": "GE", "geneva": "GE", "genf": "GE", "fribourg": "FR",
-          "neuchatel": "NE", "sion": "VS", "martigny": "VS", "bienne": "BE", "biel": "BE", "berne": "BE",
-          "bern": "BE", "zurich": "ZH", "basel": "BS", "bale": "BS", "lugano": "TI", "zug": "ZG", "lucerne": "LU",
-          "luzern": "LU", "delemont": "JU", "monthey": "VS", "gland": "VD", "rolle": "VD", "epalinges": "VD"}
-CODES = {"AG", "AI", "AR", "BE", "BL", "BS", "FR", "GE", "GL", "GR", "JU", "LU", "NE", "NW", "OW", "SG", "SH", "SO",
-         "SZ", "TG", "TI", "UR", "VD", "VS", "ZG", "ZH"}
 PAYS_SUISSE_WORKDAY = "187134fccb084a0ea9b4b95f23890dbe"        # référence pays de Workday (globale)
-
-
-def _plier(t):
-    import unicodedata
-    return "".join(c for c in unicodedata.normalize("NFKD", t or "") if not unicodedata.combining(c)).lower()
 
 
 def lieu_suisse(texte):
@@ -37,10 +25,7 @@ def lieu_suisse(texte):
     t = (texte or "").strip()
     if not t:
         return "", None, True
-    for mot in re.split(r"[,;/()\-–|]+|\s+", _plier(t)):
-        if mot in VILLES:
-            return t, VILLES[mot], True
-    canton = next((c for c in (code_canton(x.strip()) for x in re.split(r"[,;]", t)) if c in CODES), None)
+    canton = next(iter(cantons_lieu(t)), None)
     return t, canton, bool(canton) or bool(SUISSE.search(t))
 
 

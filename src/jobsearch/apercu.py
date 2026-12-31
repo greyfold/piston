@@ -112,6 +112,50 @@ def docx_en_html(chemin, langue="fr", modele=None):
                        google=google, modele=feuille)
 
 
+# --- Éditeur : la pièce à modifier à la main, sur la même page que l'aperçu du Word -----------------------
+
+# Ce que l'éditeur ajoute à la page : la feuille entière s'écrit, comme dans un traitement de texte, sans cadre de
+# focus (le curseur suffit) ; comme dans le Word, une ligne qui continue le paragraphe d'avant (en-tête du CV, bloc
+# d'adresse de la lettre) le suit sans espace.
+STYLE_EDITION = """
+  main[contenteditable] { outline: none; caret-color: #2f4a3a; cursor: text; }
+  p:has(+ p[data-suite]) { margin-bottom: 0; }"""
+
+# Le Markdown de la pièce (retouches.blocs) en balises de l'aperçu du Word (CORRESPONDANCE_STYLES) : le nom en
+# titre, les sections en h1 (la première, juste sous le nom, est le poste), les postes en h2.
+BALISES_EDITION = {"h1": ("h1", ' class="titre"'), "h2": ("h1", ""), "h3": ("h2", ""), "p": ("p", ""), "li": ("li", "")}
+
+
+def page_edition(blocs, chemin_docx=None, langue="fr", titre=""):
+    """La page de l'éditeur : la feuille entière est éditable ; chaque paragraphe garde sa ligne d'origine
+    (`data-source`), pour que l'éditeur rende telles quelles celles qu'on n'a pas touchées. Typographie du modèle
+    du Word."""
+    from . import modeles
+    morceaux, dans_liste = [], False
+    for b in blocs:
+        if b["type"] == "li" and not dans_liste:
+            morceaux.append("<ul>")
+        elif b["type"] != "li" and dans_liste:
+            morceaux.append("</ul>")
+        dans_liste = b["type"] == "li"
+        balise, classe = BALISES_EDITION[b["type"]]
+        texte = "".join("<strong>%s</strong>" % html.escape(t) if gras else html.escape(t) for t, gras in b["morceaux"])
+        morceaux.append('<%s%s data-type="%s" data-source="%s"%s%s>%s</%s>'
+                        % (balise, classe, b["type"], html.escape(b["source"]), ' data-espace="1"' if b["espace"] else "",
+                           ' data-suite="1"' if b.get("suite") else "", texte, balise))
+    if dans_liste:
+        morceaux.append("</ul>")
+    m = modele_du_docx(chemin_docx) if chemin_docx and Path(chemin_docx).exists() else modeles.modele_cv(None)
+    if m == modeles.PERSONNEL:
+        google, feuille = feuille_personnelle(chemin_docx)
+    else:
+        google, feuille = modeles.MODELES_CV[m]["web"]["google"], feuille_modele(m)
+    page = PAGE.format(langue=html.escape(langue or "fr"), titre=html.escape(titre), contenu="\n".join(morceaux),
+                       google=google, modele=feuille + STYLE_EDITION)
+    return page.replace('<main class="feuille">', '<main class="feuille" contenteditable="true" spellcheck="true" '
+                        'role="textbox" aria-multiline="true" aria-label="%s">' % html.escape(titre), 1)
+
+
 # --- Modèle personnel : la page imprimée reprend les styles du Word ---------------------------------------
 
 # L'équivalent métrique libre d'une police courante (Chrome de la VM ne les a pas) ; une autre police garde

@@ -10,7 +10,7 @@ Réglages `travailleur:` de config/settings.yaml : `mode` (local ou distant),
 
 import httpx
 
-from .. import moteur
+from .. import moteur, reseau
 from ..config import reglages
 from ..sources.base import Annonce, ConfigurationRequise, RouteCassee
 from . import jeton
@@ -38,7 +38,7 @@ def _http():
     connexions ouvertes (une de plus toutes les 30 s, à chaque lecture de l'état)."""
     global _HTTP
     if _HTTP is None:
-        _HTTP = httpx.Client(timeout=30)
+        _HTTP = reseau.local(timeout=30)
     return _HTTP
 
 

@@ -136,6 +136,9 @@ def test_ia_deconnexion_et_un_seul_fournisseur(monkeypatch, reg):
 
     vues = []
     monkeypatch.setattr(travailleur, "distant", lambda: True)
+    # La VM tourne : sans cela, l'état de la VM (hyperviseur, démarrage laissé « en échec » par un test précédent)
+    # fait passer le contrôle « la machine virtuelle ne tourne pas » avant celui que ce test vise.
+    monkeypatch.setattr(appmod, "_etat_vm", lambda frais=False: None)
     monkeypatch.setattr(vm, "deconnexion", lambda f="claude": vues.append("logout " + f) or "ok")
     r = web.post("/ia/claude/deconnecter", follow_redirects=False)
     assert r.status_code == 303 and "ok=1" in r.headers["location"] and vues == ["logout claude"]

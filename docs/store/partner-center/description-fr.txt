@@ -1,0 +1,17 @@
+Nécessite le Sous-système Windows pour Linux (WSL 2) et la virtualisation activée sur le PC : au premier lancement, Piston active WSL avec ton accord (droits d'administrateur, puis un redémarrage) et télécharge Ubuntu (Canonical).
+Nécessite aussi une connexion Internet et ton propre compte chez un assistant d'IA pris en charge : Claude Code, Codex, Antigravity CLI ou Grok Build (non affiliés à Piston).
+Piston utilise l'IA générative de ton assistant pour analyser les offres et rédiger tes documents ; relis-les toujours avant de les envoyer, et signale un contenu inapproprié avec le bouton « Signaler ».
+
+Piston t'aide à chercher un emploi en Suisse, avec l'IA de ton propre abonnement.
+
+Chaque matin, Piston lit les annonces des sources que tu choisis, retire les doublons et note chaque annonce sur 100 par rapport à ton profil, avec ses raisons : atouts, écarts, signaux à vérifier, salaire estimé. Tu tranches en un geste : oui, non ou peut-être.
+
+Pour les annonces retenues, Piston prépare le dossier : un CV et une lettre adaptés au poste, que tu relis et retouches en commentant directement le document. Il suit ensuite tes candidatures : relances, réponses des employeurs, entretiens à préparer.
+
+Rien ne part sans toi : Piston n'envoie aucune candidature à ta place. À ta demande, il peut remplir le formulaire d'un employeur ; tu relis et c'est toi qui l'envoies.
+
+Tes données restent dans un dossier de ton ordinateur. Pour noter les annonces et écrire tes documents, l'IA reçoit ton parcours, mais des balises à la place de ton nom et de tes coordonnées ; l'application remet les vraies dans le CV et la lettre. Seule exception : quand tu demandes à l'IA de remplir un formulaire, elle y saisit tes vraies coordonnées. L'IA et son navigateur tournent dans une machine virtuelle à part, que Piston prépare lui-même : aucune commande à taper.
+
+Désinstaller Piston efface ses données : copie d'abord les documents que tu veux garder. Avant de désinstaller, « Réglages › Effacer mes données » retire aussi les clés que tu as enregistrées. Pour retirer ensuite la machine virtuelle de la liste de WSL, ouvre le Terminal et tape : wsl --unregister Piston-emploi. WSL reste installé sur le PC ; tu peux le retirer dans Paramètres › Applications si rien d'autre ne s'en sert.
+
+Piston est gratuit et en version d'essai. L'abonnement à ton assistant d'IA n'est pas compris. La dictée n'est pas disponible sur les PC ARM64.

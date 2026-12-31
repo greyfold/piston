@@ -25,8 +25,9 @@ from starlette.concurrency import run_in_threadpool
 import jobsearch
 
 from .. import moteur as moteur_mod
-from .. import actions, adequation, ajout, ce_qui_compte, cles, courrier, dossier, doublons, entretiens, evaluation, followups, parcours, retouches
-from .. import hote, postes_proposes, signalement
+from .. import actions, adequation, ajout, ce_qui_compte, cles, comptes, courrier, dossier, doublons, entretiens, evaluation, followups, parcours, preremplissage, retouches
+from .. import exigences, hote, postes_proposes, signalement, spontanee, suivi
+from .. import statistiques as stats_mod
 from .. import profil as profil_mod
 from .. import repertoire as repertoire_mod
 from ..formatage import annonce_html, nettoyer
@@ -53,6 +54,10 @@ async def demarrage(app):
         pass
     try:                                      # dossiers en préparation quand l'application a été quittée
         dossier.reprendre(reg)
+    except Exception:
+        pass
+    try:                                      # « dossier à faire » et file laissée : préparés l'un après l'autre
+        dossier.remplir_file(reg)
     except Exception:
         pass
     finally:
@@ -165,7 +170,8 @@ def texte_html(t):
 tpl.env.filters.update(date_fr=date_fr, jour_fr=jour_fr, repere_fr=repere_fr, il_y_a=il_y_a, texte_html=texte_html, annonce_html=annonce_html, nettoyer=nettoyer,
                        jours_restants=jours_restants, statut=lambda s: LIBELLES_STATUT.get(s, s))
 tpl.env.globals.update(TYPES=actions.TYPES, STATUTS=STATUTS, libelle_dossier=dossier.libelle,
-                       categories_adequation=adequation.lire, libelles_categories=adequation.LIBELLES)
+                       categories_adequation=adequation.lire, libelles_categories=adequation.LIBELLES,
+                       bilan_exigences=exigences.bilan, libelles_niveaux=exigences.LIBELLES)
 # La feuille de style porte sa date dans son adresse : un navigateur (ou la vue web de
 # l'application Mac) ne garde jamais une ancienne version en cache.
 tpl.env.globals["version_css"] = lambda: int(max((ICI / "static" / f).stat().st_mtime for f in ("style.css", "champs.js", "compositeur.js", "entretien.js", "tri.js", "signalement.js")))
@@ -271,11 +277,11 @@ def page(request, nom, **ctx):
     ctx["accueil"] = (ctx.get("accueil")                                   # sans menu
                       or (request.url.path.startswith("/bienvenue") and profil_mod.en_accueil())
                       or request.url.path == "/demarrage")
-    # La VM démarre encore (« Continuer sans attendre ») : un bandeau d'avancement sur les autres pages.
-    a = None if ctx["accueil"] else _demarrage_vm()
-    ctx["demarrage_vm"] = a if a and a["en_cours"] else None
-    ctx["echec_vm"] = a if a and a["erreur"] and not a["en_cours"] else None      # bandeau : voir et relancer
+    # La VM ne tourne pas encore (démarrage, échec, arrêt) : un bandeau tout en haut, sans croix, et la connexion
+    # à l'IA grisée (base.html, _connexion_ia.html). L'écran de démarrage le montre lui-même.
+    ctx["etat_vm"] = None if ctx["nav"] in ("/demarrage", "/connexion", "/entree") else _etat_vm()
     ctx["notifs"] = {"liste": [], "nouvelles": 0} if ctx["accueil"] else _notifications(request)
+    ctx["stats_ouvertes"] = False if ctx["accueil"] else _stats_ouvertes()
     p = profil_mod.charger()
     ctx["premiers_pas_affiches"] = p.get(profil_mod.PREMIERS_PAS) == "affichee"
     ctx["apparence"] = profil_mod.apparence(p)
@@ -359,39 +365,101 @@ def jetons_fr(n):
 tpl.env.filters["jetons"] = jetons_fr
 
 
+def _decoder_notifs_vues(vu):
+    if vu is None:
+        return None, None
+    if isinstance(vu, int):
+        return vu, None
+    s = str(vu).strip()
+    if ":" in s:
+        r, _, t = s.partition(":")
+        return (int(r) if r.lstrip("-").isdigit() else 0), (t or None)
+    if s.lstrip("-").isdigit():
+        return int(s), None
+    return None, None
+
+
+def _notifs_postulations(reg, vu_tache):
+    if not reg.cx.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='taches_claude'").fetchone():
+        return [], ""
+    lignes = [dict(r) for r in reg.cx.execute(
+        "SELECT * FROM taches_claude WHERE type IN ('formulaire', 'pre-formulaire') "
+        "AND etat IN ('a_envoyer', 'action_requise', 'connexion', 'arret', 'envoi_a_confirmer') "
+        "ORDER BY COALESCE(maj, debut) DESC, id DESC LIMIT 15"
+    )]
+    if not lignes:
+        return [], ""
+    jetons = ["%s_%06d" % (t["maj"] or t["debut"], t["id"]) for t in lignes]
+    max_jeton = max(jetons)
+    seuil = None if vu_tache is not None else None
+    out = []
+    for i, (t, jeton_) in enumerate(zip(lignes, jetons)):
+        emp = t.get("empreinte") or ""
+        f = reg.get(emp) if emp else None
+        sujet = ("%s — %s" % (f["entreprise"], f["titre"])) if f else "Postulation"
+        etat = t["etat"]
+        msg = (t.get("message") or "").strip()
+        if etat == "a_envoyer":
+            niveau, titre = "ok", "Formulaire prêt à vérifier"
+            lien, lib = ("/postuler/%s" % emp if emp else None), "Vérifier et envoyer"
+            details = [sujet] + ([msg] if msg else [])
+        elif etat == "envoi_a_confirmer":
+            niveau, titre = "ok", "Envoi détecté : à valider"
+            lien, lib = ("/postuler/%s" % emp if emp else None), "Valider l'envoi"
+            details = [msg or sujet]
+        elif etat in ("action_requise", "connexion"):
+            niveau, titre = "alerte", "Postulation en pause : action requise"
+            lien, lib = ("/postuler/%s" % emp if emp else None), "Voir l'action et reprendre"
+            details = [sujet] + ([msg] if msg else [])
+        else:
+            niveau, titre = "alerte", "Postulation non validée · erreur"
+            lien, lib = ("/?ensuite=1&sel=%s" % emp if emp else None), "Voir sur Aujourd'hui"
+            details = [sujet] + ([msg] if msg else [])
+        nouvelle = (i == 0) if vu_tache is None else (jeton_ > vu_tache)
+        out.append({
+            "id": "tache-%d" % t["id"], "niveau": niveau, "titre": titre, "lignes": details,
+            "etapes": [], "quand": t["maj"] or t["debut"], "detail": "postulation",
+            "lien": {"href": lien, "texte": lib} if lien else None, "nouvelle": nouvelle,
+        })
+    return out, max_jeton
+
+
 def notifications(reg, vu=None):
-    """Les passages en notifications, le plus récent d'abord ; chacun dit comment il s'est terminé et ce
-    qu'il a trouvé. `vu` : id du dernier passage vu ; ce qui est plus récent est « nouveau » (sans cookie,
-    seul le dernier). Un matin raté s'ajoute en tête, tant qu'aucun passage n'a repris."""
+    """Les passages et les événements de postulation en notifications, le plus récent d'abord.
+    `vu` : marqueur du dernier élément vu (`<run_id>` ou `<run_id>:<jeton_tache>`)."""
+    vu_run, vu_tache = _decoder_notifs_vues(vu)
     seuil = float((reglages().get("surveillance") or {}).get("alerte_apres_heures", 26))
     runs = [dict(r) for r in reg.cx.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 20")]
-    if not runs:
+    notifs_post, max_tache = _notifs_postulations(reg, vu_tache)
+    if not runs and not notifs_post:
         return {"liste": [], "nouvelles": 0, "niveau": "ok", "dernier": 0}
-    dernier = runs[0]["id"]
-    vu = dernier - 1 if vu is None else vu
+    dernier_run = runs[0]["id"] if runs else 0
+    vu_r = (dernier_run - 1 if vu_run is None else vu_run) if runs else 0
     heures = lambda v: (dt.datetime.now() - dt.datetime.fromisoformat(v)).total_seconds() / 3600 if v else None
-    liste = []
-    etat = etat_passage(reg)
-    if etat["niveau"] == "alerte":
-        liste.append({"id": None, "niveau": "alerte", "titre": "Pas de passage depuis plus d'un jour",
-                      "lignes": [etat["texte"], "Ouvre l'application le matin, ou lance un passage depuis la "
-                                                "barre des menus."], "quand": "", "detail": "", "etapes": [],
-                      "nouvelle": True})
-    ia = _ia_non_connectee(reg)
-    if ia:
-        # Une seule entrée, tant que l'IA n'est pas connectée, au lieu d'un échec à chaque passage ;
-        # « nouvelle » seulement jusqu'à ce que la personne l'ait vue.
-        liste.append({"id": None, "niveau": "attention", "titre": "Ton IA n'est pas connectée",
-                      "lignes": ["Les annonces restent à trancher sans note ni pré-sélection, et les dossiers "
-                                 "ne s'écrivent pas."],
-                      "lien": {"href": "/ia", "texte": "Connecter ton IA"}, "quand": ia.get("le") or "",
-                      "detail": "", "etapes": [], "nouvelle": int(ia.get("passage") or 0) > vu})
+    entete = []
+    if runs:
+        etat = etat_passage(reg)
+        if etat["niveau"] == "alerte":
+            entete.append({"id": None, "niveau": "alerte", "titre": "Pas de passage depuis plus d'un jour",
+                           "lignes": [etat["texte"], "Ouvre l'application le matin, ou lance un passage depuis la "
+                                                     "barre des menus."], "quand": "", "detail": "", "etapes": [],
+                           "nouvelle": True})
+        ia = _ia_non_connectee(reg)
+        if ia:
+            # Une seule entrée, tant que l'IA n'est pas connectée, au lieu d'un échec à chaque passage ;
+            # « nouvelle » seulement jusqu'à ce que la personne l'ait vue.
+            entete.append({"id": None, "niveau": "attention", "titre": "Ton IA n'est pas connectée",
+                           "lignes": ["Les annonces restent à trancher sans note ni pré-sélection, et les dossiers "
+                                      "ne s'écrivent pas."],
+                           "lien": {"href": "/ia", "texte": "Connecter ton IA"}, "quand": ia.get("le") or "",
+                           "detail": "", "etapes": [], "nouvelle": int(ia.get("passage") or 0) > vu_r})
+    corps = []
     for r in runs:
         if r["statut"] == "complet":
             niveau, titre = "ok", "Passage terminé"
         elif r["statut"] == "partiel":
             niveau, titre = "attention", "Passage terminé, une étape a échoué"
-        elif r["statut"] == "demarre" and r["id"] == dernier and (heures(r["debut"]) or 0) <= seuil:
+        elif r["statut"] == "demarre" and r["id"] == dernier_run and (heures(r["debut"]) or 0) <= seuil:
             niveau, titre = "en-cours", "Passage en cours"
         else:
             niveau, titre = "alerte", "Passage interrompu"
@@ -399,10 +467,14 @@ def notifications(reg, vu=None):
             "SELECT etape, statut, compteurs, erreur FROM run_etapes WHERE run_id=? ORDER BY id", (r["id"],))]
         lignes = [x.lstrip("⚠ ").strip() for x in (r["resume"] or "").splitlines() if x.strip()]
         detail = DECLENCHEURS.get(r["declencheur"] or "", r["declencheur"] or "")
-        liste.append({"id": r["id"], "niveau": niveau, "titre": titre, "lignes": lignes, "etapes": etapes,
-                      "quand": r["fin"] or r["debut"], "detail": detail, "nouvelle": r["id"] > vu})
+        corps.append({"id": r["id"], "niveau": niveau, "titre": titre, "lignes": lignes, "etapes": etapes,
+                      "quand": r["fin"] or r["debut"], "detail": detail, "nouvelle": r["id"] > vu_r})
+    if notifs_post:
+        corps = sorted(corps + notifs_post, key=lambda n: n.get("quand") or "", reverse=True)
+    liste = entete + corps
     nouvelles = [n for n in liste if n["nouvelle"]]
     niveau = max((n["niveau"] for n in nouvelles), key=_GRAVITE.get, default="ok")
+    dernier = ("%d:%s" % (dernier_run, max_tache)) if max_tache else dernier_run
     return {"liste": liste, "nouvelles": len(nouvelles), "niveau": niveau, "dernier": dernier}
 
 
@@ -420,10 +492,7 @@ def _ia_non_connectee(reg):
 
 def _notifications(request):
     """Pour le menu latéral de chaque page ; une base illisible ne doit pas empêcher la page de s'ouvrir."""
-    try:
-        vu = int(request.cookies[COOKIE_NOTIFS]) if COOKIE_NOTIFS in request.cookies else None
-    except ValueError:
-        vu = None
+    vu = request.cookies.get(COOKIE_NOTIFS)
     try:
         reg = _reg()
         try:
@@ -432,6 +501,18 @@ def _notifications(request):
             reg.fermer()
     except Exception:
         return {"liste": [], "nouvelles": 0, "niveau": "ok", "dernier": 0}
+
+
+def _stats_ouvertes():
+    """Pour le menu latéral : les statistiques paraissent dès SEUIL candidatures envoyées ; une base illisible les cache."""
+    try:
+        reg = _reg()
+        try:
+            return stats_mod.ouvertes(reg)
+        finally:
+            reg.fermer()
+    except Exception:
+        return False
 
 
 # --- Pages --------------------------------------------------------------------
@@ -468,11 +549,27 @@ def accueil(request: Request, ensuite: str = "", ouverture: str = ""):
         if a_trancher and not ensuite and not tri_passe and "msg" not in request.query_params \
                 and "sel" not in request.query_params:
             return RedirectResponse("/trier", status_code=303)
-        dossiers = {f["empreinte"]: infos_dossier(reg, f) for f in reg.liste(["retenue"])}
         from .. import agent_claude
-        tache_jobroom = agent_claude.vue(agent_claude.derniere(reg, "jobroom"))
-        retenues = sorted(reg.liste(["retenue"]), key=lambda f: priorite(f, note(f)))
-        postules = {f["empreinte"] for f in retenues if postuler_ouvert(reg, f["empreinte"])}
+        try:
+            agent_claude.relever(reg)
+        except Exception:
+            pass
+        # Seules les annonces encore à envoyer : une postulation validée quitte la liste aussitôt (elle est dans Candidatures).
+        candidatures_jour = reg.liste(["retenue"])
+        dossiers = {f["empreinte"]: infos_dossier(reg, f) for f in candidatures_jour}
+        taches_postulation = agent_claude.dernieres_postulations(reg, [f["empreinte"] for f in candidatures_jour])
+        statuts_postulation = {
+            f["empreinte"]: agent_claude.statut_postulation(
+                f, dossiers.get(f["empreinte"]), taches_postulation.get(f["empreinte"])
+            )
+            for f in candidatures_jour
+        }
+        tache_jobroom = agent_claude.vue(agent_claude.derniere(reg, "pre-jobroom"))
+        retenues = sorted(
+            candidatures_jour,
+            key=lambda f: (statuts_postulation[f["empreinte"]]["priorite"], *priorite(f, note(f))),
+        )
+        postules = {f["empreinte"] for f in candidatures_jour if postuler_ouvert(reg, f["empreinte"])}
         p = profil_mod.charger()
         claude = etat_ia()
         premiers = (profil_mod.premiers_pas(p, ia_connectee=bool(claude.get("connecte")))
@@ -498,7 +595,8 @@ def accueil(request: Request, ensuite: str = "", ouverture: str = ""):
         reponse = page(request, "accueil.html", a_trancher=a_trancher, evals=evals,
                     premiers_pas=premiers, ia_deconnectee=ia_deconnectee,
                     tache_jobroom=tache_jobroom, etats_taches=agent_claude.ETATS,
-                    dossiers=dossiers, courrier_a_trancher=courrier_a_trancher, courrier_sel=courrier_sel,
+                    dossiers=dossiers, taches_postulation=taches_postulation, statuts_postulation=statuts_postulation,
+                    courrier_a_trancher=courrier_a_trancher, courrier_sel=courrier_sel,
                     selection_explicite=explicite, **detail,
                     courrier_recent=courrier.recents(reg), ouvertes=reg.liste(["candidature", "entretien", "offre"]),
                     retenues=retenues, postules=postules, relances=rel,
@@ -535,7 +633,7 @@ def trier(request: Request):
 # Les onglets d'une annonce, dans l'ordre ; « dossier », « analyse » et « entretien » seulement s'ils existent. Le
 # dossier, quand il y en a un, vient en premier et s'ouvre par défaut : c'est ce qu'il reste à faire de l'annonce.
 # L'analyse montre ce que la préparation du dossier a vérifié et écrit : contrôles, Analyse.md, CV, lettre, envoi.
-ONGLETS_ANNONCE = ("dossier", "adequation", "analyse", "sources", "journal", "entretien")
+ONGLETS_ANNONCE = ("suivi", "dossier", "adequation", "analyse", "sources", "journal", "entretien")
 
 
 def contexte_annonce(reg, emp, onglet="", doc="", base=None):
@@ -551,17 +649,33 @@ def contexte_annonce(reg, emp, onglet="", doc="", base=None):
     jr_limite = followups.echeance_jobroom(f["postulee_le"]) if f.get("postulee_le") else None
     ent = entretiens.lire(plein)
     dos = infos_dossier(reg, f)
-    defaut = "dossier" if dos else "adequation"
+    from .. import agent_claude
+    tache_postulation = agent_claude.vue(agent_claude.derniere_postulation(reg, plein))
+    st_postulation = agent_claude.statut_postulation(f, dos, tache_postulation)
+    lien_off = f.get("url_postuler") or f.get("url") or ""
+    compte_portail = comptes.chercher(reg, lien_off) if lien_off else None
+    canal_propose = preremplissage.canal_depuis(lien_off) if lien_off else ""
+    # Le suivi (étapes, entretiens et leurs notes) dès le oui ; une fois la candidature partie, il s'ouvre en premier.
+    ent_suivi = entretiens.liste(reg, plein, ent)
+    suivi_ouvert = f["statut"] in suivi.STATUTS_SUIVI or any(e["id"] for e in ent_suivi)
+    defaut = "suivi" if suivi_ouvert and f["statut"] in ENVOYEES else "dossier" if dos else "adequation"
     if onglet not in ONGLETS_ANNONCE or (onglet in ("dossier", "analyse") and not dos) \
-            or (onglet == "entretien" and not ent):
+            or (onglet == "entretien" and not ent) or (onglet == "suivi" and not suivi_ouvert):
         onglet = defaut
     contexte = contexte_dossier(reg, f, dos, doc) if onglet == "dossier" \
         else {"pieces": pieces_dossier(reg, f, dos)} if onglet == "analyse" else {}
+    if onglet == "suivi":
+        contexte = {"etapes_suivi": suivi.etapes(f, ent_suivi),
+                    "chronologie": suivi.chronologie(f, reg.journal(plein), ent_suivi)}
     base = base or "/annonce/%s" % plein
     sep = "&" if "?" in base else "?"
     return dict(f=f, journal=reg.journal(plein), historique=hist,
                 ev=evaluation.lire(reg, plein), dos=dos, postule=postuler_ouvert(reg, plein),
+                tache_postulation=tache_postulation, statut_postulation=st_postulation,
+                avertissement_ia=profil_mod.avertissement_postulation_ia_a_afficher(),
+                compte_portail=compte_portail, canal_propose=canal_propose,
                 jr_limite=jr_limite, envoyee=f["statut"] in ENVOYEES, ent=ent,
+                suivi_ouvert=suivi_ouvert, entretiens_suivi=ent_suivi,
                 evaluation_en_cours=plein in ajout.EN_COURS, onglet=onglet, onglet_defaut=defaut,
                 base_onglets=base, retour_detail=base if onglet == defaut else base + sep + "onglet=" + onglet,
                 meme_employeur=doublons.acceptees_meme_employeur(reg, [f]).get(plein, []), **contexte)
@@ -629,15 +743,20 @@ def contexte_dossier(reg, f, d, choix=""):
     chemin = Path(d["chemin"])
     pieces = pieces_dossier(reg, f, d)
     fichiers = fichiers_dossier(d)
-    # Document affiché : celui demandé, sinon le CV (PDF de préférence, plus fidèle).
-    if choix not in fichiers:
-        cvs = [n for n in fichiers if "-CV-" in n]
-        choix = next((n for n in cvs if n.endswith(".pdf")), cvs[0] if cvs else (fichiers[0] if fichiers else None))
+    documents = documents_dossier(fichiers, chemin)
+    # Document affiché : celui demandé (« cv », « lettre », ou un fichier précis), sinon le CV ; chacun en PDF,
+    # plus fidèle, sauf s'il est en retard sur le Word (la machine virtuelle ne l'a pas encore refait).
+    document = next((x for x in documents if choix in (x["piece"], *x["formats"].values())), documents[0] if documents else None)
+    fichier_demande = choix in fichiers          # un fichier précis : son aperçu, pas l'éditeur
+    choix = choix if fichier_demande else (document["apercu"] if document else None)
     from ..motscles import VERSION, analyser
     motscles = None
     if (chemin / "motscles.json").exists():
         motscles = json.loads((chemin / "motscles.json").read_text(encoding="utf-8"))
-    if (not motscles or motscles.get("version") != VERSION) and (chemin / "CV.md").exists() \
+    autre_langue = dossier.langue_choisie(f)           # un CV dans une autre langue ne se mesure pas contre l'annonce
+    if autre_langue:
+        motscles = None
+    elif (not motscles or motscles.get("version") != VERSION) and (chemin / "CV.md").exists() \
             and (chemin / "Annonce.md").exists():
         # Mesure absente ou d'une version plus ancienne : refaite à la volée, rien n'est écrit.
         motscles = analyser((chemin / "CV.md").read_text(encoding="utf-8"),
@@ -659,7 +778,42 @@ def contexte_dossier(reg, f, d, choix=""):
             "texte_pages": texte_pages, "motscles": motscles, "date_lettre": date_cible(f),
             "retouches": toutes, "file_retouches": retouches.file_affichee(toutes),
             "cle_retouches": retouches.cle_suivi(toutes), "en_retouche": retouches.en_retouche(d),
-            "piece_apercu": "lettre" if choix and ("Letter" in choix or "Lettre" in choix) else "cv"}
+            "documents": documents, "document": document,
+            "langue_doc": dossier.langue_dossier(f), "langues_dossier": dossier.LANGUES_DOSSIER,
+            "piece_apercu": document["piece"] if document and document["piece"] in retouches.PIECES else "cv",
+            "modifiable": bool(document and not fichier_demande and document["piece"] in retouches.PIECES
+                               and d["etat"] not in dossier.EN_PREPARATION + ("importe",)
+                               and (chemin / retouches.PIECES[document["piece"]][0]).exists())}
+
+
+def piece_du_fichier(nom):
+    """« cv » ou « lettre » d'après le nom d'un document du dossier ; None pour un autre."""
+    return "lettre" if _est_lettre(nom) else "cv" if "CV" in nom else None
+
+
+def pdf_perime(chemin, pdf, docx):
+    """Le PDF date d'avant son Word : le Word a été refait (date de la lettre, modification) et la machine
+    virtuelle n'a pas encore imprimé le PDF. Une seconde d'écart : les deux sont écrits l'un après l'autre."""
+    try:
+        return (chemin / pdf).stat().st_mtime < (chemin / docx).stat().st_mtime - 1
+    except OSError:
+        return False
+
+
+def documents_dossier(fichiers, chemin):
+    """Un onglet par document : le CV, puis la lettre, chacun avec ses formats ({"pdf": nom, "docx": nom}) et le
+    fichier à montrer (`apercu`) ; un fichier d'un autre genre (dossier repris) a son propre onglet."""
+    docs = {}
+    for nom in fichiers:
+        piece = piece_du_fichier(nom) or nom
+        x = docs.setdefault(piece, {"piece": piece, "formats": {},
+                                    "libelle": {"cv": "CV", "lettre": "Lettre de motivation"}.get(piece, nom)})
+        x["formats"].setdefault(nom.rsplit(".", 1)[1], nom)
+    for x in docs.values():
+        pdf, docx = x["formats"].get("pdf"), x["formats"].get("docx")
+        x["pdf_perime"] = bool(pdf and docx and pdf_perime(chemin, pdf, docx))
+        x["apercu"] = pdf if pdf and not x["pdf_perime"] else docx or pdf
+    return sorted(docs.values(), key=lambda x: ({"cv": 0, "lettre": 1}.get(x["piece"], 2), x["piece"]))
 
 
 def _vers(retour, defaut, msg, ok, ancre=""):
@@ -682,6 +836,112 @@ def annonce_original(emp: str, retour: str = Form("")):
         ok = originaux.recharger(reg, f, Passage(reg).sources())
         msg = "Texte original rechargé." if ok else "Annonce originale introuvable (retirée des plateformes ?)."
         return _vers(retour, "/annonce/%s?onglet=sources" % emp, msg, ok)
+    finally:
+        reg.fermer()
+
+
+@app.post("/annonce/{emp}/texte")
+def annonce_texte(emp: str, texte: str = Form(""), retour: str = Form("")):
+    """Le texte de l'annonce collé à la main (Indeed, LinkedIn, un extrait seulement). L'annonce est notée sur
+    ce texte ; retenue sans dossier, son dossier se prépare ensuite."""
+    from .. import originaux
+    reg = _reg()
+    try:
+        if not reg.get(emp):
+            return HTMLResponse("Annonce introuvable.", status_code=404)
+        defaut = "/annonce/%s?onglet=sources" % emp
+        try:
+            originaux.coller(reg, emp, texte)
+        except originaux.TexteRefuse as e:
+            return _vers(retour, defaut, "Texte non enregistré : %s." % e, False)
+        msg = "Texte de l'annonce enregistré."
+        faire_dossier = any(f["empreinte"] == emp for f in dossier.a_produire(reg))
+        lancer = (lambda: dossier.produire_en_tache(emp)) if faire_dossier else None
+        if ajout.a_evaluer(reg, emp) and emp not in ajout.EN_COURS:
+            ajout.evaluer_en_tache(emp, puis=lancer)
+            msg += " Évaluation en cours" + (", puis le dossier." if lancer else ".")
+        elif lancer:
+            try:
+                lancer()
+                msg += " Le dossier se prépare."
+            except evaluation.EvaluationImpossible as e:
+                msg += " Dossier impossible : %s." % e
+        return _vers(retour, defaut, msg, True)
+    finally:
+        reg.fermer()
+
+
+def _champs_entretien(form):
+    return {k: form.get(k, "") for k in ("date", "heure", "etape", "avec", "lieu", "notes")}
+
+
+@app.post("/annonce/{emp}/entretiens")
+async def entretien_ajouter(request: Request, emp: str):
+    """Ajouter un entretien depuis l'onglet Suivi (ou des notes au rendez-vous de la fiche de préparation). Une
+    candidature encore sans entretien passe en « entretien » ; un entretien à venir devient l'échéance."""
+    form = await request.form()
+    return await run_in_threadpool(_entretien_ajouter, emp, form)
+
+
+def _entretien_ajouter(emp, form):
+    reg = _reg()
+    try:
+        f = reg.get(emp)
+        if not f:
+            return HTMLResponse("Annonce introuvable.", status_code=404)
+        defaut = "/annonce/%s?onglet=suivi" % emp
+        retour = form.get("retour", "")
+        champs = _champs_entretien(form)
+        try:
+            entretiens.ajouter(reg, emp, champs)
+            date = champs["date"].strip()                                  # vérifiée par ajouter()
+            a_venir = date >= dt.date.today().isoformat()
+            if f["statut"] in ("retenue", "candidature"):
+                actions.appliquer(reg, emp, "entretien", {"date": date})       # valide aussi l'entretien
+            elif f["statut"] == "entretien" and a_venir:
+                actions.appliquer(reg, emp, "echeance", {"date": date, "prochaine": "Préparer l'entretien"})
+            else:
+                reg.commit()
+        except (entretiens.EntretienRefuse, actions.ActionRefusee) as e:
+            reg.cx.rollback()
+            return _vers(retour, defaut, "Entretien non enregistré : %s." % e, False)
+        return _vers(retour, defaut, "Entretien enregistré.", True)
+    finally:
+        reg.fermer()
+
+
+@app.post("/annonce/{emp}/entretiens/{ident}")
+async def entretien_modifier(request: Request, emp: str, ident: int):
+    form = await request.form()
+    return await run_in_threadpool(_entretien_modifier, emp, ident, form)
+
+
+def _entretien_modifier(emp, ident, form):
+    reg = _reg()
+    try:
+        if not reg.get(emp):
+            return HTMLResponse("Annonce introuvable.", status_code=404)
+        defaut = "/annonce/%s?onglet=suivi" % emp
+        retour = form.get("retour", "")
+        try:
+            if form.get("supprimer"):
+                entretiens.supprimer(reg, emp, ident)
+                msg = "Entretien retiré."
+            else:
+                avant = entretiens.un(reg, emp, ident)
+                champs = _champs_entretien(form)
+                entretiens.modifier(reg, emp, ident, champs)
+                msg = "Entretien enregistré."
+                date = champs["date"].strip()
+                # Une date confirmée ou déplacée, à venir : elle devient l'échéance de la candidature.
+                if avant and (avant["a_confirmer"] or avant["date"] != date) and date >= dt.date.today().isoformat() \
+                        and reg.get(emp)["statut"] == "entretien":
+                    actions.appliquer(reg, emp, "echeance", {"date": date, "prochaine": "Préparer l'entretien"})
+            reg.commit()
+        except (entretiens.EntretienRefuse, actions.ActionRefusee) as e:
+            reg.cx.rollback()
+            return _vers(retour, defaut, "Entretien non enregistré : %s." % e, False)
+        return _vers(retour, defaut, msg, True)
     finally:
         reg.fermer()
 
@@ -742,6 +1002,7 @@ def dossier_tout(emp: str):
     import zipfile
     reg = _reg()
     try:
+        _rendu_a_jour(reg, emp)
         f = reg.get(emp)
         d = infos_dossier(reg, f) if f else None
         noms = fichiers_dossier(d) if d else []
@@ -760,11 +1021,21 @@ def dossier_tout(emp: str):
                     headers={"Content-Disposition": 'attachment; filename="%s"' % nom_zip})
 
 
+def _rendu_a_jour(reg, emp):
+    """Avant de servir un Word ou un PDF : refait s'il est en retard sur une modification à la main pas encore
+    rendue (sans IA)."""
+    try:
+        dossier.rendre_si_besoin(reg, emp)
+    except Exception:
+        reg.cx.rollback()                       # rendu impossible : on sert le fichier tel qu'il est
+
+
 @app.get("/dossier/{emp}/fichier/{nom}")
 def dossier_fichier(emp: str, nom: str):
     from fastapi.responses import FileResponse
     reg = _reg()
     try:
+        _rendu_a_jour(reg, emp)
         f = reg.get(emp)
         d = infos_dossier(reg, f) if f else None
     finally:
@@ -862,21 +1133,72 @@ def _dossier_mots_cles(request, emp: str, form):
     return _vers(form.get("retour"), adresse_dossier(emp), msg, ok, "mots-cles")
 
 
+RETRAVAILLER = "Retravaille tout ce paragraphe : mêmes faits, meilleure formulation pour cette annonce."
+
+
 @app.post("/dossier/{emp}/commentaire")
 def dossier_commentaire(emp: str, piece: str = Form(""), texte: str = Form(""), passage: str = Form(""),
-                        retour: str = Form("")):
+                        retour: str = Form(""), retravailler: str = Form(""), contenu: str = Form(None),
+                        contenu_piece: str = Form("")):
     """Un commentaire sur un passage du CV ou de la lettre (ou sur la pièce entière) : il entre dans la file du
-    dossier, que l'IA traite un commentaire après l'autre."""
+    dossier, que l'IA traite un commentaire après l'autre. « Retravailler » un paragraphe de l'éditeur : sans
+    consigne, l'IA le reformule. `contenu` : ce que l'éditeur avait de pas encore enregistré, qui l'est d'abord,
+    pour que l'IA parte du texte que la personne a sous les yeux."""
     reg = _reg()
     try:
+        if retravailler and passage.strip() and not texte.strip():
+            texte = RETRAVAILLER
+        if contenu is not None and retouches.modifier(reg, emp, contenu_piece or piece, contenu):
+            dossier.rendre_plus_tard(emp)
         retouches.commenter(reg, emp, piece, texte, passage)
         retouches.lancer_file(emp)
-        msg, ok = "Commentaire envoyé : l'IA le traite après ceux d'avant.", True
+        msg, ok = ("Paragraphe confié à l'IA : elle le retravaille après les commentaires d'avant." if retravailler
+                   else "Commentaire envoyé : l'IA le traite après ceux d'avant."), True
     except retouches.RetoucheImpossible as e:
         msg, ok = "Commentaire impossible : %s." % e, False
     finally:
         reg.fermer()
     return _vers(retour, adresse_dossier(emp), msg, ok, "apercu" if passage.strip() else "retouches")
+
+
+@app.get("/dossier/{emp}/edition/{piece}")
+def dossier_edition(emp: str, piece: str):
+    """L'éditeur du CV ou de la lettre : la pièce sur la page de l'aperçu du Word, chaque paragraphe éditable
+    (piloté par edition.js depuis l'onglet Dossier)."""
+    from .. import apercu
+    reg = _reg()
+    try:
+        f = reg.get(emp)
+        d = infos_dossier(reg, f) if f else None
+    finally:
+        reg.fermer()
+    if not d or piece not in retouches.PIECES or not (Path(d["chemin"]) / retouches.PIECES[piece][0]).is_file():
+        return HTMLResponse("Document introuvable.", status_code=404)
+    chemin = Path(d["chemin"])
+    texte = (chemin / retouches.PIECES[piece][0]).read_text(encoding="utf-8")
+    docx = next((chemin / n for n in fichiers_dossier(d) if n.endswith(".docx") and piece_du_fichier(n) == piece), None)
+    return HTMLResponse(apercu.page_edition(retouches.blocs(piece, texte), docx, f.get("langue") or "fr",
+                                            "Modifier %s" % ("le CV" if piece == "cv" else "la lettre")),
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.post("/dossier/{emp}/modification")
+def dossier_modification(request: Request, emp: str, piece: str = Form(""), contenu: str = Form(""),
+                         retour: str = Form("")):
+    """Le CV ou la lettre modifié à la main dans l'éditeur, enregistré au fil de l'écriture (edition.js, en JSON) ;
+    le Word, le PDF et les contrôles suivent quelques secondes après."""
+    reg = _reg()
+    try:
+        retouches.modifier(reg, emp, piece, contenu)
+        dossier.rendre_plus_tard(emp)
+        msg, ok = "Enregistré.", True
+    except retouches.RetoucheImpossible as e:
+        msg, ok = "Pas enregistré : %s." % e, False
+    finally:
+        reg.fermer()
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"ok": ok, "message": msg}, status_code=200 if ok else 409)
+    return _vers(retour, adresse_dossier(emp, doc=piece if piece in retouches.PIECES else None), msg, ok, "apercu")
 
 
 @app.post("/dossier/{emp}/commentaire/{ident}/retirer")
@@ -950,6 +1272,9 @@ def annonce_preremplir(request: Request, emp: str, cible: str = Form("employeur"
         else:
             preremplissage.employeur(reg, emp)
         preremplissage.lancer_en_arriere_plan(emp, cible == "jobroom")
+        if cible == "jobroom" and not en_json:
+            return _vers("/navigateur?site=jobroom", "/", "Job-Room s'ouvre ci-dessous : connecte-toi, la saisie de la "
+                         "preuve suit.", True)
         msg, ok = ("Pré-remplissage de %s ouvert dans « Navigateur » (menu de l'application) : relis, puis %s toi-même." % (
             "Job-Room" if cible == "jobroom" else "le formulaire",
             "sauvegarde" if cible == "jobroom" else "envoie")), True
@@ -965,16 +1290,19 @@ def annonce_preremplir(request: Request, emp: str, cible: str = Form("employeur"
 
 
 @app.post("/annonce/{emp}/claude")
-def annonce_claude(request: Request, emp: str, type_: str = Form("formulaire", alias="type"), retour: str = Form("/")):
+def annonce_claude(request: Request, emp: str, type_: str = Form("formulaire", alias="type"),
+                   retour: str = Form("/"), ne_plus_afficher: str = Form("")):
     from .. import agent_claude
     retour = retour_sur(retour)
     en_json = "application/json" in request.headers.get("accept", "")
+    if ne_plus_afficher == "1":
+        profil_mod.masquer_avertissement_postulation_ia()
     reg = _reg()
     try:
         agent_claude.lancer(reg, type_, emp if type_ == "formulaire" else None)
         nom = nom_ia()
-        msg, ok = ("%s remplit le formulaire dans ton Chrome (rien n'est envoyé sans toi)." % nom if type_ == "formulaire"
-                   else "%s saisit les preuves Job-Room dans ton Chrome." % nom), True
+        msg, ok = ("%s remplit le formulaire en arrière-plan : tu recevras une notification dès que tu pourras vérifier et envoyer." % nom
+                   if type_ == "formulaire" else "%s saisit les preuves Job-Room dans ton Chrome." % nom), True
     except agent_claude.LancementImpossible as e:
         msg, ok = "%s n'a pas pu démarrer : %s" % (nom_ia(), e), False
     finally:
@@ -986,12 +1314,45 @@ def annonce_claude(request: Request, emp: str, type_: str = Form("formulaire", a
                                                      "#" + ancre if ancre else ""), status_code=303)
 
 
+@app.post("/annonce/{emp}/reprendre")
+def annonce_reprendre(emp: str, retour: str = Form("/"), note: str = Form("")):
+    from .. import agent_claude
+    reg = _reg()
+    try:
+        if not reg.get(emp):
+            return HTMLResponse("Annonce introuvable.", status_code=404)
+        agent_claude.reprendre(reg, emp, note=note)
+        msg, ok = "Action confirmée : la postulation reprend en arrière-plan.", True
+    except agent_claude.LancementImpossible as e:
+        msg, ok = "Reprise impossible : %s" % e, False
+    finally:
+        reg.fermer()
+    return _vers(retour, "/postuler/%s" % emp, msg, ok)
+
+
+@app.post("/annonce/{emp}/invalider")
+def annonce_invalider(emp: str, retour: str = Form("/?ensuite=1"), motif: str = Form("")):
+    from .. import agent_claude
+    reg = _reg()
+    try:
+        if not reg.get(emp):
+            return HTMLResponse("Annonce introuvable.", status_code=404)
+        agent_claude.invalider(reg, emp, motif=motif)
+    finally:
+        reg.fermer()
+    return _vers(retour, "/?ensuite=1", "Postulation marquée non validée.", True)
+
+
 @app.get("/tache/{tache}/etat")
 def tache_etat(tache: int):
     """Avancement d'une session de l'IA, lu par la page tant que le bouton est bloqué."""
     from .. import agent_claude
     reg = _reg()
     try:
+        try:
+            agent_claude.relever(reg)
+        except Exception:
+            pass
         t = agent_claude.vue(agent_claude.lire(reg, tache))
     finally:
         reg.fermer()
@@ -1001,12 +1362,26 @@ def tache_etat(tache: int):
 
 
 @app.post("/dossier/{emp}/refaire")
-def dossier_refaire(emp: str, retour: str = Form("")):
+def dossier_refaire(emp: str, retour: str = Form(""), langue: str | None = Form(None)):
+    """Refait le dossier ; `langue` (liste « Langue » du bandeau) le refait dans la langue choisie : CV, lettre et
+    fiche d'envoi. La langue de l'annonce efface le choix."""
+    reg = _reg()
     try:
-        dossier.produire_en_tache(emp)
-        msg, ok = "Dossier relancé (quelques minutes, notification à la fin).", True
+        suite = ""
+        if langue is not None:
+            try:
+                l = dossier.choisir_langue(reg, emp, langue)
+            except ValueError as e:
+                return _vers(retour, adresse_dossier(emp), "Langue refusée : %s." % e, False)
+            if l in dossier.LANGUES_DOSSIER:
+                suite = " en %s" % dossier.LANGUES_DOSSIER[l]
+        dossier.produire_en_tache(emp, reg)
+        msg, ok = ("Dossier%s en file d'attente : il se prépare dès que l'IA est prête (notification à la fin)."
+                   % suite), True
     except evaluation.EvaluationImpossible as e:
         msg, ok = "Dossier impossible : %s" % e, False
+    finally:
+        reg.fermer()
     return _vers(retour, adresse_dossier(emp), msg, ok)
 
 
@@ -1038,15 +1413,38 @@ app.get("/registre")(_deplacee("/offres"))
 
 
 @app.get("/candidatures", response_class=HTMLResponse)
-def pipeline(request: Request):
+def pipeline(request: Request, q: str = "", statut: str = "", tri: str = ""):
+    """Les candidatures par section (en cours, à classer, sans réponse, refus). Une recherche ou un statut
+    choisi les remplace par une seule liste, refus compris ; l'ordre (`tri`) vaut pour la liste des en cours
+    comme pour les résultats."""
+    q = q.strip()[:200]
+    statut = statut if statut in suivi.STATUTS_SUIVI else ""
+    tri = tri if tri in suivi.TRIS else ""
     reg = _reg()
     try:
-        en_cours = reg.liste(PIPELINE, ordre="echeance IS NULL, echeance, entreprise")
+        par_statut = suivi.compter(reg)
+        commun = dict(q=q, statut=statut, tri=tri, par_statut=par_statut, total=sum(par_statut.values()),
+                      TRIS=suivi.TRIS, STATUTS_SUIVI=suivi.STATUTS_SUIVI)
+        if q or statut:
+            resultats = suivi.chercher(reg, q, statut, tri or "echeance")
+            dossiers = {f["empreinte"]: infos_dossier(reg, f) for f in resultats if f["statut"] in PIPELINE}
+            return page(request, "pipeline.html", resultats=resultats, dossiers=dossiers, **commun)
+        en_cours = suivi.trier(reg.liste(PIPELINE), tri or "echeance")
         dossiers = {f["empreinte"]: infos_dossier(reg, f) for f in en_cours}
         refus = reg.liste(["refus"], ordre="reponse_le DESC, entreprise")
-        return page(request, "pipeline.html", en_cours=en_cours, refus=refus,
+        return page(request, "pipeline.html", en_cours=en_cours, refus=refus, resultats=None,
                     sans_reponse=followups.sans_reponse(reg), dossiers=dossiers,
-                    a_classer=followups.relances(reg)["a_classer"])
+                    a_classer=followups.relances(reg)["a_classer"], **commun)
+    finally:
+        reg.fermer()
+
+
+@app.get("/statistiques", response_class=HTMLResponse)
+def statistiques_page(request: Request):
+    """Les chiffres des candidatures envoyées ; avant SEUIL envois, ce qu'il manque pour les voir."""
+    reg = _reg()
+    try:
+        return page(request, "statistiques.html", etat=stats_mod.etat(reg), s=stats_mod.calculer(reg))
     finally:
         reg.fermer()
 
@@ -1065,13 +1463,22 @@ def registre(request: Request, statut: str = "", q: str = "", source: str = ""):
             fiches = reg.liste([s for s in STATUTS if s not in ECARTEES])
         if q:
             from ..prefilter import plier
-            n = plier(q)
-            fiches = [f for f in fiches if n in plier(f.get("entreprise")) or n in plier(f.get("titre"))]
+            from ..pays import CANTONS
+            from ..sources.base import cantons_lieu
+            n = plier(q.strip())
+
+            def correspond(f):
+                if any(n in plier(f.get(k)) for k in ("entreprise", "titre", "lieu")):
+                    return True
+                codes = cantons_lieu(f.get("lieu")) + [f.get("canton")]
+                return any(c and (n == plier(c) or n == plier(CANTONS.get(c))) for c in codes)
+
+            fiches = [f for f in fiches if correspond(f)]
         if source:
             fiches = [f for f in fiches if source in (f.get("sources") or [])]
         stats = reg.stats()
         return page(request, "registre.html", fiches=fiches[:400], total=len(fiches),
-                    statut=statut, q=q, source=source, stats=stats,
+                    statut=statut, q=q, source=source, stats=stats, cantons=profil_mod.lieux_cantons(),
                     ecartees=sum(stats["par_statut"].get(s, 0) for s in ECARTEES))
     finally:
         reg.fermer()
@@ -1100,6 +1507,45 @@ def offres_ajouter_enregistrer(request: Request, url: str = Form(""), texte: str
     finally:
         reg.fermer()
     return RedirectResponse("/annonce/%s?msg=%s&ok=1#evaluation" % (r["empreinte"], quote(msg)), status_code=303)
+
+
+@app.get("/offres/spontanee", response_class=HTMLResponse)
+def offres_spontanee(request: Request):
+    return page(request, "spontanee.html", saisi={})
+
+
+@app.post("/offres/spontanee", response_class=HTMLResponse)
+def offres_spontanee_enregistrer(request: Request, entreprise: str = Form(""), poste: str = Form(""),
+                                 lieu: str = Form(""), site: str = Form(""), contact: str = Form(""),
+                                 envoi: str = Form(""), pourquoi: str = Form(""), langue: str = Form("fr")):
+    """Une candidature spontanée : un employeur sans annonce, retenu d'office ; le dossier démarre tout de suite."""
+    saisi = {"entreprise": entreprise, "poste": poste, "lieu": lieu, "site": site, "contact": contact,
+             "envoi": envoi, "pourquoi": pourquoi, "langue": langue}
+    p = profil_mod.charger()
+    refus = None
+    if not profil_mod.peut_trancher(p):
+        refus = "renseigne d'abord ton parcours et ce qui compte pour toi"
+    elif profil_mod.progressif(p) and not profil_mod.fonctions(p, ia_connectee())["postuler"]:
+        manque = profil_mod.fonctions(p, ia_connectee())["manque"]["postuler"]
+        refus = "pour postuler, il reste : %s" % ", ".join(l[:1].lower() + l[1:] for _, l, _ in manque)
+    if refus:
+        return page(request, "spontanee.html", saisi=saisi, msg="Refusé : %s." % refus, ok=False)
+    reg = _reg()
+    try:
+        r = spontanee.ajouter(reg, entreprise, poste, lieu, site, contact, envoi, pourquoi, langue)
+        msg = r["message"]
+        if r["nouvelle"] and not r.get("refus"):
+            try:
+                dossier.produire_en_tache(r["empreinte"], reg)
+                msg += " Dossier en file d'attente : il se prépare dès que l'IA est prête (notification à la fin)."
+            except evaluation.EvaluationImpossible as e:
+                msg += " Dossier impossible : %s." % e
+    except spontanee.SpontaneeRefusee as e:
+        return page(request, "spontanee.html", saisi=saisi, msg="Refusé : %s." % e, ok=False)
+    finally:
+        reg.fermer()
+    return RedirectResponse("/annonce/%s?msg=%s&ok=%d" % (r["empreinte"], quote(msg), int(not r.get("refus"))),
+                            status_code=303)
 
 
 def _sources_lignes(reg):
@@ -1353,26 +1799,135 @@ def sources_retirer(id: str = Form("")):
         reg.fermer()
 
 
-@app.get("/navigateur", response_class=HTMLResponse)
-def navigateur_vm(request: Request):
-    """L'écran de la machine virtuelle (noVNC), où tourne le Chrome des sessions."""
+def _adresse_ecran_vm(request):
     from .. import vm
-    adresse, erreur = None, None
-    if not depuis_le_mac(request):           # le mot de passe de l'écran ne sort pas du Mac
-        return page(request, "navigateur.html", adresse=None, erreur="L'écran de la machine virtuelle ne s'ouvre que %s." % hote.libelle("sur"))
     from ..travailleur import client as travailleur
+    if not depuis_le_mac(request):           # le mot de passe de l'écran ne sort pas du Mac
+        return None, "L'écran de la machine virtuelle ne s'ouvre que %s." % hote.libelle("sur")
     try:
-        if travailleur.distant():                # la copie en mémoire, sans attendre `limactl`
+        if travailleur.distant():            # la copie en mémoire, sans attendre `limactl`
             etat_vm = etat_distant.lire()["vm"]
             if "erreur" in etat_vm:
                 raise vm.VMImpossible(etat_vm["erreur"])
         else:
             etat_vm = {"statut": (vm.instance() or {}).get("status")}
         if etat_vm.get("statut") == "Running":
-            adresse = vm.adresse_ecran()
+            return vm.adresse_ecran(), None
     except Exception as e:
-        erreur = "Machine virtuelle injoignable : %s" % e
-    return page(request, "navigateur.html", adresse=adresse, erreur=erreur)
+        return None, "Machine virtuelle injoignable : %s" % e
+    return None, None
+
+
+@app.get("/navigateur", response_class=HTMLResponse)
+def navigateur_vm(request: Request, compte: int = 0, site: str = ""):
+    """L'écran de la machine virtuelle (noVNC), où tourne le Chrome des sessions. `site=jobroom` : la saisie
+    des preuves y attend la connexion de la personne à Job-Room, et la page suit son avancement."""
+    from .. import agent_claude
+    adresse, erreur = _adresse_ecran_vm(request)
+    c, tache = None, None
+    if compte or site == "jobroom":
+        reg = _reg()
+        try:
+            if compte:
+                c = comptes.lire(reg, compte)
+            else:
+                tache = agent_claude.vue(agent_claude.derniere(reg, "pre-jobroom"))
+        finally:
+            reg.fermer()
+    return page(request, "navigateur.html", adresse=adresse, erreur=erreur, compte=c,
+                site="jobroom" if site == "jobroom" else "", tache_jobroom=tache)
+
+
+# --- Preuves Job-Room : réglage, connexion dans « Navigateur », saisie ---------------------------
+
+
+@app.get("/jobroom", response_class=HTMLResponse)
+def jobroom_page(request: Request):
+    """Réglages › Job-Room : l'option, la dernière connexion constatée, les preuves à saisir et la saisie."""
+    from .. import agent_claude
+    reg = _reg()
+    try:
+        try:
+            agent_claude.relever(reg)                    # la saisie en arrière-plan a pu finir
+        except Exception:
+            pass
+        a_saisir = followups.jobroom(reg)["a_saisir"] if profil_mod.option("jobroom") else []
+        a_controler = followups.jobroom_a_controler(reg)
+        tache = agent_claude.vue(agent_claude.derniere(reg, "pre-jobroom"))
+        connecte_le = reg.meta(agent_claude.META_JOBROOM_CONNECTE)
+    finally:
+        reg.fermer()
+    return page(request, "jobroom.html", actif=profil_mod.option("jobroom"), a_saisir=a_saisir,
+                tache_jobroom=tache, connecte_le=connecte_le, a_controler=a_controler,
+                objectif=profil_mod.option(profil_mod.OPTION_OBJECTIFS))
+
+
+@app.post("/jobroom/option")
+def jobroom_option(actif: str = Form("")):
+    try:
+        profil_mod.poser_option("jobroom", actif == "1")
+    except profil_mod.ProfilInvalide as e:
+        return _retour("/jobroom", "Impossible d'activer : %s." % e, False)
+    return _retour("/jobroom", "Preuves Job-Room activées : à chaque candidature marquée envoyée, Job-Room s'ouvre "
+                   "dans le navigateur intégré." if actif == "1" else "Preuves Job-Room désactivées.", True)
+
+
+@app.post("/jobroom/controle")
+def jobroom_controle(empreinte: str = Form("")):
+    """La personne a comparé la ligne de Job-Room avec le détail de l'application."""
+    from .. import preremplissage
+    reg = _reg()
+    try:
+        f = preremplissage.preuve_controlee(reg, reg.resoudre(empreinte) or empreinte) if empreinte else None
+    finally:
+        reg.fermer()
+    if not f:
+        return _retour("/jobroom", "Cette preuve n'attend pas de contrôle.", False)
+    return _retour("/jobroom#controle", "Preuve contrôlée : %s." % f["entreprise"], True)
+
+
+@app.post("/jobroom/saisir")
+def jobroom_saisir(request: Request, empreinte: str = Form(""), retour: str = Form("/jobroom")):
+    """Ouvre Job-Room dans le Chrome de la machine virtuelle et mène à « Navigateur » : la personne s'y
+    connecte, puis l'application saisit les preuves en attente (ou la seule preuve `empreinte`)."""
+    from .. import preremplissage
+    try:
+        preremplissage.lancer_jobroom(empreinte or None)
+    except preremplissage.PreremplissageImpossible as e:
+        return _vers(retour, "/jobroom", "Saisie Job-Room impossible : %s" % e, False)
+    return _vers("/navigateur?site=jobroom", "/", "Job-Room s'ouvre ci-dessous sur sa page de connexion : connecte-toi, "
+                 "la saisie continue ensuite en arrière-plan et un message t'avertit à la fin.", True)
+
+
+@app.get("/postuler/{emp}", response_class=HTMLResponse)
+def postuler_page(request: Request, emp: str):
+    """Vue pleine largeur dans l'application pour vérifier le formulaire rempli par l'IA et cliquer soi-même sur Envoyer."""
+    from .. import agent_claude
+    reg = _reg()
+    try:
+        try:
+            agent_claude.relever(reg)
+        except Exception:
+            pass
+        plein = reg.resoudre(emp) or emp
+        f = reg.get(plein)
+        if not f:
+            return HTMLResponse("Annonce introuvable.", status_code=404)
+        dos = infos_dossier(reg, f)
+        tache_post = agent_claude.vue(agent_claude.derniere_postulation(reg, plein))
+        st_post = agent_claude.statut_postulation(f, dos, tache_post)
+        lien_off = f.get("url_postuler") or f.get("url") or ""
+        compte_portail = comptes.chercher(reg, lien_off) if lien_off else None
+        canal_propose = preremplissage.canal_depuis(lien_off) if lien_off else ""
+    finally:
+        reg.fermer()
+    adresse, erreur = _adresse_ecran_vm(request)
+    return page(
+        request, "postuler.html", f=f, tache_postulation=tache_post, statut_postulation=st_post,
+        compte_portail=compte_portail, canal_propose=canal_propose, depuis_mac=depuis_le_mac(request),
+        avertissement_ia=profil_mod.avertissement_postulation_ia_a_afficher(),
+        adresse=adresse, erreur=erreur,
+    )
 
 
 @app.get("/api/etat")
@@ -1418,16 +1973,47 @@ def api_etat():
 
 @app.get("/connecteurs", response_class=HTMLResponse)
 def connecteurs_page(request: Request):
-    from .. import connecteurs
+    from .. import connecteurs, icloud
     from ..travailleur import client as travailleur
     a_faire = _a_configurer()
+    mac = depuis_le_mac(request)
     # Gmail et Indeed : connecteurs du compte Claude
     return page(request, "connecteurs.html", connecteurs=connecteurs.liste(), roles=connecteurs.ROLES,
                 moteur=etat_ia("claude"), distant=travailleur.distant(), a_configurer=a_faire,
-                etats={c["id"]: c for c in a_faire}, comptes_mail=profil_mod.comptes_courrier())
+                etats={c["id"]: c for c in a_faire}, comptes_mail=profil_mod.comptes_courrier(),
+                icloud=icloud.etat(avec_coffre=mac), depuis_le_mac=mac)
 
 
-@app.post("/connecteurs/apple-mail/comptes")
+@app.post("/connecteurs/icloud/ajouter")
+def connecteurs_icloud_ajouter(request: Request, adresse: str = Form(""), mot_de_passe: str = Form("")):
+    """La boîte iCloud : essayée chez Apple, puis rangée (mot de passe au coffre, adresse au profil) et activée.
+    Seulement depuis l'ordinateur : depuis le téléphone, le mot de passe traverserait le réseau local en clair."""
+    from .. import connecteurs, icloud
+    if not depuis_le_mac(request):
+        return _retour("/connecteurs#icloud", "Le mot de passe pour app se saisit %s uniquement." % hote.libelle("sur"), False)
+    try:
+        msg = icloud.enregistrer(adresse, mot_de_passe)
+    except icloud.IcloudImpossible as e:
+        return _retour("/connecteurs#icloud", "iCloud Mail : %s." % e, False)
+    connecteurs.activer("icloud", True)
+    reg = _reg()
+    try:
+        connecteurs.noter_test(reg, "icloud", True)
+    finally:
+        reg.fermer()
+    return _retour("/connecteurs#icloud", "iCloud Mail : %s." % msg, True)
+
+
+@app.post("/connecteurs/icloud/retirer")
+def connecteurs_icloud_retirer(request: Request):
+    from .. import connecteurs, icloud
+    if not depuis_le_mac(request):
+        return _retour("/connecteurs#icloud", "La boîte iCloud se retire %s uniquement." % hote.libelle("sur"), False)
+    msg = icloud.retirer()
+    connecteurs.activer("icloud", False)
+    return _retour("/connecteurs#icloud", "iCloud Mail : %s." % msg, True)
+
+
 @app.post("/connecteurs/outlook/comptes")
 async def connecteurs_comptes_mail(request: Request):
     form = await request.form()
@@ -1435,11 +2021,10 @@ async def connecteurs_comptes_mail(request: Request):
 
 
 def _connecteurs_comptes_mail(request, form):
-    """Les comptes de Mail où chercher les réponses des employeurs."""
+    """Les comptes d'Outlook où chercher les réponses des employeurs."""
     comptes = profil_mod.poser_comptes_courrier("\n".join(form.getlist("comptes")))
-    msg = "%s : %s." % (hote.libelle("courrier") or "Courrier", "comptes enregistrés" if comptes else "aucun compte choisi")
-    ancre = "outlook" if request.url.path.startswith("/connecteurs/outlook") else "apple-mail"
-    return RedirectResponse("/connecteurs?msg=%s&ok=1#%s" % (quote(msg), ancre), status_code=303)
+    msg = "Outlook : %s." % ("comptes enregistrés" if comptes else "aucun compte choisi")
+    return RedirectResponse("/connecteurs?msg=%s&ok=1#outlook" % quote(msg), status_code=303)
 
 
 _ETAT_IA = {"t": 0.0, "v": None}
@@ -1614,6 +2199,8 @@ GROUPES_REGLAGES = (
         ("/ia", "Fournisseur d'IA", "ia", "L'IA qui note les annonces et écrit tes dossiers."),
         ("/reglages/consommation", "Consommation de l'IA", "consommation", "Les jetons que l'IA a utilisés pour toi, par tâche et par modèle."),
         ("/connecteurs", "Connecteurs", "prise", "Ce que l'application peut lire pour toi : courrier et navigateur."),
+        ("/comptes", "Comptes des plateformes", "cle", "Identifiants créés ou enregistrés sur les portails des employeurs."),
+        ("/jobroom", "Job-Room", "candidatures", "Tes preuves de recherche d'emploi pour l'ORP, saisies dans Job-Room."),
     )),
     ("Application", (
         ("/apparence", "Apparence", "contraste", "Clair, sombre, ou comme ton ordinateur."),
@@ -2106,6 +2693,85 @@ def cles_action(request: Request, nom: str, action: str, cle: str = Form("")):
     return _retour("/sources/linkedin#jeton", msg, ok)
 
 
+@app.get("/comptes", response_class=HTMLResponse)
+def comptes_page(request: Request):
+    mac = depuis_le_mac(request)
+    reg = _reg()
+    try:
+        liste = comptes.lister(reg, avec_etat_trousseau=mac)
+    finally:
+        reg.fermer()
+    return page(request, "comptes.html", comptes=liste, depuis_le_mac=mac,
+                email_defaut=profil_mod.identite().get("email", ""))
+
+
+@app.post("/comptes/ajouter")
+def comptes_ajouter(request: Request, url: str = Form(""), identifiant: str = Form(""),
+                    mot_de_passe: str = Form(""), nom: str = Form("")):
+    if not depuis_le_mac(request):
+        return _retour("/comptes", "Les comptes se gèrent sur ton Mac uniquement.", False)
+    reg = _reg()
+    try:
+        c = comptes.enregistrer(reg, url, identifiant, mot_de_passe=mot_de_passe, nom=nom)
+        msg, ok = "Compte %s enregistré dans le %s." % (c["nom"] or c["hote"], hote.libelle("coffre")), True
+    except comptes.CompteRefuse as e:
+        msg, ok = "Refusé : %s." % e, False
+    finally:
+        reg.fermer()
+    return _retour("/comptes", msg, ok)
+
+
+@app.post("/comptes/{ident}/mot-de-passe")
+def comptes_mot_de_passe(request: Request, ident: int):
+    if not depuis_le_mac(request):
+        return JSONResponse({"erreur": "Accès réservé au Mac."}, status_code=403)
+    reg = _reg()
+    try:
+        c = comptes.lire(reg, ident)
+    finally:
+        reg.fermer()
+    if not c:
+        return JSONResponse({"erreur": "Compte introuvable."}, status_code=404)
+    mdp = comptes.lire_mot_de_passe(c["hote"])
+    if not mdp:
+        return JSONResponse({"erreur": "Mot de passe absent du trousseau."}, status_code=404)
+    return JSONResponse({"mot_de_passe": mdp})
+
+
+@app.post("/comptes/{ident}/connecter")
+def comptes_connecter(request: Request, ident: int):
+    from .. import agent_claude
+    if not depuis_le_mac(request):
+        return _retour("/comptes", "La reconnexion ne s'ouvre que sur ton Mac.", False)
+    reg = _reg()
+    try:
+        agent_claude.lancer_reconnexion(reg, ident)
+    except agent_claude.LancementImpossible as e:
+        return _retour("/comptes", "Reconnexion impossible : %s." % e, False)
+    finally:
+        reg.fermer()
+    return RedirectResponse("/navigateur?compte=%d&msg=%s&ok=1" % (
+        ident, quote("Connexion au portail lancée dans le navigateur intégré.")
+    ), status_code=303)
+
+
+@app.post("/comptes/{ident}/retirer")
+def comptes_retirer(request: Request, ident: int, confirmer: str = Form("")):
+    if not depuis_le_mac(request):
+        return _retour("/comptes", "Les comptes se gèrent sur ton Mac uniquement.", False)
+    if confirmer != "1":
+        return RedirectResponse("/comptes", status_code=303)
+    reg = _reg()
+    try:
+        c = comptes.retirer(reg, ident)
+        msg, ok = "Compte %s retiré du trousseau." % (c["nom"] or c["hote"]), True
+    except comptes.CompteRefuse as e:
+        msg, ok = "Refusé : %s." % e, False
+    finally:
+        reg.fermer()
+    return _retour("/comptes", msg, ok)
+
+
 # --- Profil : l'assistant de configuration ----------------------------------------
 
 
@@ -2236,24 +2902,60 @@ def _demarrage_vm():
         return None
 
 
-def _vm_eteinte():
-    """Vrai si, en mode distant, la VM existe mais est arrêtée et que rien ne la démarre."""
+_VM_ETEINTE = {"lu": 0.0, "valeur": False}
+
+
+def _vm_eteinte(frais=False):
+    """Vrai si, en mode distant, la VM existe mais est arrêtée et que rien ne la démarre. Chaque page le
+    demande (bandeau) et l'hyperviseur met un moment à répondre : relu au plus toutes les 10 s, sauf `frais`."""
+    import time
     from .. import vm
     from ..travailleur import client as travailleur
     if not travailleur.distant():
         return False
-    try:
-        return vm.eteinte()
-    except Exception:
-        return False
+    if frais or time.monotonic() - _VM_ETEINTE["lu"] > 10:
+        try:
+            _VM_ETEINTE["valeur"] = bool(vm.eteinte())
+        except Exception:
+            _VM_ETEINTE["valeur"] = False
+        _VM_ETEINTE["lu"] = time.monotonic()
+    return _VM_ETEINTE["valeur"]
+
+
+def _etat_vm(frais=False):
+    """Ce qui empêche l'IA et le navigateur de marcher, ou None si la VM tourne (ou hors du mode distant) :
+    l'avancement de `vm.avancement` avec `etat` « demarre » (en cours), « echec » (le dernier démarrage a
+    échoué) ou « arretee » (arrêtée depuis, rien ne la démarre). Bandeau des pages et connexion à l'IA."""
+    a = _demarrage_vm()
+    if a and a["en_cours"]:
+        return dict(a, etat="demarre")
+    if a and a["erreur"]:
+        return dict(a, etat="echec")
+    if _vm_eteinte(frais=True) if frais else _vm_eteinte():
+        return dict(a or {}, etat="arretee")
+    return None
+
+
+def message_vm(e):
+    """Pourquoi la connexion à l'IA attend (modale, bouton grisé) : la VM n'est pas prête."""
+    if e["etat"] == "demarre":
+        return ("la machine virtuelle démarre encore (%d %%) : tu pourras te connecter dans environ %d min"
+                % (e["pourcentage"], e["reste_min"]))
+    return ("ton IA se connecte dans la machine virtuelle, qui ne tourne pas : relance-la depuis le bandeau en "
+            "haut de la page, puis reviens ici")
+
+
+tpl.env.globals["message_vm"] = message_vm
 
 
 @app.get("/api/demarrage")
 def api_demarrage():
-    """Lu toutes les quelques secondes par l'écran de démarrage et le bandeau des pages."""
+    """Lu toutes les quelques secondes par l'écran de démarrage et le bandeau des pages ; `etat_vm` : ce qui
+    empêche encore l'IA de marcher (`_etat_vm`), ou None."""
     a = _demarrage_vm()
-    return a or {"en_cours": False, "fini": True, "erreur": None, "pourcentage": 100, "etapes": [],
-                 "detail": None, "reste_min": 0, "premiere": False}
+    e = _etat_vm()
+    return dict(a or {"en_cours": False, "fini": True, "erreur": None, "pourcentage": 100, "etapes": [],
+                      "detail": None, "reste_min": 0, "premiere": False}, etat_vm=e["etat"] if e else None)
 
 
 @app.get("/demarrage", response_class=HTMLResponse)
@@ -2309,7 +3011,7 @@ async def demarrage_redemarrer_ordinateur():
         return RedirectResponse("/demarrage?msg=" + quote("Redémarrage impossible : %s" % e), status_code=303)
     if not fait:
         return RedirectResponse("/demarrage", status_code=303)
-    return RedirectResponse("/demarrage?msg=" + quote("%s redémarre. Piston se rouvrira tout seul." % hote.libelle("le").capitalize()),
+    return RedirectResponse("/demarrage?msg=" + quote("%s redémarre. Piston se rouvrira ensuite ; sinon, ouvre-le comme d'habitude." % hote.libelle("le").capitalize()),
                             status_code=303)
 
 
@@ -2319,9 +3021,8 @@ async def demarrage_redemarrer_ordinateur():
 ORDRE_ACCUEIL = ["recherche", "sources", "ia", "offres"]
 
 
-# « Tes intitulés de poste » : la civilité du profil (identite.civilite), dite par ce qu'elle change dans le CV.
-CIVILITES_ACCUEIL = (("Madame", "Au féminin"), ("Monsieur", "Au masculin"), ("Mx", "Forme neutre"),
-                     ("", "Ne pas préciser"))
+# « Civilité » : le même champ que le profil (identite.civilite), avec les mêmes choix.
+CIVILITES_ACCUEIL = tuple((c, c) for c in profil_mod.CIVILITES) + (("", "Ne pas préciser"),)
 
 
 def _recherche_faite(p=None):
@@ -2379,8 +3080,9 @@ def bienvenue_recherche(request: Request):
     p = profil_mod.charger()
     o = profil_mod.objectifs_rythme()
     return _page_accueil(request, "recherche", objectifs=profil_mod.OBJECTIFS, objectif=profil_mod.objectif(p),
-                         civilite=profil_mod.identite(p).get("civilite") or "", civilites=CIVILITES_ACCUEIL,
+                         civilite=profil_mod.identite(p).get("civilite") or "", civilites=CIVILITES_ACCUEIL, aide_civilite=profil_mod.AIDE_CIVILITE,
                          rythme="oui" if any(o.values()) else "non", semaine=o["semaine"] or "", mois=o["mois"] or "",
+                         jobroom=profil_mod.option("jobroom", p),
                          poste=next((x["intitule"] for x in profil_mod.postes_saisis(p)), ""),
                          cantons_choisis=profil_mod.lire(p, "recherche.cantons") or [],
                          cantons=pays.CANTONS, romands=pays.CANTONS_ROMANDS)
@@ -2398,15 +3100,17 @@ def _bienvenue_recherche_enregistrer(request, form):
     semaine, mois = (str(form.get(c) or "").strip() for c in profil_mod.OBJECTIFS_RYTHME)
     choix = form.get("rythme")
     rythme = None if choix is None else (semaine, mois) if choix == "oui" else ("", "")
+    # La case Job-Room n'existe qu'avec l'objectif : « non » l'éteint, quelle que soit la case.
+    jobroom = None if choix is None else choix == "oui" and form.get("jobroom") == "1"
     try:
         if choix == "oui" and not (semaine.strip("0") or mois.strip("0")):
             raise profil_mod.ProfilInvalide("un nombre de postulations par semaine ou par mois")
         profil_mod.enregistrer_recherche(form.get("objectif"), form.get("poste"), form.getlist("cantons"), rythme,
-                                         form.get("civilite"))
+                                         form.get("civilite"), jobroom)
     except profil_mod.ProfilInvalide as e:
         return _page_accueil(request, "recherche", objectifs=profil_mod.OBJECTIFS, objectif=form.get("objectif") or "fixe",
-                             civilite=form.get("civilite") or "", civilites=CIVILITES_ACCUEIL,
-                             rythme=choix or "non", semaine=semaine, mois=mois,
+                             civilite=form.get("civilite") or "", civilites=CIVILITES_ACCUEIL, aide_civilite=profil_mod.AIDE_CIVILITE,
+                             rythme=choix or "non", semaine=semaine, mois=mois, jobroom=bool(jobroom),
                              poste=form.get("poste") or "", cantons_choisis=form.getlist("cantons"),
                              cantons=pays.CANTONS, romands=pays.CANTONS_ROMANDS,
                              msg="À compléter : %s." % str(e).removeprefix("à choisir : "), ok=False)
@@ -2491,11 +3195,10 @@ def ia_connexion_demarrer(fournisseur: str, nouvelle: bool = False):
     from .. import connexion_ia
     if fournisseur not in {f["id"] for f in moteur_mod.FOURNISSEURS}:
         return JSONResponse({"etat": "echec", "message": "fournisseur inconnu"}, status_code=404)
-    a = _demarrage_vm()
-    if a and a["en_cours"]:                       # la connexion se fait dans la VM : elle doit être prête
-        return JSONResponse({"etat": "echec", "message": "la machine virtuelle démarre encore (%d %%) : tu pourras "
-                             "te connecter dans environ %d min" % (a["pourcentage"], a["reste_min"])}, status_code=409)
-    if _vm_eteinte():                             # arrêtée entre-temps : l'application la rallume elle-même
+    e = _etat_vm(frais=True)                      # la connexion se fait dans la VM : elle doit tourner
+    if e and e["etat"] != "arretee":              # (le bouton est grisé : ceci couvre une page restée ouverte)
+        return JSONResponse({"etat": "echec", "message": message_vm(e)}, status_code=409)
+    if e:                                         # arrêtée entre-temps : l'application la rallume elle-même
         from .. import vm
         vm.demarrer_en_arriere_plan()
         return JSONResponse({"etat": "echec", "message": "la machine virtuelle était arrêtée : elle redémarre "
@@ -2537,8 +3240,7 @@ def ia_connexion_annuler(tentative: str = Form("")):
 
 
 # La page « Fonctions » (fonctions.html) n'est pas dans la version 1 : son adresse, et celle de l'ancienne
-# page « Interface et objectifs », mènent aux réglages. Sa seule option (preuves Job-Room) est coupée
-# (profil.HORS_VERSION).
+# page « Interface et objectifs », mènent aux réglages. Sa seule option (preuves Job-Room) a sa page, /jobroom.
 @app.get("/fonctions")
 @app.get("/interface")
 def fonctions_page():
@@ -3015,7 +3717,8 @@ async def action(request: Request):
 def _action(request, form):
     emp, type_ = form.get("empreinte", ""), form.get("type", "")
     retour = retour_sur(form.get("retour"))
-    donnees = {k: form.get(k) for k in ("note", "date", "canal", "motif", "prochaine", "jours") if form.get(k)}
+    donnees = {k: form.get(k) for k in ("note", "date", "canal", "motif", "prochaine", "jours", "entreprise", "rue",
+                                     "numero", "npa", "ville") if form.get(k)}
     donnees["raisons"] = form.getlist("raisons")
     en_json = "application/json" in request.headers.get("accept", "")
     p = profil_mod.charger()
@@ -3031,7 +3734,7 @@ def _action(request, form):
         if en_json:
             return JSONResponse({"ok": False, "msg": msg})
         return _vers(retour.split("#")[0], "/", msg, False)
-    reg = _reg()
+    reg, jobroom_ouvert = _reg(), False
     try:
         msg, ok = actions.appliquer(reg, emp, type_, donnees), True
         if type_ == "postuler":
@@ -3040,20 +3743,35 @@ def _action(request, form):
         if type_ == "candidature":
             dossier.mettre_a_date(reg, emp)        # la lettre prend la date d'envoi, et la garde
             from .. import agent_claude
-            if agent_claude.apres_envoi(reg, emp):
-                msg += " · preuve Job-Room : %s s'en occupe (connecte-toi si Chrome le demande)" % nom_ia()
+            tache = agent_claude.apres_envoi(reg, emp)
+            etat = (agent_claude.lire(reg, tache) or {}).get("etat") if tache else None
+            if etat == "en_file":
+                msg += " · preuve Job-Room : la saisie attend que le navigateur se libère"
+            elif etat in ("en_cours", "connexion"):
+                msg += (" · Job-Room s'ouvre ci-dessous sur sa page de connexion : connecte-toi, la saisie continue "
+                        "en arrière-plan et un message t'avertit à la fin")
+                jobroom_ouvert = True
+            elif profil_mod.option("jobroom"):
+                msg += " · preuve Job-Room à saisir : « Saisir dans Job-Room » sur Aujourd'hui"
+        produit = False
         if type_ == "go" and not (reg.get(emp) or {}).get("cv_genere"):
             try:
-                dossier.produire_en_tache(emp, reg)     # le dossier démarre tout de suite
-                msg += " · dossier en préparation (quelques minutes, notification à la fin)"
+                dossier.produire_en_tache(emp, reg)     # le dossier démarre tout de suite (et cherche l'adresse)
+                msg += " · dossier en file d'attente : il se prépare dès que l'IA est prête (notification à la fin)"
+                produit = True
             except evaluation.EvaluationImpossible as e:
                 msg += " · dossier impossible : %s" % e        # le Go, lui, est enregistré
+        if type_ == "go" and not produit:
+            from .. import adresses
+            adresses.renseigner_en_tache(emp)           # l'adresse de l'employeur, pour la lettre
     except actions.ActionRefusee as e:
         msg, ok = "Refusé : %s" % e, False
     finally:
         reg.fermer()
     if en_json:
         return JSONResponse({"ok": ok, "msg": msg})
+    if jobroom_ouvert:                          # la connexion à Job-Room se fait tout de suite, dans « Navigateur »
+        return _vers("/navigateur?site=jobroom", "/", msg, True)
     base, _, ancre = retour.partition("#")
     sep = "&" if "?" in base else "?"
     return RedirectResponse("%s%smsg=%s&ok=%d%s" % (base, sep, quote(msg), int(ok),

@@ -91,6 +91,37 @@ def test_volet_notifications_cookie_et_focus(navigateur, reg, tmp_path, monkeypa
             context.close()
 
 
+def test_info_du_salaire_sous_son_icone(navigateur, reg, tmp_path, monkeypatch):
+    """Chiffres d'une évaluation sur trois colonnes ; l'icône « info » du salaire ouvre son détail sous elle,
+    dans la fenêtre, et Échap le ferme. Sous 640 px, le détail monte du bas de l'écran."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        for largeur in (1280, 390):
+            context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton, viewport=(largeur, 844),
+                                                     reduced_motion="reduce")      # mesure sans animation
+            try:
+                page.goto(f"{srv.url}/annonce/{srv.donnees['a1']}?onglet=adequation", wait_until="networkidle")
+                chiffres = page.locator(".chiffres.trois").first
+                colonnes = chiffres.evaluate("e => getComputedStyle(e).gridTemplateColumns.split(' ').length")
+                assert colonnes == 3
+                icone = chiffres.locator(".info-chiffre")
+                info = page.locator(".bulle-info").first
+                expect(info).to_be_hidden()
+                icone.click()
+                expect(info).to_be_visible()
+                assert "CHF brut par an à 100 %" in info.inner_text()
+                b, i = icone.bounding_box(), info.bounding_box()
+                assert i["x"] >= 0 and i["x"] + i["width"] <= largeur
+                if largeur > 640:
+                    assert i["y"] >= b["y"] + b["height"]          # sous l'icône
+                else:
+                    assert abs(i["y"] + i["height"] - 844) < 2      # en bas de l'écran
+                page.keyboard.press("Escape")
+                expect(info).to_be_hidden()
+                assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+            finally:
+                context.close()
+
+
 def test_pile_de_tri_clavier_boutons_glisser_et_erreur(navigateur, reg, tmp_path, monkeypatch):
     """Éprouve `tri.js` : reprise après erreur serveur 500, clavier, glisser, boutons, raisons et bilan final."""
     with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
@@ -344,6 +375,45 @@ def test_filtres_offres_et_etats_vides(navigateur, reg, tmp_path, monkeypatch):
             context.close()
 
 
+def test_filtres_candidatures_recherche_statut_et_ordre(navigateur, reg, tmp_path, monkeypatch):
+    """Éprouve les filtres de /candidatures : l'ordre et le statut s'appliquent au choix, la recherche à Entrée."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/candidatures", wait_until="networkidle")
+            assert page.locator("h2", has_text="En cours").count() == 1
+
+            # L'ordre : une liste HTML sans saisie, le choix recharge la page triée, les sections restent
+            ordre = page.locator("form[data-filtre-auto] .liste-recherche").filter(has=page.locator('select[name="tri"]'))
+            expect(ordre.locator("select")).to_be_hidden()
+            ordre.locator('input[role="combobox"]').click()
+            with page.expect_navigation():
+                ordre.locator('[role="option"]', has_text="Par entreprise").click()
+            assert "tri=entreprise" in page.url and page.locator("h2", has_text="En cours").count() == 1
+
+            # Le statut : une seule liste, l'ordre choisi est gardé
+            statut = page.locator("form[data-filtre-auto] .liste-recherche").filter(has=page.locator('select[name="statut"]'))
+            statut.locator('input[role="combobox"]').click()
+            with page.expect_navigation():
+                statut.locator('[role="option"]', has_text="Entretien").click()
+            assert "statut=entretien" in page.url and "tri=entreprise" in page.url
+            assert "Romandie Services SA" in page.content() and "Vaudoise Numérique SA" not in page.content()
+            assert page.locator("h2", has_text="En cours").count() == 0
+
+            # La recherche, à Entrée ; rien trouvé : l'état vide et son retour à toute la liste
+            champ_q = page.locator('form[data-filtre-auto] input[name="q"]')
+            champ_q.fill("aucune-candidature-correspondante")
+            with page.expect_navigation():
+                champ_q.press("Enter")
+            assert "Aucun résultat" in page.content()
+            with page.expect_navigation():
+                page.locator("a.bouton.go", has_text="Tout afficher").click()
+            assert "Vaudoise Numérique SA" in page.content() and "Romandie Services SA" in page.content()
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"]
+        finally:
+            context.close()
+
+
 def test_validation_url_et_divulgation_progressive(navigateur, reg, tmp_path, monkeypatch):
     """Éprouve `form[data-vide-desactive]`, `[data-format="url"]` et `[data-afficher]`/`[data-afficher-si]`."""
     with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
@@ -382,13 +452,43 @@ def test_modales_ajout_et_confirmation(navigateur, reg, tmp_path, monkeypatch):
     with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
         context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
         try:
-            # 1. Modale d'ajout sur /offres : ouverture, Annuler, Échap
+            # 1. Menu « Ajouter » sur /offres : il déplie « Une annonce » et « Candidature spontanée » ; Échap et un
+            #    clic à côté le referment ; chaque choix ouvre sa modale, que « Annuler » referme.
             page.goto(f"{srv.url}/offres", wait_until="networkidle")
-            page.locator('[data-ouvrir-modale="ajout-annonce"]').first.click()
+            menu = page.locator("[data-menu-ajout]").first
+            declencheur, panneau = menu.locator(".bouton-ajout"), menu.locator(".panneau-menu")
+            expect(panneau).to_be_hidden()
+            declencheur.click()
+            expect(panneau).to_be_visible()
+            expect(declencheur).to_have_attribute("aria-expanded", "true")
+            page.keyboard.press("Escape")
+            expect(panneau).to_be_hidden()
+            expect(declencheur).to_be_focused()
+            declencheur.click()
+            page.locator("h1").first.click()
+            expect(panneau).to_be_hidden()
+            declencheur.click()
+            panneau.locator('[data-ouvrir-modale="ajout-annonce"]').click()
+            expect(panneau).to_be_hidden()
             modale = page.locator("dialog#ajout-annonce")
             expect(modale).to_be_visible()
             modale.locator("[data-fermer-modale]").click()
             expect(modale).to_be_hidden()
+            declencheur.click()
+            panneau.locator('[data-ouvrir-modale="ajout-spontanee"]').click()
+            spont = page.locator("dialog#ajout-spontanee")
+            expect(spont).to_be_visible()
+            envoi = spont.locator("button.go")
+            expect(envoi).to_be_disabled()                     # employeur et poste visé obligatoires
+            spont.locator('input[name="entreprise"]').fill("Exemple SA")
+            expect(envoi).to_be_disabled()
+            spont.locator('input[name="poste"]').fill("Analyste")
+            expect(envoi).to_be_enabled()
+            spont.locator('input[name="site"]').fill("exemple")
+            expect(envoi).to_be_disabled()                     # lien incomplet
+            spont.locator('input[name="site"]').fill("")
+            spont.locator("[data-fermer-modale]").click()
+            expect(spont).to_be_hidden()
 
             # 2. Modale d'import puis modale de confirmation destructrice sur /reglages/parcours
             page.goto(f"{srv.url}/reglages/parcours", wait_until="networkidle")
@@ -672,9 +772,15 @@ SELECTIONNER_JS = """([selecteur, debut, fin]) => {
 }"""
 
 
+# Le texte surligné comme passage d'une retouche (API des surlignages), ou None.
+SURLIGNE_JS = """() => { const h = CSS.highlights.get("passage-retouche");
+  return h && h.size ? [...h].map(r => r.toString()).join(" ") : null; }"""
+
+
 def test_commenter_un_passage_selectionne_dans_l_apercu(navigateur, reg, tmp_path, monkeypatch):
     """Sélectionner du texte dans l'aperçu PDF (calque de texte) ou Word (cadre) fait paraître « Commenter » ;
-    la modale reprend le passage, et le commentaire rejoint le brouillon de la pièce."""
+    la modale reprend le passage, et le commentaire rejoint la file : une bulle le marque sur l'aperçu, à la
+    hauteur du passage, et ouvre son fil ; un commentaire général reste en carte sous l'aperçu."""
     with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
         context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
         try:
@@ -709,6 +815,46 @@ def test_commenter_un_passage_selectionne_dans_l_apercu(navigateur, reg, tmp_pat
             expect(attente.last.locator(".citation-commentaire")).to_have_text("Directrice Produit")
             expect(page.locator("[data-suivi-retouches]")).to_have_count(1)        # la page suit la file
 
+            # Une bulle par retouche sur un passage du CV (le résultat à valider, deux commentaires), à la hauteur
+            # de sa ligne ; le commentaire général reste seul en carte sous l'aperçu
+            nouveau = attente.last.get_attribute("id")
+            bulles = page.locator(".bulle-retouche")
+            expect(bulles).to_have_count(3)
+            expect(page.locator(".file-retouches > .carte-retouche:visible")).to_have_count(1)
+            expect(page.locator(".file-retouches > .carte-retouche:visible .texte-commentaire")).to_have_text(
+                "Plus court : les recruteurs lisent vite")
+            bulle = page.locator(f'.bulle-retouche[popovertarget="{nouveau}"]')
+            ligne_boite, bulle_boite = ligne.bounding_box(), bulle.bounding_box()
+            assert abs((bulle_boite["y"] + bulle_boite["height"] / 2) - (ligne_boite["y"] + ligne_boite["height"] / 2)) < 12
+            assert bulle_boite["x"] > image["x"] + image["width"] / 2                # au bord droit de la page
+            # Les deux bulles de la même ligne ne se recouvrent pas
+            deux = [b.bounding_box() for b in page.locator(".bulle-retouche:not(.en-attente)").all()]
+            autre = page.locator(".bulle-retouche.en-attente").all()
+            boites = deux + [b.bounding_box() for b in autre]
+            meme_ligne = [b for b in boites if abs(b["y"] - boites[0]["y"]) < 5]
+            xs = sorted(b["x"] for b in meme_ligne)
+            assert all(x2 - x1 >= meme_ligne[0]["width"] for x1, x2 in zip(xs, xs[1:]))
+            # Survoler la bulle surligne son passage, au caractère près ; la quitter l'efface
+            fil = page.locator(f"#{nouveau}")
+            expect(fil).to_be_hidden()
+            bulle.hover()
+            assert page.evaluate(SURLIGNE_JS) == "Directrice Produit"
+            page.mouse.move(0, 0)
+            assert page.evaluate(SURLIGNE_JS) is None
+            # La bulle ouvre le fil à côté d'elle et surligne le passage tant qu'il est ouvert ; Échap le ferme
+            bulle.click()
+            expect(fil).to_be_visible()
+            expect(fil.locator(".texte-commentaire")).to_have_text("Mets plutôt l'intitulé de l'annonce")
+            page.mouse.move(0, 0)
+            assert page.evaluate(SURLIGNE_JS) == "Directrice Produit"
+            fil_boite = fil.bounding_box()
+            assert fil_boite["x"] >= 0 and fil_boite["x"] + fil_boite["width"] <= page.viewport_size["width"]
+            if captures:
+                page.screenshot(path=str(captures / "fil_retouche_bulle.png"))
+            page.keyboard.press("Escape")
+            expect(fil).to_be_hidden()
+            page.wait_for_function(f"({SURLIGNE_JS})() === null")       # l'événement de fermeture suit
+
             # Cliquer ailleurs ou Échap cache le bouton
             page.evaluate(SELECTIONNER_JS, ['.calque-texte span:nth-child(1)', 0, 7])
             expect(bouton).to_be_visible()
@@ -719,7 +865,7 @@ def test_commenter_un_passage_selectionne_dans_l_apercu(navigateur, reg, tmp_pat
             from jobsearch import retouches
             premier = retouches.file_affichee(retouches.du_dossier(reg, emp))["attente"][0]["id"]
             retouches.suivante(reg, emp)
-            expect(page.locator(".carte-retouche[aria-busy=true] .spinner")).to_be_visible(timeout=12000)
+            expect(page.locator(".bulle-retouche.en-cours .spinner")).to_be_visible(timeout=12000)   # sur sa bulle
             expect(page.locator(".carte-retouche.en-attente")).to_have_count(2)
             reg.cx.execute("UPDATE retouches SET etat='a_valider', fini_le=?, resume='Fait.', version_avant='x' WHERE id=?",
                            (retouches.maintenant(), premier))
@@ -727,10 +873,18 @@ def test_commenter_un_passage_selectionne_dans_l_apercu(navigateur, reg, tmp_pat
             reg.commit()
             tete = page.locator(".file-retouches > .carte-retouche").first
             expect(tete).to_have_id(f"retouche-{premier}", timeout=12000)
-            expect(tete.locator("[data-non-lu]")).to_be_visible()
+            expect(tete.locator("[data-non-lu]")).to_have_count(1)            # le fil est fermé : la pilule y attend
             expect(tete).to_have_class("carte carte-retouche non-lue")
-            tete.locator("summary").click()
+            # Le fil s'ouvre déplié depuis sa bulle, pleine tant qu'il reste à trancher : le résultat est lu
+            bulle = page.locator(f'.bulle-retouche[popovertarget="retouche-{premier}"]')
+            expect(bulle).to_have_class("bulle-retouche a-voir")
+            bulle.click()
+            expect(tete.locator("details.detail-retouche")).to_have_attribute("open", "")
+            expect(tete.locator("button[name=decision][value=garder]")).to_be_visible()
             expect(tete.locator("[data-non-lu]")).to_have_count(0)
+            expect(bulle).to_have_class("bulle-retouche a-voir")
+            tete.locator(".fermer-fil").click()
+            expect(tete).to_be_hidden()
             for _ in range(20):                                            # la lecture part en arrière-plan
                 if retouches.lire(reg, premier)["lu_le"]:
                     break
@@ -761,6 +915,178 @@ def test_commenter_un_passage_selectionne_dans_l_apercu(navigateur, reg, tmp_pat
             bouton.click()
             expect(page.locator("#modale-commentaire [data-commentaire-citation]")).to_have_text("Directrice Produit")
             assert page.locator("#modale-commentaire [data-commentaire-piece]").input_value() == "cv"
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"], erreurs
+        finally:
+            context.close()
+
+
+def test_modifier_le_cv_a_la_main(navigateur, reg, tmp_path, monkeypatch):
+    """Un onglet par document et un seul « Télécharger » ; le CV s'affiche dans l'éditeur et s'écrit directement :
+    chaque modification s'enregistre seule (les lignes non touchées telles quelles), Entrée ajoute une puce, « Gras »
+    met en gras ; ce qui reste à enregistrer part quand on quitte la page ; « Retravailler avec l'IA » confie le
+    paragraphe à la file des retouches."""
+    import time
+    from jobsearch import dossier, retouches
+    from jobsearch.web import app as appmod
+    monkeypatch.setattr(dossier, "rendre_plus_tard", lambda emp, delai=None: None)   # Word et PDF : hors sujet ici
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            emp = srv.donnees["retenue"]
+            cv_md = tmp_path / "dossiers" / "arc-lemanique-tech" / "CV.md"
+            avant = cv_md.read_text(encoding="utf-8")
+
+            def a_la_fin(locator):                 # le curseur en fin de paragraphe (Fin ne le fait pas sur Mac)
+                locator.click()
+                locator.evaluate("""el => { const r = el.ownerDocument.createRange(); r.selectNodeContents(el);
+                  r.collapse(false); const s = el.ownerDocument.getSelection(); s.removeAllRanges(); s.addRange(r); }""")
+
+            def cv_devient(attendu):
+                for _ in range(50):
+                    if cv_md.read_text(encoding="utf-8") == attendu:
+                        return
+                    time.sleep(0.1)
+                assert cv_md.read_text(encoding="utf-8") == attendu
+
+            page.goto(f"{srv.url}/annonce/{emp}?onglet=dossier", wait_until="networkidle")
+            onglets = page.locator(".onglets-docs a")
+            expect(onglets).to_have_text(["CV", "Lettre de motivation"])
+            expect(onglets.first).to_have_attribute("aria-current", "page")
+            expect(page.get_by_text("Plein écran")).to_have_count(0)
+            telecharger = page.locator(".actions-documents .bouton-ajout")
+            expect(telecharger).to_have_text("Télécharger")
+            telecharger.click()
+            expect(page.locator("#menu-telecharger .element-menu")).to_have_text(["PDF", "Word (.docx)", "Tout le dossier (.zip)"])
+            page.keyboard.press("Escape")
+
+            # Le CV s'écrit directement, sans mode à ouvrir ; chaque modification s'enregistre seule
+            cadre = page.frame_locator("iframe[data-editeur]")
+            puce = cadre.locator("li").first
+            expect(puce).to_have_text("Piloté la stratégie produit d'une équipe de six personnes")
+            hauteur = page.locator("iframe[data-editeur]").bounding_box()["height"]
+            contenu = cadre.locator("body").evaluate("b => b.getBoundingClientRect().height")
+            assert abs(hauteur - contenu) < 2, (hauteur, contenu)      # le cadre à la hauteur de la page, sans vide
+            a_la_fin(puce)
+            page.keyboard.type(" et du design")
+            etat = page.locator("[data-etat-edition]")
+            expect(etat).to_have_text("Enregistré", timeout=8000)
+            un = avant.replace("six personnes\n", "six personnes et du design\n")
+            cv_devient(un)
+            page.keyboard.press("Enter")
+            page.keyboard.type("Lancé deux produits")
+            expect(cadre.locator("li")).to_have_count(2)
+            # Gras : le mot sélectionné
+            cadre.locator("li").last.evaluate("""li => { const r = li.ownerDocument.createRange(); const t = li.firstChild;
+              r.setStart(t, 0); r.setEnd(t, 5); const s = li.ownerDocument.getSelection(); s.removeAllRanges(); s.addRange(r); }""")
+            gras = page.locator("[data-gras]")
+            gras.click()
+            expect(gras).to_have_attribute("aria-pressed", "true")
+            expect(etat).to_have_text("Enregistré", timeout=8000)
+            deux = un.replace("et du design\n", "et du design\n- **Lancé** deux produits\n")
+            cv_devient(deux)
+            captures = dossier_captures()
+            if captures:
+                page.screenshot(path=str(captures / "editeur_cv.png"), full_page=True)
+            [manuelle] = [r for r in retouches.du_dossier(reg, emp) if r["etat"] == "manuelle"]
+            assert manuelle["resume"] == "2 lignes changées"                  # une séance, une entrée
+
+            # Quitter la page juste après avoir écrit : ce qui reste part quand même
+            a_la_fin(cadre.locator("li").last)
+            page.keyboard.type(" en 2024")
+            page.locator(".onglets-docs a", has_text="Lettre de motivation").click()
+            page.wait_for_url("**doc=lettre**")
+            cv_devient(deux.replace("deux produits\n", "deux produits en 2024\n"))
+
+            # Retravailler avec l'IA le paragraphe où l'on écrit : sans consigne, il part dans la file
+            page.goto(f"{srv.url}/annonce/{emp}?onglet=dossier", wait_until="networkidle")
+            cadre.locator("li").last.click()
+            retravailler = page.locator("[data-retravailler]")
+            expect(retravailler).to_be_enabled()
+            retravailler.click()
+            modale = page.locator("#modale-retravailler")
+            expect(modale).to_be_visible()
+            expect(modale.locator("[data-retravailler-citation]")).to_have_text("Lancé deux produits en 2024")
+            with page.expect_navigation():
+                modale.locator("button.go").click()
+            expect(page.locator("[data-flash-message]")).to_contain_text("Paragraphe confié à l'IA")
+            attente = retouches.file_affichee(retouches.du_dossier(reg, emp))["attente"]
+            assert attente[-1]["commentaires"] == [{"passage": "Lancé deux produits en 2024", "texte": appmod.RETRAVAILLER}]
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"], erreurs
+        finally:
+            context.close()
+
+
+def test_bulle_surligne_son_passage_dans_l_editeur(navigateur, reg, tmp_path, monkeypatch):
+    """Dans l'éditeur du CV (le Word dans son cadre), survoler une bulle surligne son passage, au caractère près,
+    sans toucher au document : rien ne s'enregistre ; son fil ouvert le garde surligné."""
+    from jobsearch import dossier, retouches
+    monkeypatch.setattr(dossier, "rendre_plus_tard", lambda emp, delai=None: None)
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        emp = srv.donnees["retenue"]
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            cv_md = tmp_path / "dossiers" / "arc-lemanique-tech" / "CV.md"
+            avant = cv_md.read_text(encoding="utf-8")
+            page.goto(f"{srv.url}/annonce/{emp}?onglet=dossier", wait_until="networkidle")
+            cadre = page.locator("iframe[data-editeur]")
+            bulles = page.locator(".apercu-edition .bulle-retouche")
+            expect(bulles.first).to_be_visible()
+            surligne = lambda: cadre.evaluate("f => (" + SURLIGNE_JS.replace("CSS.", "f.contentWindow.CSS.") + ")()")
+            for bulle in bulles.all():
+                carte = page.locator("#" + bulle.get_attribute("popovertarget"))
+                passages = json.loads(carte.get_attribute("data-passages"))
+                bulle.hover()
+                texte = surligne()
+                assert texte and any(texte in p for p in passages), (texte, passages)
+                # Sur la page, à la hauteur de sa bulle
+                haut = cadre.evaluate("""f => { const h = f.contentWindow.CSS.highlights.get("passage-retouche");
+                  return [...h][0].getBoundingClientRect().top + f.getBoundingClientRect().top; }""")
+                b = bulle.bounding_box()
+                assert abs(haut - (b["y"] + b["height"] / 2)) < 40, (haut, b)
+                page.mouse.move(0, 0)
+                assert surligne() is None
+                bulle.click()
+                expect(carte).to_be_visible()
+                page.mouse.move(0, 0)
+                assert surligne() == texte
+                captures = dossier_captures()
+                if captures:
+                    page.screenshot(path=str(captures / "surlignage_editeur.png"))
+                page.keyboard.press("Escape")
+                expect(carte).to_be_hidden()
+                page.wait_for_timeout(100)                                    # l'événement de fermeture suit
+                assert surligne() is None
+            # La règle du surlignage est ajoutée au cadre, sans rien changer au document
+            assert cadre.evaluate("f => !!f.contentDocument.getElementById('surlignage-retouche')")
+            assert cadre.evaluate("f => f.contentDocument.querySelectorAll('.passage-marque').length") == 0
+            page.wait_for_timeout(1500)
+            assert page.locator("[data-etat-edition]").text_content() == "Enregistré automatiquement"
+            assert cv_md.read_text(encoding="utf-8") == avant
+            assert not [r for r in retouches.du_dossier(reg, emp) if r["etat"] == "manuelle"]
+            assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"], erreurs
+        finally:
+            context.close()
+
+
+def test_fil_d_une_bulle_visible_quand_aucune_carte_ne_reste(navigateur, reg, tmp_path, monkeypatch):
+    """Toutes les retouches ont leur bulle : la liste sous l'aperçu est vide, et le fil ouvert depuis une bulle se
+    voit quand même (il y reste rangé : la masquer le masquait)."""
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        emp = srv.donnees["retenue"]
+        reg.cx.execute("DELETE FROM retouches WHERE empreinte=? AND COALESCE(passage, '') = '' AND etat='en_attente'", (emp,))
+        reg.commit()
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/annonce/{emp}?onglet=dossier&doc=CV.pdf", wait_until="networkidle")
+            expect(page.locator(".bulle-retouche")).to_have_count(2)
+            expect(page.locator(".file-retouches > .carte-retouche:visible")).to_have_count(0)
+            for bulle in page.locator(".bulle-retouche").all():
+                bulle.click()
+                fil = page.locator("#" + bulle.get_attribute("popovertarget"))
+                expect(fil).to_be_visible()
+                expect(fil.locator(".texte-commentaire").first).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(fil).to_be_hidden()
             assert not erreurs["console"] and not erreurs["page"] and not erreurs["reseau"], erreurs
         finally:
             context.close()
@@ -943,6 +1269,43 @@ def test_signaler_probleme_systeme_note_facultative(navigateur, reg, tmp_path, m
             context.close()
 
 
+def test_connexion_ia_grisee_tant_que_la_vm_ne_tourne_pas(navigateur, reg, tmp_path, monkeypatch):
+    """La VM en échec : le bandeau du haut, sans croix, propose « Relancer » ; les boutons de connexion à l'IA sont
+    grisés, et un clic ouvre la modale qui dit pourquoi, sans « Réessayer » ni connexion lancée."""
+    from jobsearch.web import app as appmod
+    a = {"en_cours": False, "premiere": False, "fini": False, "erreur": "le démarrage s'est interrompu",
+         "etape_echouee": "Téléchargement d'Ubuntu et création de la machine virtuelle", "pourcentage": 10,
+         "reste_min": 0, "detail": None, "ecoule_min": 0, "depasse": False, "bloquee": False, "etapes": []}
+    monkeypatch.setattr(appmod, "_demarrage_vm", lambda: a)
+    monkeypatch.setattr(appmod, "etats_fournisseurs",                   # aucune IA connectée
+                        lambda: [dict(f, etat={"installe": True}) for f in appmod.moteur_mod.FOURNISSEURS])
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            demandes = []
+            page.on("request", lambda r: demandes.append(r.url) if "/ia/connexion/" in r.url else None)
+            page.goto(f"{srv.url}/ia", wait_until="networkidle")
+            bandeau = page.locator("main > .bandeau-vm")
+            expect(bandeau).to_be_visible()
+            expect(bandeau).to_contain_text("La machine virtuelle n'a pas démarré")
+            expect(bandeau.locator("[data-fermer-bandeau]")).to_have_count(0)
+            expect(bandeau.locator("button", has_text="Relancer")).to_be_visible()
+            bouton = page.locator("main [data-connexion-ia]").first
+            expect(bouton).to_have_attribute("aria-disabled", "true")
+            bouton.click(force=True)                                    # grisé, mais le clic reste possible
+            modale = page.locator("#modale-ia")
+            expect(modale).to_be_visible()
+            expect(modale.locator("[data-titre-echec]")).to_have_text("Pas encore possible")
+            expect(modale.locator("[data-message-echec]")).to_contain_text("relance-la depuis le bandeau")
+            expect(modale.locator("[data-reessayer]")).to_be_hidden()
+            modale.locator("[data-annuler]").click()
+            expect(modale).to_be_hidden()
+            assert not any("/demarrer" in u for u in demandes)
+            assert not erreurs["page"]
+        finally:
+            context.close()
+
+
 def test_connexion_ia_tentatives_annulation_et_reessayer(navigateur, reg, tmp_path, monkeypatch):
     """Modale de connexion (`_connexion_ia.html`) : une relance juste après « Annuler » attend la fin de
     l'annulation, une réponse tardive de l'essai annulé n'écrase pas le nouveau lien, le code part avec
@@ -1094,3 +1457,201 @@ def test_connexion_ia_copier_le_lien(navigateur, reg, tmp_path, monkeypatch):
             assert not erreurs["console"] and not erreurs["page"], erreurs
         finally:
             context.close()
+
+
+def test_bouton_en_cours_pendant_l_envoi(navigateur, reg, tmp_path, monkeypatch):
+    """Bouton en cours (`button.occupe`, base.html) : tout bouton qui envoie un formulaire est bloqué avec son
+    indicateur, à la place de son icône, jusqu'à la page suivante ; sa valeur part avec l'envoi et un second
+    clic ne renvoie rien. Ce que le JS envoie lui-même (preventDefault), une modale qui se ferme et
+    l'interrupteur restent tels quels."""
+    envois = []
+
+    def sans_page_suivante(route):
+        # 204 : le navigateur reste sur la page, comme pendant une réponse lente, et le bouton reste « en cours ».
+        envois.append(route.request.post_data or "")
+        route.fulfill(status=204, body="")
+
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=True) as srv:
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.route("**/essai-lent", sans_page_suivante)
+            page.goto(f"{srv.url}/", wait_until="networkidle")
+            page.evaluate("""() => {
+              const icone = document.querySelector("svg.icone");
+              document.querySelector("main").insertAdjacentHTML("beforeend", `
+                <form id="lent" method="post" action="/essai-lent"><button class="avec-icone" name="type" value="go">
+                  <span>Envoyer</span></button></form>
+                <form id="js" method="post" action="/essai-js"><button>Par le JS</button></form>
+                <form id="bascule" method="post" action="/essai-bascule"><button class="interrupteur" role="switch"
+                  aria-checked="false">Bascule</button></form>
+                <dialog id="essai-modale"><form method="dialog"><button>Fermer</button></form></dialog>`);
+              document.querySelector("#lent button").prepend(icone.cloneNode(true));
+              document.getElementById("js").addEventListener("submit", e => e.preventDefault());
+              document.getElementById("bascule").addEventListener("submit", e => e.preventDefault());
+              document.getElementById("essai-modale").showModal();
+            }""")
+
+            # Modale qui se ferme : rien ne tourne.
+            page.locator("#essai-modale button").click()
+            expect(page.locator("#essai-modale")).not_to_be_visible()
+            assert "occupe" not in (page.locator("#essai-modale button").get_attribute("class") or "")
+
+            # Envoyé par le JS de la page, ou interrupteur : le bouton reste tel quel.
+            for sel in ("#js button", "#bascule button"):
+                page.locator(sel).click()
+                page.wait_for_timeout(50)
+                assert page.locator(sel).is_enabled()
+                assert page.locator(sel).get_attribute("aria-busy") is None
+
+            # Envoi en cours : bloqué, indicateur à la place de l'icône, valeur du bouton envoyée, une seule fois.
+            # Playwright attend sans fin une navigation que le 204 annule : le bouton se lit par le script.
+            page.locator("#lent button").click(no_wait_after=True)
+            page.wait_for_timeout(300)
+            lire = """() => {
+              const b = document.querySelector('#lent button'), i = b.querySelector('svg.icone');
+              return {occupe: b.classList.contains('occupe'), busy: b.getAttribute('aria-busy'), bloque: b.disabled,
+                      texte: b.textContent.trim(), indicateur: getComputedStyle(b, '::before').content,
+                      icone: getComputedStyle(i).display};
+            }"""
+            assert page.evaluate(lire) == {"occupe": True, "busy": "true", "bloque": True, "texte": "Envoyer",
+                                           "indicateur": '""', "icone": "none"}
+            page.evaluate("() => document.querySelector('#lent button').click()")
+            page.wait_for_timeout(200)
+            assert envois == ["type=go"]
+            assert not erreurs["page"]
+        finally:
+            context.close()
+
+
+def test_coller_le_texte_d_une_annonce_sans_texte(navigateur, reg, tmp_path, monkeypatch):
+    """Annonce retenue sans texte (Indeed) : le bandeau de l'onglet Sources ouvre la modale « Coller le texte »,
+    dont l'envoi reste bloqué tant que le champ est vide ; enregistré, le texte remplace le bandeau."""
+    from conftest import annonce
+    from jobsearch import ajout, dossier
+    monkeypatch.setattr(ajout, "a_evaluer", lambda r, emp: False)
+    monkeypatch.setattr(dossier, "produire_en_tache", lambda emp, reg=None: None)
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=False) as srv:
+        e = annonce(reg, entreprise="Exemple SA", titre="Cheffe de projet numérique", statut="retenue", texte="",
+                    sources=["indeed"], url="https://ch.indeed.com/viewjob?jk=1")
+        captures = dossier_captures()
+        for schema, taille in (("light", (1280, 800)), ("dark", (1280, 800)), ("light", (390, 844))):
+            context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton, color_scheme=schema, viewport=taille)
+            try:
+                page.goto(f"{srv.url}/annonce/{e}?onglet=sources", wait_until="networkidle")
+                bouton = page.locator('[data-ouvrir-modale="texte-annonce"]')
+                expect(bouton).to_be_visible()
+                bouton.click()
+                modale = page.locator("dialog#texte-annonce")
+                expect(modale).to_be_visible()
+                envoi = modale.locator("button.go")
+                expect(envoi).to_be_disabled()
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "débordement"
+                if captures:
+                    page.wait_for_timeout(400)            # la fin de l'animation d'ouverture
+                    page.screenshot(path=str(captures / ("coller-texte-%s-%d.png" % (schema, taille[0]))))
+                modale.locator("[data-fermer-modale]").click()
+                expect(modale).to_be_hidden()
+                assert not any(erreurs.values()), erreurs
+            finally:
+                context.close()
+
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/annonce/{e}?onglet=sources", wait_until="networkidle")
+            page.locator('[data-ouvrir-modale="texte-annonce"]').click()
+            modale = page.locator("dialog#texte-annonce")
+            modale.locator("textarea").fill("Nous cherchons une personne pour conduire des projets numériques. " * 4)
+            expect(modale.locator("button.go")).to_be_enabled()
+            with page.expect_navigation():
+                modale.locator("button.go").click()
+            assert "Texte de l'annonce enregistré" in page.content()
+            expect(page.locator('[data-ouvrir-modale="texte-annonce"]')).to_have_count(0)
+            assert "Nous cherchons une personne" in page.locator(".texte-annonce").inner_text()
+            assert not any(erreurs.values()), erreurs
+        finally:
+            context.close()
+
+
+def test_suivi_ajouter_un_entretien_et_ses_notes(navigateur, reg, tmp_path, monkeypatch):
+    """Onglet Suivi : les étapes, la modale « Ajouter un entretien » (date au calendrier, ouvert dans la modale et
+    cliquable), la carte de l'entretien, puis ses notes écrites dans la modale « Ajouter des notes » ; rendu clair,
+    sombre et mobile sans débordement."""
+    import datetime as dt
+    from conftest import annonce
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=False) as srv:
+        e = annonce(reg, entreprise="Exemple SA", titre="Cheffe de projet numérique", statut="candidature",
+                    postulee_le=(dt.date.today() - dt.timedelta(days=8)).isoformat(), canal_envoi="portail")
+        captures = dossier_captures()
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton)
+        try:
+            page.goto(f"{srv.url}/annonce/{e}", wait_until="networkidle")
+            expect(page.locator("nav.onglets-annonce a[aria-current='page']")).to_have_text("Suivi")
+            expect(page.locator(".etapes-suivi li")).to_have_count(5)
+            expect(page.locator(".etapes-suivi li[aria-current='step'] .libelle")).to_have_text("Entretien")
+
+            page.locator('.etat-vide [data-ouvrir-modale="ajout-entretien"]').click()
+            modale = page.locator("dialog#ajout-entretien")
+            expect(modale).to_be_visible()
+            modale.locator(".ouvrir-calendrier").click()
+            panneau = modale.locator(".panneau-date")
+            expect(panneau).to_be_visible()                       # dans la modale, pas sous elle
+            panneau.locator("button[tabindex='0']").click()       # aujourd'hui
+            expect(panneau).to_have_count(0)
+            assert modale.locator("input[name=date]").input_value() == dt.date.today().isoformat()
+            expect(modale).to_be_visible()
+            modale.locator("input[name=heure]").fill("9h30")
+            modale.locator("input[name=avec]").fill("Claire Exemple")
+            with page.expect_navigation():
+                modale.locator("button.go").click()
+            assert "Entretien enregistré" in page.content()
+            carte = page.locator("article.carte-entretien")
+            expect(carte).to_have_count(1)
+            expect(carte.locator(".titre-carte")).to_have_text("1er entretien")
+            expect(carte.locator(".meta")).to_contain_text("à 09:30")
+
+            carte.locator("button", has_text="Ajouter des notes").click()
+            modale = page.locator("dialog.modale[open]")
+            modale.locator("textarea[name=notes]").fill("## Questions\n\n- Pourquoi ce poste ?\n\nBonne impression.")
+            with page.expect_navigation():
+                modale.locator("button.go").click()
+            expect(carte.locator(".notes-entretien h2")).to_have_text("Questions")
+            expect(carte.locator("button", has_text="Modifier")).to_be_visible()
+            expect(page.locator("ol.journal li", has_text="Candidature envoyée · portail")).to_have_count(1)
+            assert not any(erreurs.values()), erreurs
+        finally:
+            context.close()
+
+        # Une invitation reçue par mail : sa carte montre le mail, « date à confirmer », et « Confirmer la date »
+        # ouvre la modale sans reprendre le jour du mail comme rendez-vous.
+        from jobsearch import courrier
+        courrier.traiter(reg, [{"subject": "Exemple SA - votre second entretien",
+                                "content_preview": "Merci de nous indiquer vos disponibilités pour un second entretien.",
+                                "sender": "RH Exemple <rh@exemple.ch>", "account": "iCloud",
+                                "received_date": dt.date.today().isoformat() + "T08:00:00",
+                                "internet_message_id": "inv-ui", "mail_link": "message://%3Cinv-ui%3E"}])
+        reg.commit()
+        for schema, taille in (("light", (1280, 800)), ("dark", (1280, 800)), ("light", (390, 844))):
+            context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton, color_scheme=schema, viewport=taille)
+            try:
+                page.goto(f"{srv.url}/annonce/{e}?onglet=suivi", wait_until="networkidle")
+                propose = page.locator("article.carte-entretien", has_text="votre second entretien")
+                expect(propose.locator(".puce.nouvelle")).to_have_text("date à confirmer")
+                expect(propose.locator("a[href^='message://']")).to_have_text("ouvrir dans Mail")
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "débordement"
+                if captures:
+                    page.screenshot(path=str(captures / ("suivi-%s-%d.png" % (schema, taille[0]))), full_page=True)
+                propose.locator("button", has_text="Confirmer la date").click()
+                confirmer = page.locator("dialog.modale[open]")
+                assert confirmer.locator("input[name=date]").input_value() == ""
+                confirmer.locator("[data-fermer-modale]").click()
+                expect(confirmer).to_have_count(0)
+                page.locator("article.carte-entretien button", has_text="Modifier").click()
+                modale = page.locator("dialog.modale[open]")
+                expect(modale).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "débordement"
+                if captures:
+                    page.wait_for_timeout(400)
+                    page.screenshot(path=str(captures / ("suivi-modale-%s-%d.png" % (schema, taille[0]))))
+                assert not any(erreurs.values()), erreurs
+            finally:
+                context.close()

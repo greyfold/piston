@@ -48,7 +48,9 @@ def notifier(titre, texte, urgent=False, lien="/", telephone=True, bouton=None):
             message["click"] = _adresse(lien, nom)
         try:
             # En JSON : les en-têtes HTTP ne portent pas les accents des titres.
-            httpx.post(r.get("ntfy_serveur") or "https://ntfy.sh", json=message, timeout=10).raise_for_status()
+            from . import reseau
+            with reseau.externe(timeout=10) as http:
+                http.post(r.get("ntfy_serveur") or "https://ntfy.sh", json=message).raise_for_status()
             envoyes.append("ntfy")
         except httpx.HTTPError:
             pass

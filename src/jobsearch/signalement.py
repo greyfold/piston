@@ -387,7 +387,8 @@ def envoyer(signale, png=None, client=None):
 
 
 def _client():
-    return httpx.Client(timeout=30)
+    from . import reseau
+    return reseau.externe(timeout=30)
 
 
 def hote_relais():

@@ -170,7 +170,7 @@ final class Etat: ObservableObject {
         let sortie = Pipe(), entree = Pipe()
         p.standardOutput = sortie
         p.standardInput = entree
-        p.standardError = FileHandle.nullDevice
+        p.standardError = fichierErreurs() ?? FileHandle.nullDevice
         let lignes = Lignes()
         sortie.fileHandleForReading.readabilityHandler = { h in
             let d = h.availableData
@@ -249,8 +249,34 @@ final class Etat: ObservableObject {
         if quitte { repondreFermeture(); return }
         tableauPret = false
         occupe = nil
-        erreurTableau = "Le superviseur de l'application s'est arrêté (code \(p.terminationStatus)). Réessaie, "
-            + "ou reconstruis l'application si cela persiste."
+        if let cause = derniereErreur() {
+            erreurTableau = "Le superviseur de l'application s'est arrêté (code \(p.terminationStatus)) : \(cause) "
+                + "Réessaie, ou reconstruis l'application si cela persiste. Le détail est dans \(cheminErreurs)."
+        } else {
+            erreurTableau = "Le superviseur de l'application s'est arrêté (code \(p.terminationStatus)). Réessaie, "
+                + "ou reconstruis l'application si cela persiste."
+        }
+    }
+
+    /// La sortie d'erreur du Python (une trace d'exception, un module manquant…), vidée à chaque lancement : si
+    /// le superviseur meurt, sa dernière ligne dit pourquoi.
+    private var cheminErreurs: String { donnees + "/logs/superviseur-erreurs.log" }
+
+    private func fichierErreurs() -> FileHandle? {
+        try? FileManager.default.createDirectory(atPath: donnees + "/logs", withIntermediateDirectories: true)
+        guard FileManager.default.createFile(atPath: cheminErreurs, contents: nil) else { return nil }
+        return FileHandle(forWritingAtPath: cheminErreurs)
+    }
+
+    private func derniereErreur() -> String? {
+        guard let d = FileManager.default.contents(atPath: cheminErreurs) else { return nil }
+        let texte = String(decoding: d, as: UTF8.self)
+        guard let ligne = texte.split(whereSeparator: \.isNewline)
+            .map({ $0.trimmingCharacters(in: .whitespaces) }).last(where: { !$0.isEmpty }) else { return nil }
+        var court = String(ligne.prefix(300))
+        if court.count < ligne.count { court += "…" }
+        if !court.hasSuffix(".") && !court.hasSuffix("…") { court += "." }
+        return court
     }
 
     @discardableResult

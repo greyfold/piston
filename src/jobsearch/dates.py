@@ -95,3 +95,24 @@ def fin_publication(valeur, publiee_le=None):
         return None
     base = dt.date.fromisoformat(publiee_le[:10]) if publiee_le else dt.date.today()
     return d.isoformat() if base <= d <= base + dt.timedelta(days=366) else None
+
+
+_HEURE = re.compile(r"^[^0-9\n]{0,24}?(?<!\d)([01]?\d|2[0-3])\s*(?:h|:)\s*([0-5]\d)?(?!\d)")
+
+
+def rendez_vous(texte, reference=None):
+    """Le rendez-vous proposé dans un mail d'invitation : (AAAA-MM-JJ, « HH:MM » ou None), ou (None, None).
+
+    La première date du texte entre le jour du mail (`reference`) et trois mois plus tard ; l'heure, si elle la
+    suit de près (« le 23 décembre à 14h », « 23.12.2026, 10:30 »). Rien d'autre n'est deviné : une invitation
+    sans date (« quelles sont vos disponibilités ? ») n'en a pas."""
+    if not texte:
+        return None, None
+    ref = reference or dt.date.today()
+    t = _plier(texte)
+    for m in _DATE.finditer(t):
+        d = _date(m, ref)
+        if d and ref <= d <= ref + dt.timedelta(days=92):
+            h = _HEURE.match(t[m.end():m.end() + 40])
+            return d.isoformat(), ("%02d:%s" % (int(h.group(1)), h.group(2) or "00") if h else None)
+    return None, None

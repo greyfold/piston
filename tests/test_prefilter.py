@@ -140,3 +140,23 @@ def test_pre_trier_essai_n_ecrit_rien(reg):
     e = annonce(reg, titre="AI Engineer")
     assert len(pre_trier(reg, essai=True)) == 1
     assert reg.get(e)["statut"] == "nouvelle"
+
+
+def test_pretri_revoit_uniquement_les_ecarts_automatiques_de_lieu_encore_valides(reg):
+    def refus(nom, **kw):
+        champs = dict(entreprise=nom, statut="C", passe_ecart=1, canton="VD", motif="Lieu : hors du canton GE")
+        return annonce(reg, **(champs | kw))
+
+    compatible = refus("Nouvelle zone")
+    anciens = [refus("Manuel", passe_ecart=3), refus("IA", passe_ecart=2),
+               refus("Hors zone", canton="ZH"), refus("Clôturé", fin_publication="2000-01-01"),
+               refus("Échu", delai_postulation="2000-01-02"), refus("Autre motif", motif="Taux"),
+               refus("Autre exclusion", taux_max=50)]
+    pre_trier(reg, essai=True)
+    pre_trier(reg, emps=[])
+    assert reg.get(compatible)["statut"] == "C"
+    pre_trier(reg)
+    assert reg.get(compatible)["statut"] == "nouvelle"
+    assert all(reg.get(e)["statut"] == "C" for e in anciens)
+    assert regle(dict(titre="Product Manager", lieu="Lausanne CH", canton="CH")) is None
+    assert regle(dict(titre="Product Manager", lieu="Zürich ZH / Berne BE", canton="ZH")) == "canton"

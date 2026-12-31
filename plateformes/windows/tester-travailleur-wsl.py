@@ -70,6 +70,60 @@ PY
         return {"erreur_sonde": type(exc).__name__}
 
 
+def sonder_isolement():
+    """Ce que voit le compte de la VM (celui des moteurs d'IA) : ni WSLg, ni le PC Windows par la passerelle de WSL,
+    mais Internet et le DNS. Seulement pour une version qui pose ce filtre (vm/wsl.py, FILTRER)."""
+    if not hasattr(wsl, "FILTRER"):
+        return {"filtre": "absent de cette version"}
+    script = """python3 - <<'PY'
+import errno, json, os, socket, subprocess
+def essai(hote, port):
+    s = socket.socket()
+    s.settimeout(8)
+    try:
+        s.connect((hote, port))
+        return "ouvert"
+    except ConnectionRefusedError:
+        return "ferme"
+    except OSError as e:
+        return "interdit" if e.errno == errno.EHOSTUNREACH else type(e).__name__
+    finally:
+        s.close()
+passerelle = subprocess.run(["sh", "-c", "ip route show default | awk '{print $3; exit}'"],
+                            capture_output=True, text=True).stdout.strip()
+r = {"wslg_monte": os.path.ismount("/mnt/wslg"), "passerelle": passerelle,
+     "passerelle_445": essai(passerelle, 445) if passerelle else None,
+     "prive_10": essai("10.123.45.67", 80), "lien_local": essai("169.254.169.254", 80)}
+try:
+    socket.getaddrinfo("github.com", 443)
+    r["dns"] = "ok"
+except OSError as e:
+    r["dns"] = type(e).__name__
+r["internet_443"] = essai("github.com", 443)
+print(json.dumps(r))
+PY
+"""
+    try:
+        retour = wsl.shell(script, timeout=90)
+        if retour.returncode != 0:
+            return {"code_wsl": retour.returncode, "sortie": (retour.stderr or "")[-300:]}
+        resultat = json.loads(retour.stdout)
+        table = wsl.shell("nft list table inet piston_filtre >/dev/null && echo chargee", root=True, timeout=30)
+        resultat["table"] = (table.stdout or "").strip() or "absente"
+        return resultat
+    except (OSError, ValueError, subprocess.TimeoutExpired, vm.VMImpossible) as exc:
+        return {"erreur_sonde": type(exc).__name__}
+
+
+def isolement_correct(resultat):
+    if resultat.get("filtre") == "absent de cette version":
+        return True
+    return (resultat.get("table") == "chargee" and resultat.get("wslg_monte") is False
+            and resultat.get("prive_10") == "interdit" and resultat.get("lien_local") == "interdit"
+            and resultat.get("passerelle_445") in ("interdit", None)
+            and resultat.get("dns") == "ok" and resultat.get("internet_443") == "ouvert")
+
+
 def sonder_client():
     """Mesure avec le client de Piston, qui peut différer de la requête HTTP directe."""
     try:
@@ -111,6 +165,7 @@ def tester_demarrage(cas):
     if statut == "Running":
         rapport["wsl"] = sonder_wsl(vm.port())
         rapport["client_piston"] = sonder_client()
+        rapport["isolement"] = sonder_isolement()
     print(json.dumps(rapport, ensure_ascii=False), flush=True)
     if rapport["demarrage"] != "prêt":
         journaux(cas)
@@ -119,6 +174,7 @@ def tester_demarrage(cas):
         and rapport["windows"].get("etat_piston") is True
         and rapport.get("wsl", {}).get("etat_piston") is True
         and rapport.get("client_piston", {}).get("code_a_jour") is True
+        and isolement_correct(rapport.get("isolement", {}))
     )
 
 

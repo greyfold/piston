@@ -72,9 +72,9 @@ def test_marquer_envoyee_lance_la_preuve(reg, monkeypatch):
     monkeypatch.setattr(agent_claude, "lancer", lambda r, t, e=None, executer=None: lances.append(t) or 1)
     e = annonce(reg, statut="retenue")
     actions.appliquer(reg, e, "candidature", {"date": "2026-10-26"})
-    assert agent_claude.apres_envoi(reg, e) == 1 and lances == ["jobroom"]
-    monkeypatch.setattr(agent_claude, "reglage", lambda cle, defaut=True: False)
-    assert agent_claude.apres_envoi(reg, e) is None
+    assert agent_claude.apres_envoi(reg, e) == 1 and lances == ["pre-jobroom"]      # la saisie sans IA
+    monkeypatch.setattr(agent_claude.profil, "option", lambda nom, p=None: False)
+    assert agent_claude.apres_envoi(reg, e) is None and lances == ["pre-jobroom"]
 
 
 def test_formulaire_consigne_ne_pas_envoyer(reg, sans_preparation):
@@ -147,7 +147,9 @@ def test_preparer_formulaire_copie_les_documents_et_rien_d_autre(reg, monkeypatc
     assert d == agent_claude.partage() / "taches" / "7"
     assert (d / "documents" / "cv.pdf").read_bytes() == b"%PDF-1.4"
     assert c["documents"] == {"cv": {"pdf": "/donnees/taches/7/documents/cv.pdf"}}
-    assert sorted(p.name for p in d.iterdir()) == ["documents", "donnees.json"]
+    # secrets.json : le mot de passe proposé pour une création de compte, lu puis effacé par le serveur de la session.
+    assert sorted(p.name for p in d.iterdir()) == ["documents", "donnees.json", "secrets.json"]
+    assert json.loads((d / "secrets.json").read_text())["creation"] not in (d / "donnees.json").read_text()
 
 
 def test_la_session_lit_sa_tache_et_note_ses_evenements(reg, sans_preparation, monkeypatch, capsys):

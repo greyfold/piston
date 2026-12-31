@@ -3,6 +3,107 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
+## 0.8.0 — 2026-12-31 (version d’essai)
+
+### Ajouté
+
+- **Onglet « Suivi » sur chaque candidature** : dès le oui, l'annonce montre où en est la candidature (trouvée,
+  oui, envoyée, entretien, réponse, avec leurs dates), ce qui l'attend, ses entretiens et toutes les étapes datées,
+  de la découverte à la réponse. Une fois la candidature envoyée, c'est l'onglet qui s'ouvre en premier.
+- **Des notes pour chaque entretien** : « Ajouter un entretien » note sa date, l'heure, l'étape (premier entretien,
+  technique…), avec qui et où ; chaque entretien a ensuite ses notes (ce qui a été dit, les questions posées,
+  l'impression, la suite), au même endroit. Ajouter un premier entretien fait passer la candidature « en entretien » ;
+  un entretien à venir paraît dans « Entretiens à venir » sur Aujourd'hui. L'onglet de la fiche de préparation
+  s'appelle désormais « Préparation ».
+- **Les invitations reçues par mail deviennent des entretiens** : quand le courrier reconnaît une invitation, l'entretien
+  apparaît dans l'onglet Suivi, avec le mail (objet, extrait, « ouvrir dans Mail »). La date et l'heure proposées
+  dans le mail sont reprises ; sinon l'entretien attend sa date (« date à confirmer »). « Confirmer la date » ouvre
+  l'entretien pour la vérifier et y écrire ses notes. Les invitations déjà reçues sont reprises.
+- **Preuves de recherche Job-Room** : pour les personnes inscrites à l'ORP. L'option se coche à l'accueil, avec
+  l'objectif de postulations (sans objectif, elle ne s'allume pas), et se change dans Réglages › Job-Room. Dès
+  qu'une candidature est marquée envoyée, Job-Room s'ouvre directement sur sa page de connexion dans le
+  navigateur intégré : on s'y connecte soi-même, puis la saisie continue en arrière-plan. L'application remplit
+  et sauvegarde chaque preuve, l'une après l'autre (résultat « en suspens », assignation ORP « non »), après avoir
+  vérifié que la candidature n'est pas déjà dans la liste, et ne la note faite que si elle apparaît une seule fois
+  dans la liste. Une preuve incomplète ou refusée par Job-Room n'est pas sauvegardée : elle reste à saisir soi-même.
+  À la fin, un message invite à contrôler : Réglages › Job-Room liste les preuves saisies avec le détail de ce que
+  l'application a tapé (date, entreprise, adresse, poste, lien…), à comparer avec Job-Room avant « C'est bon » ; la liste de Job-Room reste ouverte dans le navigateur pour ce contrôle (les autres tâches ferment leurs onglets). Le bouton « Saisir dans
+  Job-Room » (Aujourd'hui, chaque candidature envoyée, Réglages › Job-Room) lance une saisie à la main. Plus de session de l'IA après l'envoi
+  (`jobroom_par_claude` retiré). L'envoi du formulaire du mois à l'ORP reste à la personne.
+- **Écrire soi-même dans son CV et sa lettre** : dans l'onglet Dossier, la pièce s'affiche sur sa page et s'écrit
+  directement, comme dans un traitement de texte : corriger, ajouter un paragraphe ou une puce, supprimer, mettre
+  en gras. Un seul éditeur, quel que soit le format : tout s'enregistre au fil de l'écriture, le Word et le PDF
+  suivent quelques secondes après, et la séance d'écriture entre dans l'historique des retouches, avec la version
+  d'avant. On peut toujours sélectionner un
+  passage pour le commenter, ou confier tout un paragraphe à l'IA (« Retravailler avec l'IA ») ; ce qui n'est pas
+  encore enregistré l'est d'abord, pour que l'IA parte du texte qu'on a sous les yeux.
+- **Un onglet par document, un seul bouton « Télécharger »** : le CV et la lettre de motivation ont chacun leur
+  onglet (au lieu d'un onglet par fichier) ; « Télécharger » propose le PDF, le Word ou tout le dossier, refaits
+  d'abord s'ils sont en retard sur ce qu'on a écrit. « Plein écran », dont on ne pouvait pas revenir dans
+  l'application, disparaît.
+- **Adresses sur la lettre de motivation** : au-dessus de la date, l'adresse de la personne (son profil) et celle
+  de l'employeur, chacune en un bloc. L'adresse de l'employeur se cherche dès le « Oui » (Job-Room, registre du
+  commerce, annonce) ; sans elle, son nom et sa localité, complétés dès qu'elle est trouvée. Les lettres pas encore
+  envoyées les reçoivent à leur prochaine ouverture ; ce qui est déjà écrit au-dessus de la date reste.
+- **En-tête du CV sur plusieurs lignes** : l'adresse en un paragraphe, téléphone, e-mail, site et LinkedIn en un
+  autre, à lignes simples, au lieu d'un espace entre chaque ligne.
+- **Statistiques des candidatures** : une page Statistiques, dans le menu dès cinq candidatures envoyées (avant,
+  elle dit combien il en manque). Taux de réponse et d'entretien, offres, candidatures en attente, délai médian de
+  réponse, rythme des huit dernières semaines, et le détail par source et par canal d'envoi. Tout est calculé dans
+  l'application, à partir du registre ; rien ne part vers l'IA.
+
+### Corrigé
+
+- **Offres par canton** (#30) : une offre peut avoir plusieurs lieux de travail. Il suffit que l’un d’eux
+  soit dans les cantons choisis. Une ville seule ou la mention « CH » ne fait plus disparaître l’offre
+  quand le canton reste incertain. Au prochain passage, Piston réexamine les offres écartées automatiquement
+  pour leur lieu. Dans Offres, tu peux chercher une ville ou un canton, retrouver les annonces écartées et
+  modifier tes cantons.
+
+- **Windows : Piston se lance sur un PC neuf**, sans le « Microsoft Visual C++ Redistributable » : la dictée
+  demandait MSVCP140.dll, absent d'un Windows tout juste installé, et le Microsoft Store a refusé le paquet pour
+  cela. Chaque construction vérifie maintenant qu'aucun programme livré ne dépend de ce composant.
+- **Windows, version du Microsoft Store** : le paquet ne demande plus d'exception à la protection des fichiers et
+  du registre de Windows (capacité refusée par le Store). Les données vont dans le dossier de l'application, que
+  Windows efface à la désinstallation ; une recherche faite avec la version téléchargée y est copiée une fois, sans
+  toucher l'original. « Ouvrir à la connexion » se retrouve dans Paramètres › Applications › Démarrage. Le paquet
+  existe aussi pour les PC ARM64, sans la dictée pour l'instant.
+- **Windows : la dictée ne fait plus planter l'application sur un autre processeur** que celui de la machine qui
+  l'a construite ; sur un processeur trop ancien, le bouton du micro n'apparaît pas.
+- **Windows : la machine virtuelle est mieux cloisonnée** : elle ne voit plus l'écran, le presse-papiers ni le son
+  du bureau de Windows (WSLg), et l'IA et son navigateur n'atteignent plus le PC ni le réseau local, seulement
+  Internet. L'écran qui active WSL dit qu'il s'agit d'un réglage de Windows pour tout le PC, avec les droits
+  d'administrateur et un redémarrage.
+- **Un accord clair avant tout envoi à ton IA** : les conditions disent ce que l'application envoie à ton
+  fournisseur d'IA, ce qui est masqué avant, et comment retirer cet accord (Réglages › Fournisseur d'IA). Elles sont à
+  accepter une fois de plus à l'ouverture.
+- **Windows : Piston dans le Microsoft Store** (Suisse). Le Store signe l'application : Windows l'installe
+  sans avertissement, et ses mises à jour passent par le Store.
+- **Windows : l'antivirus signalait Piston comme un virus après l'installation** (fausse alerte). L'application
+  embarque maintenant le Python de python.org, signé par la Python Software Foundation, au lieu d'un Python non
+  signé ; les notifications passent par l'API de Windows au lieu d'un PowerShell caché ; le redémarrage qui finit
+  l'activation de WSL passe par l'API de Windows au lieu de `shutdown.exe`. Rien ne change à l'usage : aucune
+  fenêtre de terminal ne s'ouvre, les notifications et le redémarrage se présentent comme avant.
+- **Windows : la machine virtuelle n'était jamais « prête »** : le lancement échouait au bout d'une minute (« le travailleur ne répond pas sur le
+  port 8776 »). Deux causes : WSL arrêtait le travailleur dès la fin de la commande qui le lançait, et le dossier
+- **Signalements refusés (« le serveur des signalements l'a refusé (301) »)** : le site du projet redirigeait
+  l'adresse du relais. Le relais a une nouvelle adresse ; l'ancienne y mène encore, pour les versions déjà
+  installées.
+- **Windows : « Le superviseur de l'application s'est arrêté (code 1) » sur certains PC d'entreprise** :
+  l'application lisait les réglages réseau de l'ordinateur (proxy, certificats) et s'arrêtait au lancement quand
+  ils étaient inutilisables pour elle (proxy SOCKS, fichier de certificats introuvable). Les échanges internes à
+  l'application (tableau de bord, machine virtuelle) ignorent maintenant ces réglages et ne passent plus par le
+  proxy de l'entreprise ; les accès à Internet le suivent quand il est utilisable, et s'en passent sinon.
+- **Un superviseur qui ne démarre pas le dit** : au lieu de s'arrêter sur un simple « code 1 », il affiche l'erreur,
+  en écrit le détail dans `logs/superviseur.log`, et « Réessayer » relance son démarrage. Une erreur plus grave
+  (Python incomplet, module manquant) est écrite dans `logs/superviseur-erreurs.log`, dont l'écran donne la
+  dernière ligne, sous Windows comme sur Mac.
+- **Fermeture de l'application en erreur** : le superviseur se terminait sur une erreur fatale de Python (« could
+  not acquire lock for <_io.BufferedWriter name='<stdout>'> », code 134 sur Mac) au lieu de sortir proprement. Il
+  libérait la fin avant d'avoir fini d'écrire « fin » à l'enveloppe ; désormais « fin » part d'abord, une seule fois,
+  et plus rien n'est écrit ensuite. Un SIGTERM pendant la fermeture en attend la fin, et une enveloppe morte (sortie
+  qui n'est plus lue) ne fait plus échouer la sortie (code 120).
+
 ## 0.7.4 — 2026-12-14 (version d'essai)
 
 ### Corrigé

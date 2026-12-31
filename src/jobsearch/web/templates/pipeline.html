@@ -2,8 +2,11 @@
 {% from "_macros.html" import icone, etat_vide %}
 {% block titre %}Candidatures · Piston{% endblock %}
 {% block contenu %}
-{# Comme le tableau de bord : une section vide ne s'affiche pas ; rien du tout, un état vide remplace la page. #}
-{% if not (en_cours or a_classer or sans_reponse or refus) %}
+{# Comme le tableau de bord : une section vide ne s'affiche pas ; rien du tout, un état vide remplace la page.
+   Les filtres (Nexus filtres d'une liste, comme Offres) cherchent dans les candidatures et leurs entretiens ; une
+   recherche ou un statut remplace les sections par une seule liste, refus compris. L'ordre vaut pour les deux. #}
+{% set noms_statut = {"retenue": "Oui, à envoyer", "candidature": "Envoyée", "entretien": "Entretien", "offre": "Offre", "refus": "Refus"} %}
+{% if not total %}
 {% call etat_vide("envoyer", "Aucune candidature pour le moment", titre_balise="h1",
      description="Une annonce arrive ici dès que tu lui dis oui ; l'envoi, les relances et les réponses y sont suivis jusqu'au bout.") %}
     <a class="bouton" href="/offres">Voir les offres</a>
@@ -11,6 +14,43 @@
 {% endcall %}
 {% else %}
 <h1>Candidatures</h1>
+<form class="filtres" method="get" role="search" data-filtre-auto>
+  <input type="text" name="q" value="{{ q }}" maxlength="200" placeholder="Entreprise, intitulé ou notes, puis Entrée" aria-label="Chercher une candidature">
+  <select name="statut" aria-label="Statut">
+    <option value="">Toutes les étapes</option>
+    {% for s in STATUTS_SUIVI %}{% if s in par_statut %}<option value="{{ s }}" {{ 'selected' if s == statut }}>{{ noms_statut[s] }} ({{ par_statut[s] }})</option>{% endif %}{% endfor %}
+  </select>
+  <select name="tri" aria-label="Ordre">
+    {% for valeur, libelle in TRIS.items() %}<option value="{{ '' if loop.first else valeur }}" {{ 'selected' if valeur == tri or (loop.first and not tri) }}>{{ libelle }}</option>{% endfor %}
+  </select>
+</form>
+
+{% if resultats is not none %}
+{% if not resultats %}
+{% call etat_vide("recherche", ("Aucun résultat pour « %s »" % q) if q else "Aucune candidature à cette étape",
+     titre_balise="h2", description="Essaie un autre mot, ou retire un filtre.") %}
+    <a class="bouton go" href="/candidatures">Tout afficher</a>
+{% endcall %}
+{% else %}
+<p class="petit muet">{{ resultats | length }} candidature{{ 's' if resultats | length != 1 }}{% if q %} pour « {{ q }} »{% endif %}{% if statut %} · {{ noms_statut[statut] | lower }}{% endif %}.</p>
+<div class="tableau"><table>
+  <thead><tr><th>Annonce</th><th>Statut</th><th>Envoyée</th><th>Où elle en est</th><th>Échéance</th></tr></thead>
+  <tbody>
+  {% for f in resultats %}
+    <tr>
+      <td><a href="/annonce/{{ f.empreinte }}">{{ f.entreprise }}</a><div class="muet petit">{{ f.titre }}</div>
+        {% if dossiers.get(f.empreinte) %}<a class="petit" href="/annonce/{{ f.empreinte }}?onglet=dossier">dossier →</a>{% endif %}</td>
+      <td><span class="puce {{ f.statut }}">{{ f.statut | statut }}</span></td>
+      <td class="petit">{{ f.postulee_le | date_fr(True) }}{% if f.canal_envoi %}<div class="muet">{{ f.canal_envoi }}</div>{% endif %}</td>
+      <td class="petit">{% if f.statut == "refus" %}{% if f.reponse_le %}le {{ f.reponse_le | date_fr(True) }}{% endif %}{% if f.motif_refus %}<div class="muet">{{ f.motif_refus }}</div>{% endif %}{% else %}{{ f.prochaine_action or "" }}{% endif %}
+        {% if f._dans_entretiens %}<div><a class="lien-neutre" href="/annonce/{{ f.empreinte }}?onglet=suivi">trouvé dans les entretiens</a></div>{% endif %}</td>
+      <td>{% if f.echeance and f.statut != "refus" %}<span class="puce {{ 'retard' if f.echeance < aujourdhui }}">{{ f.echeance | date_fr(True) }}</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% else %}
 
 {% if en_cours %}
 <h2>En cours <span class="compte">{{ en_cours | length }}</span></h2>
@@ -60,6 +100,7 @@
       <td class="petit">{{ f.reponse_le | date_fr(True) }}</td><td class="petit">{{ f.motif_refus or f.motif or "" }}</td></tr>
 {% endfor %}
 </tbody></table></div>
+{% endif %}
 {% endif %}
 {% endif %}
 {% endblock %}

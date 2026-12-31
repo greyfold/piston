@@ -54,19 +54,17 @@ def test_sans_dossier_rien_et_jamais_d_exception(reg, envois, monkeypatch):
     assert dossier.prevenir(reg, emp) == []
 
 
-def test_go_en_tache_previent_meme_en_echec(reg, envois, monkeypatch):
-    emp = annonce(reg, statut="retenue")
-    monkeypatch.setattr(dossier, "demarrer", lambda r, e: _poser(r, e, "en_cours"))
+def test_go_en_tache_previent_meme_en_echec(reg, envois, monkeypatch, tmp_path):
+    emp = annonce(reg, statut="retenue", texte="x")
+    monkeypatch.setattr(dossier, "DATA", tmp_path)
     monkeypatch.setattr(dossier, "Registre", lambda: reg)
     monkeypatch.setattr(reg, "fermer", lambda: None)
+    monkeypatch.setattr(dossier.moteur, "ouvrir", lambda: "moteur")
 
-    def produire(r, e):
+    def produire(r, e, c=None):
         _poser(r, e, "echec", erreur="quota dépassé")
         raise RuntimeError("quota dépassé")
     monkeypatch.setattr(dossier, "produire", produire)
-    fils = []
-    monkeypatch.setattr(dossier.threading, "Thread", lambda target, **k: fils.append(target) or type(
-        "T", (), {"start": lambda self: None})())
     dossier.produire_en_tache(emp, reg)
-    fils[0]()
+    dossier._ouvrier()
     assert envois[0][0] == "Dossier en échec" and "quota dépassé" in envois[0][1]

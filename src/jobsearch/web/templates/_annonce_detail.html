@@ -1,17 +1,68 @@
 {# Le détail d'une annonce : l'en-tête (Nexus PageHeader) porte à droite « Postuler sur le site », « Ajouter un
    suivi » et le menu d'actions, la décision sous le titre pour une annonce à trancher ; dessous, les onglets
-   Dossier (s'il existe, ouvert par défaut), Adéquation, Analyse (les contrôles et les pièces écrites du dossier,
-   s'il existe), Sources, Journal (et Entretien quand une fiche existe).
+   Suivi (dès le oui : étapes, entretiens et leurs notes ; ouvert par défaut une fois la candidature envoyée),
+   Dossier (s'il existe, ouvert par défaut avant l'envoi), Adéquation, Analyse (les contrôles et les pièces écrites
+   du dossier, s'il existe), Sources, Journal (et Préparation quand une fiche d'entretien existe).
    Inclus par annonce.html (la page de l'annonce) et par le volet de droite des vues liste-détail (_volet_detail.html).
    Le contexte vient de `contexte_annonce` (app.py) : `base_onglets` est l'adresse de la page qui le montre,
    `retour_detail` celle de l'onglet ouvert ; `retour_entete` (lien, nom) et `niveau_titre` sont posés par
    l'appelant. #}
-{% from "_macros.html" import icone, bouton_action, bouton_ajout, meta, decision, notes, detail_avis, categories, detail_categories, alertes, delais, annuler_go, postuler, entete_page, etat_vide, meme_employeur as bandeau_employeur %}
+{% from "_macros.html" import icone, bouton_action, bouton_ajout, modale_ajout, confirmation, titre_liste, champ_date, meta, decision, notes, detail_avis, categories, detail_categories, alertes, delais, annuler_go, postuler, postuler_ia, puce_statut, entete_page, etat_vide, saisir_jobroom, meme_employeur as bandeau_employeur %}
+{# Les champs d'un entretien, pour l'ajout et la modification (Nexus TextField, DateField). #}
+{% macro champs_entretien(p, e, retour) -%}
+<input type="hidden" name="retour" value="{{ retour }}">
+<div class="grille-champs">
+  <div class="champ">
+    <label for="{{ p }}-date">Date</label>
+    {{ champ_date(p ~ "-date", "date", e.date if e.date and e.date_connue is not false else "") }}
+  </div>
+  <div class="champ">
+    <label for="{{ p }}-heure">Heure</label>
+    <input type="text" id="{{ p }}-heure" name="heure" value="{{ e.heure or '' }}" inputmode="numeric" placeholder="14:00" maxlength="5">
+  </div>
+  <div class="champ">
+    <label for="{{ p }}-etape">Étape</label>
+    <input type="text" id="{{ p }}-etape" name="etape" value="{{ e.etape or '' }}" maxlength="120" placeholder="1er entretien, entretien technique…">
+  </div>
+  <div class="champ">
+    <label for="{{ p }}-avec">Avec</label>
+    <input type="text" id="{{ p }}-avec" name="avec" value="{{ e.avec or '' }}" maxlength="200" placeholder="Qui t'a reçu, et son rôle">
+  </div>
+  <div class="champ large">
+    <label for="{{ p }}-lieu">Où</label>
+    <input type="text" id="{{ p }}-lieu" name="lieu" value="{{ e.lieu or '' }}" maxlength="200" placeholder="Adresse, visioconférence, téléphone">
+  </div>
+  <div class="champ large">
+    <label for="{{ p }}-notes">Notes</label>
+    <textarea id="{{ p }}-notes" name="notes" rows="8" maxlength="20000">{{ e.notes or '' }}</textarea>
+    <span class="aide">Ce qui a été dit, les questions posées, ton impression, la suite prévue.</span>
+  </div>
+</div>
+{%- endmacro %}
 {% set retour = retour_detail %}
 {% set sep = "&" if "?" in base_onglets else "?" %}
 {% set lien_officiel = f.url_postuler or f.url %}
+{% set st_post = statut_postulation %}
+{% set spontanee = "candidature-spontanee" in (f.sources or []) %}
+{% set pret_ia = f.statut == "retenue" and lien_officiel and dos and dos.etat in ("pret", "a_revoir") %}
 
-{% set actions %}{{ postuler(f, retour=base_onglets ~ sep ~ "onglet=dossier#fichiers") }}{{ bouton_ajout("suivi", "Ajouter un suivi", classe="") }}{% endset %}
+{% set actions %}
+  {%- if pret_ia -%}
+    {%- if st_post.cle in ("a_verifier", "envoi_a_confirmer") -%}
+      <a class="bouton go avec-icone" href="/postuler/{{ f.empreinte }}">{{ icone("externe") }}<span>Vérifier et envoyer</span></a>
+    {%- elif st_post.cle == "action_requise" -%}
+      <a class="bouton go avec-icone" href="/postuler/{{ f.empreinte }}">{{ icone("alerte") }}<span>Voir et reprendre</span></a>
+    {%- elif st_post.cle in ("erreur", "non_validee") -%}
+      {{ postuler_ia(f, retour, libelle="Relancer avec " ~ ia_active().nom, classe="go", avertissement=avertissement_ia, tache=tache_postulation) }}
+    {%- else -%}
+      {{ postuler_ia(f, retour, classe="go", avertissement=avertissement_ia, tache=tache_postulation) }}
+    {%- endif -%}
+    {{ postuler(f, classe="", retour=base_onglets ~ sep ~ "onglet=dossier#fichiers") }}
+  {%- else -%}
+    {{ postuler(f, retour=base_onglets ~ sep ~ "onglet=dossier#fichiers") }}
+  {%- endif -%}
+  {{ bouton_ajout("suivi", "Ajouter un suivi", classe="") }}
+{%- endset %}
 {% set menu %}{% if f.statut == "retenue" %}{{ annuler_go(f, raisons, retour) }}{% endif %}{% endset %}
 {% call entete_page(f.titre, f.entreprise, retour=retour_entete, actions=actions, menu=menu, niveau=niveau_titre) %}
   <p class="meta-entete">{{ meta(f) }}</p>
@@ -20,19 +71,50 @@
   {% if f.statut in ("A", "B", "nouvelle") and fonctions.trancher %}{{ decision(f, raisons, retour, fonctions) }}{% endif %}
 {% endcall %}
 
-{% set onglets = ([("dossier", "Dossier")] if dos else []) + [("adequation", "Adéquation")] + ([("analyse", "Analyse")] if dos else []) + [("sources", "Sources"), ("journal", "Journal")] %}
-{% if ent %}{% set onglets = onglets + [("entretien", "Entretien")] %}{% endif %}
+{% if tache_postulation and f.statut == "retenue" %}
+<section class="carte carte-postulation{{ ' attention-postulation' if st_post.classe == 'retard' else ' prete-postulation' if st_post.cle in ('a_verifier', 'envoi_a_confirmer') }}" aria-label="État de la postulation">
+  <div class="tete-postulation">
+    <div><b>Postulation</b> · {{ puce_statut(st_post.puce, st_post.classe) }}</div>
+    <div class="boutons">
+      <a class="bouton petit avec-icone" href="/postuler/{{ f.empreinte }}">{{ icone("externe") }}<span>{{ "Vérifier et envoyer" if st_post.cle in ("a_verifier", "envoi_a_confirmer") else "Ouvrir dans l'application" }}</span></a>
+      {% if st_post.cle == "action_requise" %}
+      <form method="post" action="/annonce/{{ f.empreinte }}/reprendre" class="formulaire-en-ligne">
+        <input type="hidden" name="retour" value="{{ retour }}">
+        <button class="petit">Action faite, reprendre</button>
+      </form>
+      {% elif st_post.cle in ("a_verifier", "envoi_a_confirmer") %}
+      <form method="post" action="/action" class="formulaire-en-ligne">
+        <input type="hidden" name="empreinte" value="{{ f.empreinte }}"><input type="hidden" name="type" value="candidature">
+        <input type="hidden" name="date" value="{{ aujourdhui }}"><input type="hidden" name="canal" value="{{ canal_propose }}">
+        <input type="hidden" name="retour" value="{{ retour }}">
+        <button class="petit">Valider l'envoi</button>
+      </form>
+      {% endif %}
+      {% if not st_post.active and st_post.cle != "non_validee" %}
+      <button type="button" class="lien-danger petit" data-ouvrir-modale="invalider-{{ f.empreinte[:12] }}" aria-haspopup="dialog" aria-controls="invalider-{{ f.empreinte[:12] }}">Pas validé</button>
+      {% endif %}
+    </div>
+  </div>
+  {% if st_post.detail %}<p class="detail-postulation">{{ st_post.detail }}</p>{% endif %}
+</section>
+{% endif %}
+
+{% set onglets = ([("suivi", "Suivi")] if suivi_ouvert else []) + ([("dossier", "Dossier")] if dos else []) + [("adequation", "Adéquation")] + ([("analyse", "Analyse")] if dos else []) + [("sources", "Sources"), ("journal", "Journal")] %}
+{% if ent %}{% set onglets = onglets + [("entretien", "Préparation")] %}{% endif %}
 <nav class="onglets-annonce" aria-label="Vues de l'annonce">
   {% for cle, libelle in onglets %}
   <a href="{{ base_onglets }}{{ sep ~ 'onglet=' ~ cle if cle != onglet_defaut }}" class="{{ 'actif' if onglet == cle }}"{% if onglet == cle %} aria-current="page"{% endif %}>{{ libelle }}
-    {%- if cle == "dossier" and dos.etat == "en_cours" and onglet != "dossier" %} <span class="petit">· <span data-suivi-dossier="{{ f.empreinte }}">{{ libelle_dossier(dos) }}</span></span>
+    {%- if cle == "dossier" and dos.etat in ("en_cours", "en_file") and onglet != "dossier" %} <span class="petit">· <span data-suivi-dossier="{{ f.empreinte }}">{{ libelle_dossier(dos) }}</span></span>
     {%- elif cle == "dossier" and dos.etat in ("echec", "a_revoir", "interrompu") %} <span class="puce retard">à voir</span>{% endif %}
     {%- if cle == "entretien" and ent.date %} <span class="petit">· {{ ent.date | jour_fr }}{% if ent.heure %} {{ ent.heure }}{% endif %}</span>{% endif %}</a>
   {% endfor %}
 </nav>
 
 <div class="corps-onglet pile">
-{% if onglet == "adequation" %}
+{% if onglet == "adequation" and spontanee and not ev and not evaluation_en_cours %}
+  {% call etat_vide("candidatures", "Pas de note pour une candidature spontanée", titre_balise="h2", compact=true,
+       description="Sans annonce, il n'y a rien à comparer : cet employeur, c'est toi qui l'as choisi.") %}{% endcall %}
+{% elif onglet == "adequation" %}
   <div class="carte" id="evaluation">
     <div class="tete">
       <h2 class="titre-carte">Adéquation</h2>
@@ -41,31 +123,26 @@
     {% if evaluation_en_cours %}
       <p class="muet" role="status" data-recharger="10">Évaluation en cours : la note s'affichera ici d'elle-même.</p>
     {% elif ev %}
-      {{ notes(ev) }}
+      {{ notes(ev, "detail", f.langue) }}
       <p class="resume-evaluation">{{ ev.resultat.resume }}</p>
       {{ detail_avis(ev) }}
       <p class="petit muet ligne-carte">Angle : {{ ev.resultat.angle }} · évaluée le {{ ev.cree_le[:10] | date_fr(True) }}{% if f.texte_origine != "plateforme" %} · sur un résumé, pas l'original{% endif %}</p>
       {{ categories(ev) }}
+      {% set bilan = bilan_exigences(ev.resultat.exigences) %}
+      {% if bilan %}<p class="petit muet ligne-carte">Exigences couvertes : {% for b in bilan %}{{ b.libelle | lower }}s {{ b.couvertes }}{% if b.partielles %} (+{{ b.partielles }} en partie){% endif %} sur {{ b.total }}{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
+      {% for x in ev.resultat.exigences if x.niveau == "eliminatoire" and x.couverture == "non" %}
+      <div class="bandeau attention"><span class="point"></span><span>Exigence éliminatoire non couverte : <span{% if f.langue %} lang="{{ f.langue }}"{% endif %}>{{ x.exigence }}</span>{% if x.indice %} (« {{ x.indice }} »){% endif %}</span></div>
+      {% endfor %}
       {% if categories_adequation(ev.resultat) %}
       <details><summary class="petit">Atouts et écarts par catégorie{{ icone("chevron", "icone chevron") }}</summary>{{ detail_categories(ev) }}</details>
       {% endif %}
       {{ alertes(ev) }}
-      {% set sal = ev.resultat.salaire %}
-      {% if sal %}
-      <div class="bloc-salaire">
-        <b>Salaire {{ "indiqué" if sal.annonce_l_indique else "estimé" }} :</b>
-        {{ "{:,}".format(sal.minimum).replace(",", "’") }} – {{ "{:,}".format(sal.maximum).replace(",", "’") }} CHF brut par an à 100 %
-        <span class="muet">(confiance {{ sal.confiance }})</span>
-        {% if sal.extrait %}<q{% if f.langue %} lang="{{ f.langue }}"{% endif %}>{{ sal.extrait }}</q>{% endif %}
-        <div class="petit muet">{{ sal.raisonnement }}</div>
-      </div>
-      {% endif %}
       <details class="detail-criteres"><summary class="petit">Critères et exigences{{ icone("chevron", "icone chevron") }}</summary>
         <div class="tableau"><table><tbody>
           {% for c in ev.resultat.criteres %}<tr><td class="petit">{{ c.critere }}</td><td><span class="puce {{ 'retard' if c.etat == 'ko' else 'B' if c.etat == 'ok' else '' }}">{{ c.etat }}</span></td><td class="petit">{{ c.note }}</td></tr>{% endfor %}
         </tbody></table></div>
         <div class="tableau"><table><tbody>
-          {% for x in ev.resultat.exigences %}<tr><td class="petit"{% if f.langue %} lang="{{ f.langue }}"{% endif %}>{{ x.exigence }}</td><td class="petit muet">{{ libelles_categories.get(x.categorie, "") }}</td><td><span class="puce {{ 'B' if x.couverture == 'oui' else 'retard' if x.couverture == 'non' else '' }}">{{ x.couverture }}</span></td><td class="petit">{{ x.appui }}</td></tr>{% endfor %}
+          {% for x in ev.resultat.exigences %}<tr><td class="petit"{% if f.langue %} lang="{{ f.langue }}"{% endif %}>{{ x.exigence }}</td><td>{% if x.niveau %}<span class="puce"{% if x.indice %} title="L'annonce dit « {{ x.indice }} »"{% endif %}>{{ libelles_niveaux.get(x.niveau, "") | lower }}</span>{% endif %}</td><td class="petit muet">{{ libelles_categories.get(x.categorie, "") }}</td><td><span class="puce {{ 'B' if x.couverture == 'oui' else 'retard' if x.couverture == 'non' else '' }}">{{ x.couverture }}</span></td><td class="petit">{{ x.appui }}</td></tr>{% endfor %}
         </tbody></table></div>
       </details>
     {% else %}<p class="petit muet ligne-carte">Pas encore évaluée.</p>{% endif %}
@@ -131,38 +208,112 @@
   {% endif %}
 
 {% elif onglet == "sources" %}
+  {% set adr = (f.extra or {}).adresse_employeur %}
   <div class="carte">
     <dl class="champs">
+      <dt>Employeur</dt><dd>{{ f.entreprise }}
+        <button type="button" class="lien-neutre petit" data-ouvrir-modale="modifier-employeur" aria-haspopup="dialog" aria-controls="modifier-employeur">Modifier</button></dd>
+      {% if adr and adr.ville %}<dt>Adresse</dt><dd>{{ [adr.rue, adr.numero] | select | join(" ") }}{{ ", " if adr.rue }}{{ [adr.npa, adr.ville] | select | join(" ") }}</dd>{% endif %}
+      {% if spontanee %}
+      {% set cs = f.extra.candidature_spontanee or {} %}
+      <dt>Origine</dt><dd>Candidature spontanée{% if cs.le %}, créée le {{ cs.le | date_fr }}{% endif %}</dd>
+      {% if f.url %}<dt>Site</dt><dd><a href="{{ f.url }}" target="_blank" rel="noopener noreferrer">site de l'employeur</a></dd>{% endif %}
+      {% if cs.contact %}<dt>À qui écrire</dt><dd>{{ cs.contact }}</dd>{% endif %}
+      {% if cs.envoi %}<dt>Où envoyer</dt><dd>{% if f.url_postuler %}<a href="{{ f.url_postuler }}" target="_blank" rel="noopener noreferrer">formulaire de l'employeur</a>{% else %}{{ cs.envoi }}{% endif %}</dd>{% endif %}
+      {% else %}
       {% if f.sources %}<dt>Trouvée sur</dt><dd>{{ f.sources | join(", ") }}</dd>{% endif %}
       {% if f.url %}<dt>Annonce</dt><dd><a href="{{ f.url }}" target="_blank" rel="noopener noreferrer">voir en ligne</a></dd>{% endif %}
       {% if f.url_postuler %}<dt>Postuler</dt><dd><a href="{{ f.url_postuler }}" target="_blank" rel="noopener noreferrer">formulaire officiel</a></dd>{% endif %}
+      {% endif %}
       {% if f.publiee_le %}<dt>Publiée</dt><dd>{{ f.publiee_le | date_fr }}</dd>{% endif %}
       {% if f.motif %}<dt>Pré-tri</dt><dd>{{ f.motif }}{% if f.passe_ecart is not none %} (passe {{ f.passe_ecart }}){% endif %}</dd>{% endif %}
     </dl>
   </div>
+  {% call modale_ajout("modifier-employeur", "Modifier l'employeur", "/action", libelle="Enregistrer",
+       texte="Le nom et l'adresse que la lettre et la preuve Job-Room reprennent.") %}
+    <input type="hidden" name="empreinte" value="{{ f.empreinte }}"><input type="hidden" name="type" value="employeur">
+    <input type="hidden" name="retour" value="{{ base_onglets ~ sep ~ 'onglet=sources' }}">
+    <div class="grille-champs">
+      <div class="champ large">
+        <label for="employeur-nom">Employeur <span class="requis" title="obligatoire">*</span></label>
+        <input type="text" id="employeur-nom" name="entreprise" value="{{ f.entreprise if f.entreprise != '?' }}" maxlength="120" required autofocus aria-describedby="employeur-nom-aide">
+        <div class="aide" id="employeur-nom-aide">Le vrai nom si l'annonce passe par une agence ou ne le dit pas.</div>
+      </div>
+      <div class="champ">
+        <label for="employeur-rue">Rue</label>
+        <input type="text" id="employeur-rue" name="rue" value="{{ adr.rue if adr }}" maxlength="80" autocomplete="off">
+      </div>
+      <div class="champ">
+        <label for="employeur-numero">Numéro</label>
+        <input type="text" id="employeur-numero" name="numero" value="{{ adr.numero if adr }}" maxlength="10" autocomplete="off">
+      </div>
+      <div class="champ">
+        <label for="employeur-npa">NPA</label>
+        <input type="text" id="employeur-npa" name="npa" value="{{ adr.npa if adr }}" inputmode="numeric" pattern="[1-9][0-9]{3}" maxlength="4" autocomplete="off" aria-describedby="employeur-adresse-aide">
+      </div>
+      <div class="champ">
+        <label for="employeur-ville">Ville</label>
+        <input type="text" id="employeur-ville" name="ville" value="{{ adr.ville if adr }}" maxlength="80" autocomplete="off" aria-describedby="employeur-adresse-aide">
+        <div class="aide" id="employeur-adresse-aide">L'adresse est gardée dès que la ville est remplie.</div>
+      </div>
+    </div>
+  {% endcall %}
   {% set langues = {"fr": "français", "en": "anglais", "de": "allemand"} %}
-  {% if f.texte_origine != "plateforme" %}
+  {% if spontanee %}
+  <div class="bandeau info"><span class="point"></span><span>Pas d'annonce publiée : ce texte rassemble ce que tu as indiqué et ce que dit le site de l'employeur. Le dossier s'en sert.</span></div>
+  {% elif f.texte_origine != "plateforme" %}
   <div class="bandeau attention">
     <span class="point"></span>
     <span>
       {% if f.texte_origine == "extrait" %}Seul un extrait de l'annonce a été lu.
       {% elif f.texte_origine == "introuvable" %}L'annonce originale n'est plus en ligne sur les plateformes connues ; le texte ci-dessous peut n'en être qu'un extrait.
-      {% else %}Texte de l'annonce absent.{% endif %}
+      {% elif f.texte %}Ce texte n'est peut-être qu'un résumé de l'annonce.
+      {% else %}Texte de l'annonce absent : colle-le pour que l'annonce soit notée et son dossier préparé.{% endif %}
     </span>
-    {% if f.texte_origine != "introuvable" and f.ids_source %}
-    <form method="post" action="/annonce/{{ f.empreinte }}/original" class="action-bandeau"><input type="hidden" name="retour" value="{{ base_onglets ~ sep ~ 'onglet=sources' }}"><button class="discret">Recharger l'original</button></form>
-    {% endif %}
+    <div class="boutons action-bandeau">
+      {% if f.texte_origine != "introuvable" and f.ids_source %}
+      <form method="post" action="/annonce/{{ f.empreinte }}/original"><input type="hidden" name="retour" value="{{ base_onglets ~ sep ~ 'onglet=sources' }}"><button class="discret">Recharger l'original</button></form>
+      {% endif %}
+      {{ bouton_ajout("texte-annonce", "Coller le texte", "discret" if f.texte else "") }}
+    </div>
   </div>
+  {% call modale_ajout("texte-annonce", "Coller le texte de l'annonce", "/annonce/" ~ f.empreinte ~ "/texte", libelle="Enregistrer",
+       texte="Ouvre l'annonce, copie tout son texte et colle-le ici : il remplace ce que l'application a lu.", vide_desactive=true) %}
+    <input type="hidden" name="retour" value="{{ base_onglets ~ sep ~ 'onglet=sources' }}">
+    <div class="grille-champs">
+      <div class="champ large">
+        <label for="texte-annonce-texte">Texte de l'annonce</label>
+        <textarea id="texte-annonce-texte" name="texte" rows="12" maxlength="30000"></textarea>
+        {% if f.url %}<span class="aide"><a href="{{ f.url }}" target="_blank" rel="noopener noreferrer">Ouvrir l'annonce</a> dans le navigateur.</span>{% endif %}
+      </div>
+    </div>
+  {% endcall %}
   {% endif %}
   <div class="texte-annonce"{% if f.langue %} lang="{{ f.langue }}"{% endif %}>
     {% if f.texte %}{{ f.texte | annonce_html(f.titre) }}{% else %}<p class="muet">Texte de l'annonce absent.</p>{% endif %}
-    <p class="source">{% if f.texte_origine == "plateforme" %}Texte original{% else %}Texte{% endif %}
-      {%- if f.sources %} · {{ f.sources | join(", ") }}{% endif %}
+    <p class="source">{% if spontanee %}Candidature spontanée{% elif f.texte_origine == "plateforme" %}Texte original{% else %}Texte{% endif %}
+      {%- if f.sources and not spontanee %} · {{ f.sources | join(", ") }}{% endif %}
       {%- if f.langue %} · {{ langues.get(f.langue, f.langue) }}{% endif %}</p>
   </div>
 
-{% elif onglet == "journal" %}
+{% elif onglet == "suivi" %}
+  {# Le suivi de la candidature : les grandes étapes (Nexus Stepper), ce qui l'attend, les entretiens avec les notes
+     de la personne (une carte chacun, modifiée dans une modale), puis toutes les étapes datées. #}
+  <nav class="stepper etapes-suivi" aria-label="Étapes de la candidature">
+    <ol>
+    {% for e in etapes_suivi %}
+      <li class="{{ e.etat }}"{% if e.etat == 'en_cours' %} aria-current="step"{% endif %}>
+        <span class="marqueur"><span class="cache">Étape {{ loop.index }} sur {{ etapes_suivi | length }}{{ ', faite' if e.etat == 'faite' }} : </span>
+          {% if e.etat == 'faite' %}{{ icone("coche") }}{% else %}<span aria-hidden="true">{{ loop.index }}</span>{% endif %}</span>
+        <span class="libelle">{{ e.libelle }}</span>
+        {% if e.date %}<span class="date-etape">{{ e.date | date_fr(True) }}</span>{% endif %}
+      </li>
+    {% endfor %}
+    </ol>
+  </nav>
   {% set suivi %}
+    {% if tache_postulation or f.statut in ("candidature", "entretien", "offre", "refus") %}<dt>Postulation</dt><dd>{{ puce_statut(st_post.puce, st_post.classe) }}{% if st_post.detail %} · {{ st_post.detail }}{% endif %}</dd>{% endif %}
+    {% if compte_portail %}<dt>Compte portail</dt><dd>{{ compte_portail.identifiant }} ({{ compte_portail.hote }}) · <a href="/comptes">voir dans les réglages</a></dd>{% endif %}
     {% if f.postulee_le %}<dt>Envoyée</dt><dd>{{ f.postulee_le | date_fr }}{% if f.canal_envoi %} · {{ f.canal_envoi }}{% endif %}</dd>{% endif %}
     {% if f.prochaine_action %}<dt>Prochaine</dt><dd>{{ f.prochaine_action }}{% if f.echeance %} · {{ f.echeance | date_fr(True) }}{% endif %}</dd>{% endif %}
     {% if f.accuse_le %}<dt>Accusé</dt><dd>{{ f.accuse_le | date_fr }}</dd>{% endif %}
@@ -173,15 +324,73 @@
     {% if f.raison_decision or f.raison_note %}<dt>Raisons</dt><dd>{{ f.raison_decision | join(", ") }}{% if f.raison_note %} · {{ f.raison_note }}{% endif %}</dd>{% endif %}
   {% endset %}
   {% if suivi | trim %}<div class="carte"><dl class="champs">{{ suivi }}</dl></div>{% endif %}
+
+  {% set ajout_entretien %}{{ bouton_ajout("ajout-entretien", "Ajouter un entretien") }}{% endset %}
+  {% if entretiens_suivi %}
+  {{ titre_liste("entretiens-suivi", "Entretiens", action=ajout_entretien) }}
+  {% for e in entretiens_suivi %}
+  {% set mid = "entretien-" ~ (e.id or "fiche") %}
+  <article class="carte carte-entretien" aria-labelledby="{{ mid }}-titre">
+    <div class="tete">
+      <div>
+        <h3 class="titre-carte" id="{{ mid }}-titre">{{ e.titre }}</h3>
+        <p class="meta">{% if e.date_connue %}{{ e.jour | jour_fr }}{% if e.heure %} à {{ e.heure }}{% endif %}{% endif %}
+          {%- if e.avec %}{{ " · " if e.date_connue }}avec {{ e.avec }}{% endif %}{% if e.lieu %} · {{ e.lieu }}{% endif %}
+          {%- if e.a_confirmer %}{{ " · " if e.date_connue or e.avec or e.lieu }}<span class="puce nouvelle">date à confirmer</span>
+          {%- elif (e.date | jours_restants) > 0 %} · <span class="puce entretien">à venir</span>{% endif %}</p>
+      </div>
+      <button type="button" class="discret petit" data-ouvrir-modale="{{ mid }}" aria-haspopup="dialog" aria-controls="{{ mid }}">{{ "Confirmer la date" if e.a_confirmer else "Modifier" if e.notes else "Ajouter des notes" }}</button>
+    </div>
+    {% if e.courrier %}{% set c = e.courrier %}
+    <p class="petit muet ligne-carte">Mail du {{ c.recu_le | date_fr(True) }}{% if c.expediteur %} · {{ c.expediteur }}{% endif %}{% if c.objet %} : « {{ c.objet }} »{% endif %}
+      {%- if c.lien %} · <a href="{{ c.lien }}">ouvrir dans Mail</a>{% endif %}</p>
+    {% if c.extrait %}<p class="extrait">{{ c.extrait }}</p>{% endif %}
+    {% endif %}
+    {% if e.notes %}<div class="notes-entretien">{{ e.notes | texte_html }}</div>
+    {% else %}<p class="petit muet ligne-carte">Pas encore de notes.</p>{% endif %}
+  </article>
+  {% call modale_ajout(mid, e.titre ~ " · " ~ ((e.jour | date_fr) if e.date_connue else "date à confirmer"), "/annonce/" ~ f.empreinte ~ "/entretiens" ~ ("/" ~ e.id if e.id else ""), libelle="Enregistrer",
+       texte="Proposé par mail : vérifie la date et l'heure du rendez-vous, puis note ce que tu veux." if e.a_confirmer else "") %}
+    {{ champs_entretien(mid, e, retour) }}
+    {% if e.id %}<div class="boutons"><button type="button" class="lien-danger petit" data-confirmer-modale="{{ mid }}-retirer">Retirer cet entretien</button></div>{% endif %}
+  {% endcall %}
+  {% if e.id %}
+  <form method="post" action="/annonce/{{ f.empreinte }}/entretiens/{{ e.id }}" id="{{ mid }}-form-retirer" hidden>
+    <input type="hidden" name="retour" value="{{ retour }}">
+  </form>
+  {{ confirmation(mid ~ "-retirer", "Retirer cet entretien ?", "L'entretien et tes notes seront retirés du suivi ; le journal garde la trace de l'entretien.",
+       "Retirer", mid ~ "-form-retirer", "supprimer", "1") }}
+  {% endif %}
+  {% endfor %}
+  {% else %}
+  {{ titre_liste("entretiens-suivi", "Entretiens") }}
+  {% call etat_vide("calendrier", "Pas encore d'entretien", titre_balise="h3", compact=true, id="entretiens-vide",
+       description="Ajoute chaque entretien quand il est fixé : tu y gardes ensuite tes notes, au même endroit.") %}{{ ajout_entretien }}{% endcall %}
+  {% endif %}
+  {% call modale_ajout("ajout-entretien", "Ajouter un entretien", "/annonce/" ~ f.empreinte ~ "/entretiens", libelle="Ajouter",
+       texte="La date suffit ; le reste peut attendre l'entretien.") %}
+    {{ champs_entretien("ajout-entretien", {}, retour) }}
+  {% endcall %}
+
+  {% if chronologie %}
+  {{ titre_liste("etapes-suivi", "Toutes les étapes") }}
+  <div class="carte">
+    <ol class="journal">
+      {% for c in chronologie %}<li><time datetime="{{ c.quand | replace(' ', 'T') }}">{{ c.quand[:10] | date_fr(True) }}{% if c.quand[11:16] %} · {{ c.quand[11:16] }}{% endif %}</time>{{ c.texte }}{% if c.a_venir %} <span class="puce entretien">à venir</span>{% endif %}</li>{% endfor %}
+    </ol>
+  </div>
+  {% endif %}
+
+{% elif onglet == "journal" %}
   {% if journal %}
   <div class="carte">
     <ul class="journal">
-      {% for j in journal | reverse %}<li><time>{{ j.quand[:10] | date_fr(True) }}</time>{{ j.texte }}</li>{% endfor %}
+      {% for j in journal | reverse %}<li><time>{{ j.quand[:10] | date_fr(True) }}{% if j.quand[11:16] %} · {{ j.quand[11:16] }}{% endif %}</time>{{ j.texte }}</li>{% endfor %}
     </ul>
   </div>
   {% else %}
   {% call etat_vide("horloge", "Rien au journal", titre_balise="h2", compact=true,
-       description="Chaque décision, envoi ou note s'inscrit ici, daté.") %}{% endcall %}
+       description="Chaque décision, jalon de postulation, envoi ou note s'inscrit ici, daté.") %}{% endcall %}
   {% endif %}
 
 {% elif onglet == "entretien" %}
@@ -238,7 +447,8 @@
   <section class="section-suivi" aria-labelledby="suivi-jobroom">
     <h3 class="section-base" id="suivi-jobroom">Job-Room</h3>
     <div class="boutons">
-      {% if envoyee and fonctions.jobroom and not f.jobroom_saisie_le %}{{ bouton_action(f, "jobroom_saisie", "Preuve Job-Room saisie", retour) }}{% endif %}
+      {% if envoyee and fonctions.jobroom and not f.jobroom_saisie_le %}{{ saisir_jobroom("Saisir dans Job-Room", retour, f=f) }}
+      {{ bouton_action(f, "jobroom_saisie", "Preuve Job-Room saisie", retour) }}{% endif %}
       {% if fonctions.jobroom and f.jobroom_maj == "a_faire" %}{{ bouton_action(f, "jobroom_refus", "Refus reporté sur Job-Room", retour) }}{% endif %}
     </div>
   </section>
@@ -262,3 +472,23 @@
     <button type="button" class="lien-neutre" data-fermer-modale>Fermer</button>
   </div>
 </dialog>
+
+{% if tache_postulation and f.statut == "retenue" and not st_post.active and st_post.cle != "non_validee" %}
+<dialog class="modale" id="invalider-{{ f.empreinte[:12] }}" aria-labelledby="invalider-titre-{{ f.empreinte[:12] }}">
+  <div class="modale-tete">
+    <h2 id="invalider-titre-{{ f.empreinte[:12] }}">Marquer la postulation non validée</h2>
+    <p class="petit muet">L'annonce reste visible en alerte sur Aujourd'hui pour que tu puisses la reprendre.</p>
+  </div>
+  <form method="post" action="/annonce/{{ f.empreinte }}/invalider">
+    <input type="hidden" name="retour" value="{{ retour }}">
+    <div class="champ">
+      <label for="motif-invalider-{{ f.empreinte[:12] }}">Ce qui bloque (facultatif)</label>
+      <input type="text" id="motif-invalider-{{ f.empreinte[:12] }}" name="motif" placeholder="Champ manquant, erreur du portail…">
+    </div>
+    <div class="actions-modale">
+      <button type="button" class="lien-neutre" data-fermer-modale>Annuler</button>
+      <button class="non">Marquer non validée</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}

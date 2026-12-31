@@ -38,13 +38,53 @@ CREATE TABLE IF NOT EXISTS dossiers (
 MOTS_PAR_PAGE = 430      # constat du 27.10 : CV JTI, 365 et 511 mots sur ses deux premières pages A4
 RACCOURCIS_MAX = 2       # demandes de raccourci au plus, après quoi le contrôle CQ-13 signale le dépassement
 INTERROMPU_MIN = 30      # un dossier « en cours » plus vieux : sa tâche est morte (tableau de bord redémarré)
-REPRISE_ATTENTE_MIN = 25  # à la réouverture, le temps laissé à la VM et à l'IA pour répondre (< INTERROMPU_MIN)
+ATTENTE_IA_MIN = 15       # le temps laissé à la VM et à l'IA pour répondre avant de dire l'échec (< INTERROMPU_MIN)
 REPRISE_PAUSE_S = 15
 ETAPE_REVISION = "révision du CV"   # l'étape d'un dossier « en cours » dont seul le CV se révise
 
 FICHIERS = (("analyse", "Analyse.md"), ("cv", "CV.md"), ("lettre", "Lettre.md"), ("envoi", "Envoi.md"))
 ETAPES = {"analyse": "analyse de l'annonce", "cv": "CV adapté", "lettre": "lettre", "envoi": "fiche d'envoi",
           "finition": "Word, PDF et contrôles"}
+# Langues dans lesquelles un dossier s'écrit : celles que la date de la lettre et la détection de langue connaissent.
+LANGUES_DOSSIER = {"fr": "français", "de": "allemand", "en": "anglais"}
+
+
+def langue_dossier(f):
+    """La langue du CV, de la lettre et de la fiche d'envoi : celle que la personne a choisie pour ce dossier
+    (`extra.langue_dossier`), sinon celle de l'annonce."""
+    choisie = ((f or {}).get("extra") or {}).get("langue_dossier")
+    return choisie if choisie in LANGUES_DOSSIER else (f or {}).get("langue")
+
+
+def langue_choisie(f):
+    """La langue choisie pour ce dossier quand elle n'est pas celle de l'annonce, sinon None."""
+    l = langue_dossier(f)
+    return l if l and l != (f or {}).get("langue") else None
+
+
+def choisir_langue(reg, emp, langue):
+    """Retient la langue du dossier de cette annonce ; celle de l'annonce (ou une valeur vide) efface le choix.
+    Lève ValueError pour une langue inconnue ou une annonce introuvable. Rend la langue du dossier."""
+    f = reg.get(emp)
+    if not f:
+        raise ValueError("annonce introuvable")
+    langue = (langue or "").strip().lower()
+    if langue and langue not in LANGUES_DOSSIER:
+        raise ValueError("langue inconnue : %s" % langue[:20])
+    extra = dict(f.get("extra") or {})
+    if not langue or langue == f.get("langue"):
+        extra.pop("langue_dossier", None)
+    else:
+        extra["langue_dossier"] = langue
+    reg.maj(emp, extra=extra)
+    choisie = extra.get("langue_dossier")
+    reg.noter(emp, "dossier · langue : %s" % (LANGUES_DOSSIER[choisie] if choisie else "celle de l'annonce"))
+    reg.commit()
+    return langue_dossier(dict(f, extra=extra))
+
+
+LANGUE_CHOISIE = """%(prenom)s a choisi d'écrire ce dossier en %(langue)s, et non dans la langue de l'annonce. Partout où les règles et la méthode disent « la langue de l'annonce », lis « %(langue)s » : CV (intitulés de sections compris), lettre, fiche d'envoi et réponses aux questions standard sont rédigés directement en %(langue)s, jamais traduits mot à mot. Le titre du CV reste le titre exact de l'annonce. Les mots-clés de l'annonce se reprennent par leur équivalent usuel en %(langue)s. Si une version précédente d'une pièce est fournie dans une autre langue, réécris-la en %(langue)s en gardant ses choix et son contenu."""
+
 NOM_METHODE = "Candidature ciblée.md"      # nom du document de la méthode, dans le contexte de Claude
 
 REGLES = """Tu prépares le dossier de candidature de %(nom)s pour une annonce à laquelle %(prenom)s a dit Go. Tu suis la méthode « Candidature ciblée » fournie, et ces règles absolues :
@@ -112,13 +152,13 @@ Intitulés de sections dans la langue de l'annonce ; le gras seulement sur l'emp
 HARVARD_LETTRE = """Règles des guides de Harvard pour la lettre : adressée à une personne nommée si l'annonce en donne une ; adaptée à cette organisation, avec ce que l'annonce et les données disent d'elle ; concise et factuelle, sans langue ampoulée ; chaque compétence avancée est appuyée par un exemple précis et exact du parcours ou des preuves, relié à une exigence de l'annonce ; « je » sans excès. Avant de répondre, relis-la comme le recruteur : montre-t-elle ce que la personne apporte à l'entreprise ? Est-ce sa voix ? Se lit-elle d'une traite à voix haute ? Corrige ce qui manque."""
 
 PIECES = {
-    "analyse": """Écris Analyse.md. Commence exactement par « ## Angle proposé » (%(angles)s, et pourquoi en trois phrases). Puis : « ## Exigences » (explicites, implicites, signaux culturels), « ## Correspondance » (chaque exigence majeure → preuve P-xx, élément E-n du parcours ou poste), « ## Écarts assumés » (et comment la lettre les traite), « ## Mots-clés de l'annonce » (15 à 25 termes, dans la langue de l'annonce, marqués présent / à aligner / écart), « ## Questions en attente » (hypothèses prises faute d'information ; vide si aucune). Tu peux citer P-xx et E-n ici : c'est une note de travail.""",
+    "analyse": """Écris Analyse.md. Commence exactement par « ## Angle proposé » (%(angles)s, et pourquoi en trois phrases). Puis : « ## Exigences » (explicites, implicites, signaux culturels ; classées éliminatoires, complémentaires et atouts comme dans l'évaluation, avec le mot de l'annonce qui en décide : « requis », « un atout »…), « ## Correspondance » (chaque exigence majeure → preuve P-xx, élément E-n du parcours ou poste), « ## Écarts assumés » (et comment la lettre les traite), « ## Mots-clés de l'annonce » (15 à 25 termes, dans la langue de l'annonce, ceux des exigences éliminatoires d'abord, marqués présent / à aligner / écart), « ## Questions en attente » (hypothèses prises faute d'information ; vide si aucune). Tu peux citer P-xx et E-n ici : c'est une note de travail.""",
     "cv": """Écris CV.md, le CV adapté. Première ligne : « # %(nom)s », deuxième : « ## <titre exact de l'annonce, accordé selon la règle d'accord s'il y en a une> ». Puis les sections usuelles dans la langue de l'annonce, dans cet ordre : profil, expérience, compétences, formation, certifications, langues ; une seule colonne, dates au format MM.AAAA. Puces choisies et réordonnées depuis le CV maître (ou les réalisations de la base Parcours) pour l'angle retenu ; mots-clés de l'annonce repris seulement s'ils sont vrais. Aucune référence P-xx ni E-n, aucun lien, aucun tiret cadratin. Chaque poste récent, et tout poste qui sert l'annonce, porte trois à quatre puces : les réalisations du parcours qui la servent le mieux (toutes s'il en a moins de trois) ; jamais une ou deux puces sur un tel poste quand le parcours en fournit davantage. Le CV tient sur %(pages_cv)s pages A4 au plus, soit %(mots_cv)s mots environ, et les remplit : la place se gagne d'abord sur les postes anciens, éloignés de l'annonce ou menés en parallèle d'un autre (ligne d'en-tête seule, ou retirés s'ils ne laissent aucun trou dans le parcours), sur des puces tenues en une ligne et des compétences resserrées sur l'annonce, jamais en vidant les postes récents. Section formation : %(formations)s
 Section certifications : %(certifications)s
 Section langues : %(langues)s
 
 """ + HARVARD.replace("%", "%%"),
-    "lettre": """Écris Lettre.md. Avant la lettre, une note de travail de deux lignes au plus (anecdote choisie et pourquoi), puis une ligne « --- », puis la lettre elle-même dans la langue de l'annonce : la ligne de lieu et date avec la date du jour fournie (« %(ville)s, le 26 octobre 2026 », ou son équivalent dans la langue de l'annonce), objet, salutation, quatre paragraphes (accroche sur le problème de l'entreprise, preuve principale, %(differenciateur)s, clôture avec demande d'entretien), formule finale, « %(nom)s ». Aucun tiret cadratin, aucun champ à compléter.
+    "lettre": """Écris Lettre.md. Avant la lettre, une note de travail de deux lignes au plus (anecdote choisie et pourquoi), puis une ligne « --- », puis la lettre elle-même dans la langue de l'annonce : la ligne de lieu et date avec la date du jour fournie (« %(ville)s, le 26 octobre 2026 », ou son équivalent dans la langue de l'annonce ; aucune adresse au-dessus, ni celle de %(prenom)s ni celle de l'employeur : l'application les pose), objet, salutation, quatre paragraphes (accroche sur le problème de l'entreprise, preuve principale, %(differenciateur)s, clôture avec demande d'entretien), formule finale, « %(nom)s ». Aucun tiret cadratin, aucun champ à compléter.
 
 """ + HARVARD_LETTRE.replace("%", "%%"),
     "envoi": """Écris Envoi.md, la fiche d'envoi, avec exactement ces rubriques : « ## 0. Avant d'envoyer » (alertes : délai, poste peut-être pourvu, signaux relevés), « ## 1. Formulaire » (lien officiel de postulation tel qu'il figure dans les données ; ne jamais en inventer un), « ## 2. Pièces » (CV, lettre, certificats de travail, CFC), « ## 3. Réponses aux questions standard » (dans la langue de l'annonce : disponibilité, taux, langues, formation la plus élevée, motivation en 200 caractères), « ## 4. Prétentions salariales » (fourchette réaliste pour ce poste, appuyée sur l'estimation fournie et son raisonnement ; jamais un plancher). Rien après la rubrique 4. Dans « 0. Avant d'envoyer », signale aussi toute consigne de l'annonce ou de l'employeur sur l'usage de l'IA pour préparer une candidature ; s'il n'y en a pas, n'en dis rien.""",
@@ -308,6 +348,13 @@ def _donnees(f, ev, pieces):
              "Langue du texte : %s\n\n%s\n</annonce>" % (
                  dt.date.today().isoformat(), f["entreprise"], f["titre"], f.get("lieu") or "?", f.get("url_postuler") or "(aucun connu)",
                  f.get("url") or "(aucun)", f.get("langue") or "?", f.get("texte") or "")]
+    from .spontanee import consigne_dossier, est_spontanee
+    if est_spontanee(f):                # pas d'annonce : la consigne fixe se lit pour un employeur choisi
+        blocs.append("<candidature_spontanee>\n%s\n</candidature_spontanee>" % consigne_dossier())
+    choisie = langue_choisie(f)
+    if choisie:                         # la langue du dossier n'est pas celle de l'annonce
+        blocs.append("<langue_dossier>\n%s\n</langue_dossier>" % LANGUE_CHOISIE % {
+            "prenom": profil.prenom(), "langue": LANGUES_DOSSIER[choisie]})
     adresse = (f.get("extra") or {}).get("adresse_employeur")
     if adresse:
         blocs.append("<adresse_employeur>\n%s\n</adresse_employeur>" % adresses.en_ligne(adresse))
@@ -316,6 +363,10 @@ def _donnees(f, ev, pieces):
     for nom, contenu in pieces.items():
         blocs.append("<%s>\n%s\n</%s>" % (nom, contenu, nom))
     return "\n\n".join(blocs)
+
+
+TEXTE_ABSENT = ("texte de l'annonce absent, un CV ne se construit pas sur un titre : colle-le sur la page de "
+                "l'annonce (onglet Sources, « Coller le texte »)")
 
 
 class DossierOccupe(evaluation.EvaluationImpossible):
@@ -341,7 +392,7 @@ def demarrer(reg, emp):
     if not f:
         raise evaluation.EvaluationImpossible("annonce introuvable")
     if not f.get("texte"):
-        raise evaluation.EvaluationImpossible("texte de l'annonce absent : un CV ne se construit pas sur un titre")
+        raise evaluation.EvaluationImpossible(TEXTE_ABSENT)
     dossier = DATA / "dossiers" / nom_dossier(f)
     dossier.mkdir(parents=True, exist_ok=True)
     avant = reg.cx.execute("SELECT etat, chemin FROM dossiers WHERE empreinte=?", (emp,)).fetchone()
@@ -569,15 +620,16 @@ def _raccourcir(c, f, cv, pages, fixe, tour, par_page=None, preferences=""):
 def _finaliser(reg, f, dossier, pieces, fixe, c=None, note="dossier produit"):
     emp = f["empreinte"]
     _etape(reg, emp, "finition")
-    from .lettre import date_cible, dater_markdown
-    pieces["lettre"] = dater_markdown(pieces["lettre"], date_cible(f), f.get("langue") or "fr")
+    from .lettre import date_cible, dater_markdown, poser_entetes
+    pieces["lettre"] = dater_markdown(pieces["lettre"], date_cible(f), langue_dossier(f) or "fr")
+    pieces["lettre"] = poser_entetes(pieces["lettre"], f, profil.identite())   # l'adresse de chacun, sur la date
     (dossier / "Lettre.md").write_text(pieces["lettre"], encoding="utf-8")
     from .apercu import en_pdf
 
     def rendre(piece):
         docx = dossier / nom_fichier(f, piece)
         rendre_docx(pieces[piece], docx, piece)
-        return en_pdf(docx, f.get("langue") or "fr")   # PDF à côté du Word (Chrome de la machine virtuelle)
+        return en_pdf(docx, langue_dossier(f) or "fr")   # PDF à côté du Word (Chrome de la machine virtuelle)
 
     rendre("lettre")
     pdf = rendre("cv")
@@ -595,7 +647,7 @@ def _finaliser(reg, f, dossier, pieces, fixe, c=None, note="dossier produit"):
         pages = nombre_pages(pdf)
         reg.noter(emp, "CV raccourci · %s → %s pages" % (avant, pages or "?"))
         reg.commit()        # sinon la base reste verrouillée pendant le raccourci suivant (un autre dossier échouait)
-    couverture = mesurer(dossier, f.get("entreprise"), f.get("lieu"))
+    couverture = mesurer(dossier, f.get("entreprise"), f.get("lieu"), langue_choisie(f))
     certifications = "\n".join((profil.lire(profil.charger(), "dossier.formations") or [])
                                + (profil.lire(profil.charger(), "dossier.certifications") or [])
                                + (profil.lire(profil.charger(), "dossier.langues") or []))
@@ -641,7 +693,7 @@ def _reviser_cv(reg, emp, termes, precision, c):
                    (maintenant(), ETAPE_REVISION, emp))
     reg.commit()
     try:
-        c = c or moteur.ouvrir()
+        c = c or _attendre_moteur()                 # la machine virtuelle peut encore démarrer
         from . import retouches
         donnees = _donnees(f, None, {"cv_actuel": cv}) + "\n\n<termes_confirmes>\n%s\n</termes_confirmes>" % "\n".join(
             "- " + t for t in termes)
@@ -677,14 +729,67 @@ def reviser_en_tache(emp, termes, precision=""):
     threading.Thread(target=tache, name="revision-%s" % emp[:8], daemon=True).start()
 
 
+def rendre_si_besoin(reg, emp):
+    """Le Word, le PDF et les contrôles refaits si le CV ou la lettre écrits sont plus récents que leur Word (une
+    modification à la main s'enregistre sans attendre le rendu). Sans IA. Rend vrai si le dossier a été rendu."""
+    f, d = reg.get(emp), etat(reg, emp)
+    if not f or not d or d["etat"] in EN_PREPARATION + ("importe",):
+        return False
+    chemin = Path(d["chemin"])
+    besoin = False
+    for piece, md in (("cv", "CV.md"), ("lettre", "Lettre.md")):
+        source, docx = chemin / md, chemin / nom_fichier(f, piece)
+        if source.exists() and (not docx.exists() or source.stat().st_mtime > docx.stat().st_mtime):
+            besoin = True
+    if not besoin:
+        return False
+    with _en_production(emp) as pris:
+        if not pris:
+            return False
+        finir(reg, emp, note="modifié à la main")
+    return True
+
+
+_RENDUS = {}
+_VERROU_RENDUS = threading.Lock()
+DELAI_RENDU_S = 4.0
+
+
+def rendre_plus_tard(emp, delai=None):
+    """Rend le dossier quelques secondes après la dernière modification à la main (chacune repousse l'échéance) :
+    pendant qu'on écrit, le Word et le PDF ne sont pas refaits à chaque mot."""
+    def tache():
+        with _VERROU_RENDUS:
+            if _RENDUS.get(emp) is not minuteur:
+                return
+            del _RENDUS[emp]
+        reg = Registre()
+        try:
+            rendre_si_besoin(reg, emp)
+        except Exception:
+            reg.cx.rollback()                   # rendu impossible : il se refera au prochain téléchargement
+        finally:
+            reg.fermer()
+    with _VERROU_RENDUS:
+        ancien = _RENDUS.get(emp)
+        if ancien:
+            ancien.cancel()
+        minuteur = threading.Timer(DELAI_RENDU_S if delai is None else delai, tache)
+        minuteur.daemon = True
+        _RENDUS[emp] = minuteur
+        minuteur.start()
+    return minuteur
+
+
 def mettre_a_date(reg, emp):
     """Date de la lettre : aujourd'hui tant que la candidature n'est pas partie, la date
     d'envoi ensuite. Réécrit Lettre.md et le Word si la date a changé (sans appel à Claude).
     Renvoie la date de la lettre, ou None si le dossier n'a pas de lettre."""
     from .apercu import en_pdf
-    from .lettre import date_cible, dater_markdown
+    from .db import ENVOYEES
+    from .lettre import date_cible, dater_markdown, poser_entetes
     f, d = reg.get(emp), etat(reg, emp)
-    if not f or not d or d["etat"] in ("en_cours", "importe"):    # un dossier repris reste tel qu'il est venu
+    if not f or not d or d["etat"] in EN_PREPARATION + ("importe",):    # un dossier repris reste tel qu'il est venu
         return None
     dossier = Path(d["chemin"])
     md = dossier / "Lettre.md"
@@ -692,13 +797,15 @@ def mettre_a_date(reg, emp):
         return None
     cible = date_cible(f)
     avant = md.read_text(encoding="utf-8")
-    apres = dater_markdown(avant, cible, f.get("langue") or "fr")
+    apres = dater_markdown(avant, cible, langue_dossier(f) or "fr")
+    if f.get("statut") not in ENVOYEES:         # une lettre partie reste telle qu'elle est partie
+        apres = poser_entetes(apres, f, profil.identite())
     docx = dossier / nom_fichier(f, "lettre")
     if apres != avant or not docx.exists():
         md.write_text(apres, encoding="utf-8")
         rendre_docx(apres, docx, "lettre")
     if pdf_en_retard(docx):                       # aussi un PDF raté la fois d'avant (VM éteinte)
-        en_pdf(docx, f.get("langue") or "fr")
+        en_pdf(docx, langue_dossier(f) or "fr")
     return cible
 
 
@@ -714,7 +821,7 @@ def dater_lettres(reg):
     Rend {"lettres": n, "pdf_en_retard": m} ; m > 0 : la VM ne répondait pas, à refaire plus tard."""
     _schema(reg)
     n = retard = erreurs = 0
-    for (emp,) in reg.cx.execute("SELECT empreinte FROM dossiers WHERE etat != 'en_cours'").fetchall():
+    for (emp,) in reg.cx.execute("SELECT empreinte FROM dossiers WHERE etat NOT IN (?, ?)", EN_PREPARATION).fetchall():
         try:
             if mettre_a_date(reg, emp) is None:
                 continue
@@ -732,7 +839,7 @@ def prevenir(reg, emp, suite="", fin=None):
     try:
         from . import notify
         f, d = reg.get(emp) or {}, etat(reg, emp) or {}
-        fin = d.get("etat") if d.get("etat") not in (None, "en_cours") else fin
+        fin = d.get("etat") if d.get("etat") not in (None,) + EN_PREPARATION else fin
         titre = {"pret": "Dossier prêt", "a_revoir": "Dossier à revoir avant envoi", "echec": "Dossier en échec",
                  "interrompu": "Dossier interrompu"}.get(fin)
         if not titre:
@@ -754,36 +861,165 @@ def prevenir(reg, emp, suite="", fin=None):
 
 
 def produire_en_tache(emp, reg=None):
-    """Lancé au clic sur Go : le dossier est marqué « en cours » avant la réponse (un dossier
-    impossible se dit au clic, EvaluationImpossible), s'écrit en arrière-plan, et une
-    notification dit quand il est prêt."""
+    """Lancé au clic sur Go, sur « Refaire » ou par une candidature spontanée : le dossier entre dans la
+    file avant la réponse (un dossier impossible se dit au clic, EvaluationImpossible). La file les prépare
+    l'un après l'autre dès que l'IA répond, et une notification dit quand chacun est prêt."""
     r = reg or Registre()
     try:
-        demarrer(r, emp)
+        mettre_en_file(r, emp)
     finally:
         if reg is None:
             r.fermer()
+    lancer_file()
 
-    def tache():
+
+# --- La file des dossiers -------------------------------------------------------------
+# Un Go pendant le démarrage de la machine virtuelle ne finit plus en échec : le dossier attend son tour
+# (état « en_file »), et un seul ouvrier les prépare dans l'ordre, chacun quand l'IA répond. Une IA qui ne
+# répond pas en ATTENTE_IA_MIN : les dossiers de la file passent en échec, avec la raison.
+
+EN_FILE = "en_file"
+EN_PREPARATION = (EN_FILE, "en_cours")
+ETAPE_FILE = "en file d'attente"
+ETAPE_ATTENTE_IA = "en attente de l'IA"
+_OUVRIER = {"fil": None}
+_OUVRIER_VERROU = threading.Lock()
+
+
+def mettre_en_file(reg, emp):
+    """Le dossier attend son tour. Lève EvaluationImpossible s'il ne peut pas se faire ; rend faux s'il est
+    déjà dans la file ou en préparation. Un dossier refait garde son chemin (et ses pièces) jusqu'à son tour."""
+    _schema(reg)
+    f = reg.get(emp)
+    if not f:
+        raise evaluation.EvaluationImpossible("annonce introuvable")
+    if not f.get("texte"):
+        raise evaluation.EvaluationImpossible(TEXTE_ABSENT)
+    d = etat(reg, emp)
+    if d and d["etat"] in EN_PREPARATION:
+        return False
+    reg.cx.execute("INSERT INTO dossiers (empreinte, etat, debut, chemin, etape) VALUES (?,?,?,?,?) "
+                   "ON CONFLICT(empreinte) DO UPDATE SET etat=excluded.etat, debut=excluded.debut, "
+                   "etape=excluded.etape, chemin=COALESCE(dossiers.chemin, excluded.chemin), fin=NULL, erreur=NULL",
+                   (emp, EN_FILE, maintenant(), str(DATA / "dossiers" / nom_dossier(f)), ETAPE_FILE))
+    reg.noter(emp, "dossier mis en file d'attente")
+    reg.commit()
+    return True
+
+
+def a_faire(reg):
+    """Les retenues qui n'ont encore aucun dossier (« dossier à faire »)."""
+    _schema(reg)
+    avec = {r[0] for r in reg.cx.execute("SELECT empreinte FROM dossiers")}
+    return [f for f in reg.liste(["retenue"]) if f["empreinte"] not in avec and not f.get("cv_genere")]
+
+
+def file_attente(reg):
+    """Les empreintes de la file, dans l'ordre où elles seront préparées."""
+    _schema(reg)
+    return [r[0] for r in reg.cx.execute("SELECT empreinte FROM dossiers WHERE etat=? ORDER BY debut, rowid",
+                                         (EN_FILE,))]
+
+
+def remplir_file(reg):
+    """Au démarrage de l'application : chaque « dossier à faire » entre dans la file, et la file (celle
+    laissée par l'application quittée comprise) se remet en marche. Rend le nombre de dossiers ajoutés."""
+    n = 0
+    for f in a_faire(reg):
+        try:
+            n += bool(mettre_en_file(reg, f["empreinte"]))
+        except evaluation.EvaluationImpossible:
+            pass                                    # sans texte d'annonce : il reste « à faire »
+    if file_attente(reg):
+        lancer_file()
+    return n
+
+
+def lancer_file(attente_s=None, pause_s=None):
+    """Met l'ouvrier de la file en marche, s'il ne tourne pas déjà dans ce processus."""
+    with _OUVRIER_VERROU:
+        fil = _OUVRIER["fil"]
+        if fil is not None and fil.is_alive():
+            return fil
+        fil = threading.Thread(target=_ouvrier, args=(attente_s, pause_s), name="dossier-file", daemon=True)
+        _OUVRIER["fil"] = fil
+        fil.start()
+        return fil
+
+
+def _prochain(reg, vus):
+    """Le premier de la file qui n'est préparé nulle part ailleurs et pas déjà traité par cet ouvrier."""
+    reg.commit()                                    # relire ce que les autres fils ont écrit
+    for r in reg.cx.execute("SELECT empreinte, debut FROM dossiers WHERE etat=? ORDER BY debut, rowid",
+                            (EN_FILE,)).fetchall():
+        if (r[0], r[1]) not in vus and not en_production_ailleurs(r[0]):
+            return r[0], r[1]
+    return None
+
+
+def _ouvrier(attente_s=None, pause_s=None):
+    """Prépare la file, un dossier à la fois, jusqu'à ce qu'elle soit vide. Un seul ouvrier à la fois,
+    tous processus confondus : un second attend que le premier ait fini."""
+    with hote.verrou(DATA / "verrous" / "file-dossiers.lock", attendre=True):
         reg = Registre()
+        vus = set()
         try:
-            fin = produire(reg, emp)
-        except DossierOccupe:            # l'autre préparation préviendra à sa fin
-            reg.fermer()
-            return
-        except Exception:
-            fin = "echec"                # l'échec est noté dans la table dossiers et le journal
-        try:
-            prevenir(reg, emp, fin=fin)
+            while True:
+                suivant = _prochain(reg, vus)
+                if suivant is None:
+                    with _OUVRIER_VERROU:               # une mise en file arrivée entre-temps n'est pas oubliée
+                        suivant = _prochain(reg, vus)
+                        if suivant is None:
+                            if _OUVRIER["fil"] is threading.current_thread():
+                                _OUVRIER["fil"] = None
+                            return
+                vus.add(suivant)
+                if not _preparer(reg, suivant[0], attente_s, pause_s):
+                    return
         finally:
             reg.fermer()
-    threading.Thread(target=tache, name="dossier-%s" % emp[:8], daemon=True).start()
+
+
+def _preparer(reg, emp, attente_s=None, pause_s=None):
+    """Attend l'IA (machine virtuelle qui démarre…), puis prépare le dossier et prévient. Rend faux si l'IA
+    n'a pas répondu à temps : toute la file passe alors en échec."""
+    reg.cx.execute("UPDATE dossiers SET etape=? WHERE empreinte=? AND etat=?", (ETAPE_ATTENTE_IA, emp, EN_FILE))
+    reg.commit()
+    try:
+        c = _attendre_moteur(attente_s, pause_s)
+    except Exception as e:
+        _abandonner_file(reg, e, attente_s)
+        return False
+    try:
+        fin = produire(reg, emp, c)
+    except DossierOccupe:                           # préparé ailleurs entre-temps : l'autre préviendra
+        return True
+    except Exception:
+        fin = "echec"                               # l'échec est noté dans la table dossiers et le journal
+    prevenir(reg, emp, fin=fin)
+    return True
+
+
+def _abandonner_file(reg, e, attente_s=None):
+    """L'IA n'a pas répondu à temps : chaque dossier de la file passe en échec, avec la raison ; « Refaire »
+    le remet dans la file."""
+    attente = "%d min" % ATTENTE_IA_MIN if attente_s is None else "%g s" % attente_s
+    erreur = "l'IA n'a pas répondu en %s : %s" % (attente, str(e)[:400])
+    reg.cx.rollback()
+    emps = file_attente(reg)
+    for emp in emps:
+        reg.cx.execute("UPDATE dossiers SET etat='echec', fin=?, erreur=? WHERE empreinte=? AND etat=?",
+                       (maintenant(), erreur, emp, EN_FILE))
+        reg.noter(emp, "dossier en échec · %s" % erreur[:200])
+    reg.commit()
+    for emp in emps:
+        prevenir(reg, emp, fin="echec")
 
 
 def _attendre_moteur(attente_s=None, pause_s=None):
     """À la réouverture, la machine virtuelle démarre encore : on attend que l'IA réponde, sans laisser le
     dossier passer « interrompu ». Lève la dernière erreur si elle ne répond pas à temps."""
-    fin = time.monotonic() + (REPRISE_ATTENTE_MIN * 60 if attente_s is None else attente_s)
+    fin = time.monotonic() + (ATTENTE_IA_MIN * 60 if attente_s is None else attente_s)
     while True:
         try:
             return moteur.ouvrir()
@@ -845,11 +1081,15 @@ def reprendre(reg, attente_s=None, pause_s=None):
 # --- Mesure, contrôle, rendu ----------------------------------------------------------
 
 
-def mesurer(dossier, entreprise="", lieu=""):
+def mesurer(dossier, entreprise="", lieu="", autre_langue=None):
     """Couverture des mots-clés (mesure de l'application, `ats.py`). Le détail
-    (présents, absents, format) est gardé dans motscles.json pour la page du dossier."""
+    (présents, absents, format) est gardé dans motscles.json pour la page du dossier. Un CV écrit dans une autre
+    langue que l'annonce (`autre_langue`) ne se mesure pas mot à mot contre elle : None, sans détail."""
     from .motscles import analyser
     cv, annonce = dossier / "CV.md", dossier / "Annonce.md"
+    if autre_langue:
+        (dossier / "motscles.json").unlink(missing_ok=True)
+        return None
     if not cv.exists() or not annonce.exists():
         return None
     r = analyser(cv.read_text(encoding="utf-8"), annonce.read_text(encoding="utf-8"), entreprise,
@@ -916,8 +1156,9 @@ def _meme_titre(a, b):
 
 
 def controler(f, dossier, pieces, couverture, fixe, pages=None):
+    from .lettre import sans_entetes
     cv, lettre_complete = pieces["cv"], pieces["lettre"]
-    lettre = lettre_complete.split("\n---", 1)[-1]
+    lettre = sans_entetes(lettre_complete.split("\n---", 1)[-1])      # les adresses n'ont rien à prouver
     rendu = cv + "\n" + lettre
     r = []
     ajouter = lambda cq, ok, detail="": r.append({"cq": cq, "ok": bool(ok), "detail": detail})
@@ -928,13 +1169,15 @@ def controler(f, dossier, pieces, couverture, fixe, pages=None):
     ajouter("CQ-03 noms de fichiers conformes, sans « ATS »", noms and not any("ATS" in n for n in noms), ", ".join(noms))
     titre_cv = next((l[3:].strip() for l in cv.splitlines() if l.startswith("## ")), "")
     ajouter("CQ-04 titre du CV = titre de l'annonce", _meme_titre(titre_cv, f["titre"]), titre_cv)
-    l_annonce, l_lettre, l_cv = f.get("langue"), langue(lettre), langue(cv)
-    ajouter("CQ-05 lettre et CV dans la langue de l'annonce",
+    l_annonce, l_lettre, l_cv = langue_dossier(f), langue(lettre), langue(cv)
+    ajouter("CQ-05 lettre et CV dans la langue du dossier" if langue_choisie(f) else
+            "CQ-05 lettre et CV dans la langue de l'annonce",
             not l_annonce or (l_lettre in (None, l_annonce) and l_cv in (None, l_annonce)),
-            "annonce %s, lettre %s, CV %s" % (l_annonce, l_lettre, l_cv))
+            "%s %s, lettre %s, CV %s" % ("dossier" if langue_choisie(f) else "annonce", l_annonce, l_lettre, l_cv))
     ajouter("CQ-06 couverture ≥ 80 % ou écarts listés",
-            (couverture or 0) >= 80 or "## Écarts assumés" in pieces["analyse"],
-            "%s %%" % couverture if couverture is not None else "non mesurée")
+            langue_choisie(f) or (couverture or 0) >= 80 or "## Écarts assumés" in pieces["analyse"],
+            "%s %%" % couverture if couverture is not None else
+            "non mesurée : le CV n'est pas dans la langue de l'annonce" if langue_choisie(f) else "non mesurée")
     # Un chiffre de l'employeur repris de l'annonce (« plus de 300 collaborateurs ») n'est pas inventé.
     sans_preuve = _chiffres_sans_preuve(rendu, fixe + "\n" + (f.get("texte") or ""))
     ajouter("CQ-07 chiffres rattachés au profil ou à l'annonce", not sans_preuve, ", ".join(sans_preuve)[:200])
@@ -1035,6 +1278,18 @@ def doser_gras(ligne):
     return debut + _GRAS.sub(garder, reste)
 
 
+# L'en-tête du CV, sous le nom et le poste, écrit sur plusieurs lignes : l'adresse d'un côté, les moyens de joindre
+# la personne (téléphone, e-mail, site, profil en ligne) de l'autre. Chaque groupe est un seul paragraphe, ses
+# lignes séparées par un simple retour à la ligne : un seul espace entre l'adresse et le reste, pas un par ligne.
+_CONTACT = re.compile(r"@|https?://|\bwww\.|linkedin|^\s*\+?\d[\d\s().\-/]{6,}\d\s*$|^\s*[\w.-]+\.[a-z]{2,}(/\S*)?\s*$", re.I)
+
+
+def genre_entete(ligne):
+    """« contact » pour une ligne d'en-tête qui est un téléphone, un e-mail, un site ou un profil en ligne ;
+    « adresse » sinon."""
+    return "contact" if _CONTACT.search(ligne) else "adresse"
+
+
 def rendre_docx(markdown, cible, piece, modele=None, photo=None):
     """Word à partir du modèle (styles conservés, contenu remplacé). Pour un CV, `photo` est le fichier de la
     photo à mettre en tête ; None : celle du profil, si la personne en veut une ; False : aucune."""
@@ -1069,13 +1324,21 @@ def rendre_docx(markdown, cible, piece, modele=None, photo=None):
                              None)
     sections = 0                  # « ## » vus : l'en-tête du CV (nom, poste, coordonnées) précède le deuxième
     flottante = False             # une photo à droite de l'en-tête
+    groupe = None                 # adresse ou contact : le groupe de la ligne d'en-tête d'avant (genre_entete)
+    from .lettre import _ligne_de_date, est_ligne_date
+    # L'en-tête de la lettre, au-dessus de sa date : un paragraphe par bloc (lignes sans ligne vide entre elles).
+    avant_date = piece == "lettre" and _ligne_de_date(texte.splitlines()) is not None
+    vide = False
     for ligne in texte.splitlines():
         l = ligne.rstrip()
         if not l.strip():
+            vide = True
             continue
+        if avant_date and est_ligne_date(l):
+            avant_date = False
         if piece == "cv":
             l = doser_gras(l)
-        poste = False
+        poste, g = False, None
         if l.startswith("# "):
             p = doc.add_paragraph(style=style("Title"))
             l = l[2:]
@@ -1096,7 +1359,12 @@ def rendre_docx(markdown, cible, piece, modele=None, photo=None):
             p = doc.add_paragraph(style=style("Compact"))
             l = "• " + re.sub(r"^\s*[-*] ", "", l)
         else:
-            p = doc.add_paragraph(style=style("Body Text"))
+            g = genre_entete(l) if piece == "cv" and sections == 1 else "lettre" if avant_date else None
+            if g and g == groupe and not (g == "lettre" and vide):
+                p.add_run().add_break()               # même groupe de l'en-tête : une ligne de plus, pas un paragraphe
+            else:
+                p = doc.add_paragraph(style=style("Body Text"))
+        groupe, vide = g, False
         for i, morceau in enumerate(re.split(r"\*\*", l)):
             if morceau:
                 p.add_run(morceau).bold = bool(i % 2)
@@ -1124,6 +1392,8 @@ def etat(reg, emp):
     d["controles"] = json.loads(d["controles"] or "[]")
     if _interrompu(d):
         d["etat"] = "interrompu"
+    if d["etat"] == EN_FILE:
+        d["rang"] = file_attente(reg).index(emp) + 1
     return d
 
 
@@ -1131,16 +1401,33 @@ def libelle(d):
     """Une ligne : où en est le dossier."""
     if d["etat"] == "en_cours":
         return "Dossier en préparation · %s · depuis %s" % (d.get("etape") or "démarrage", (d.get("debut") or "")[11:16])
+    if d["etat"] == EN_FILE:
+        if d.get("etape") == ETAPE_ATTENTE_IA:
+            return "Dossier en attente de l'IA : il commence dès que la machine virtuelle répond"
+        rang = d.get("rang") or 1
+        return "Dossier en file d'attente · %s" % ("le prochain" if rang == 1 else "%d avant lui" % (rang - 1))
     return {"pret": "Dossier prêt", "a_revoir": "Dossier à revoir avant envoi",
             "echec": "Dossier en échec : %s" % (d.get("erreur") or "")[:120],
             "interrompu": "Dossier interrompu (tâche arrêtée) : à refaire",
             "importe": "Dossier repris de l'ancienne recherche"}.get(d["etat"], d["etat"])
 
 
-def a_produire(reg):
-    """Retenues sans dossier en cours ni fait : rattrapage au passage du matin."""
+def _sans_dossier(reg):
+    """Retenues sans dossier en cours ni fait."""
     _schema(reg)
     faits = {r["empreinte"] for r in reg.cx.execute("SELECT empreinte, etat, debut FROM dossiers "
-                                                    "WHERE etat IN ('en_cours','pret','a_revoir','importe')")
+                                                    "WHERE etat IN ('en_file','en_cours','pret','a_revoir','importe')")
              if not _interrompu(dict(r))}
     return [f for f in reg.liste(["retenue"]) if f["empreinte"] not in faits and not f.get("cv_genere")]
+
+
+def a_produire(reg):
+    """Retenues sans dossier en cours ni fait, avec le texte de l'annonce : rattrapage au passage du matin.
+    Celles sans texte attendent que la personne le colle (`en_attente_du_texte`) : un CV ne se construit
+    pas sur un titre, et les essayer chaque matin ne ferait qu'une erreur de plus."""
+    return [f for f in _sans_dossier(reg) if f.get("texte")]
+
+
+def en_attente_du_texte(reg):
+    """Retenues dont le dossier attend le texte de l'annonce, à coller sur sa page."""
+    return [f for f in _sans_dossier(reg) if not f.get("texte")]

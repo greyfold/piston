@@ -1,0 +1,40 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["priorite", "effort", "statut", "zone", "version_visee", "prochaine_etape", "taches", "reprioriser"],
+  "properties": {
+    "priorite": {"type": "string", "enum": ["P0", "P1", "P2", "P3"]},
+    "effort": {"type": "string", "enum": ["S", "M", "L", "XL"]},
+    "statut": {"type": "string", "enum": ["a_faire", "en_cours"]},
+    "zone": {"type": "string", "maxLength": 120, "description": "Partie de l application concernee"},
+    "version_visee": {"type": "string", "maxLength": 40},
+    "prochaine_etape": {"type": "string", "maxLength": 300},
+    "taches": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["titre", "detail"],
+        "properties": {
+          "titre": {"type": "string", "maxLength": 120},
+          "detail": {"type": "string", "maxLength": 600}
+        }
+      }
+    },
+    "reprioriser": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item_id", "priorite", "raison"],
+        "properties": {
+          "item_id": {"type": "string"},
+          "priorite": {"type": "string", "enum": ["P0", "P1", "P2", "P3"]},
+          "raison": {"type": "string", "maxLength": 300}
+        }
+      }
+    }
+  }
+}

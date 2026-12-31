@@ -13,6 +13,7 @@ ENVOI = "## 0. Avant d'envoyer\n## 1. Formulaire\n## 2. Pièces\n## 3. Réponses
 
 
 FluxFaux = FauxMoteur          # rend les pièces dans l'ordre, garde (tâche, message)
+LANCER_FILE = dossier.lancer_file       # la vraie : conftest la remplace pendant les tests
 
 
 @pytest.fixture
@@ -74,19 +75,18 @@ def test_go_sans_texte_se_dit_au_clic(reg, isole):
 
 
 def test_notification_quand_le_dossier_est_fait(reg, isole, monkeypatch, tmp_path):
-    import threading
     from jobsearch import notify
     from jobsearch.db import Registre
     e = annonce(reg, entreprise="JTI", titre="UX Manager", statut="retenue", texte="x")
     reg.commit()
     envoyees = []
     monkeypatch.setattr(dossier, "Registre", lambda: Registre(tmp_path / "test.db"))
-    monkeypatch.setattr(dossier, "produire", lambda r, emp: "a_revoir")
+    monkeypatch.setattr(dossier.moteur, "ouvrir", lambda: "moteur")
+    monkeypatch.setattr(dossier, "produire", lambda r, emp, c=None: "a_revoir")
     monkeypatch.setattr(notify, "notifier", lambda titre, texte, urgent=False, **k: envoyees.append((titre, texte)))
     dossier.produire_en_tache(e, reg)
-    for t in threading.enumerate():
-        if t.name.startswith("dossier-"):
-            t.join(5)
+    assert dossier.etat(reg, e)["etat"] == "en_file" and dossier.LANCEMENTS
+    dossier._ouvrier()
     assert envoyees == [("Dossier à revoir avant envoi", "JTI · UX Manager")]
 
 
@@ -372,6 +372,16 @@ def test_a_produire(reg, isole):
     assert [f["empreinte"] for f in dossier.a_produire(reg)] == [e]
 
 
+def test_sans_texte_attend_la_personne_au_lieu_d_echouer_chaque_matin(reg, isole):
+    """16.12 : trois annonces Indeed retenues sans texte échouaient à chaque passage du matin."""
+    e = annonce(reg, statut="retenue", texte="x")
+    vide = annonce(reg, entreprise="Indeed SA", statut="retenue", texte="", sources=["indeed"])
+    assert [f["empreinte"] for f in dossier.a_produire(reg)] == [e]
+    assert [f["empreinte"] for f in dossier.en_attente_du_texte(reg)] == [vide]
+    with pytest.raises(dossier.evaluation.EvaluationImpossible, match="Coller le texte"):
+        dossier.produire_en_tache(vide, reg)
+
+
 def test_revision_du_cv_avec_mots_coches(reg, isole):
     e = annonce(reg, entreprise="Exemple SA", titre="AI Product Manager", statut="retenue",
                 texte="We need machine learning and stakeholder management skills. " * 5, langue="en")
@@ -590,3 +600,280 @@ def test_rien_a_reprendre(reg, isole):
     e = annonce(reg, statut="retenue", texte="We are looking for an AI Product Manager. " * 5, langue="en")
     dossier.produire(reg, e, c=FluxFaux([ANALYSE, CV, LETTRE, ENVOI]))
     assert dossier.reprendre(reg) == []
+
+
+# --- File des dossiers : l'un après l'autre, quand l'IA répond -------------------------------
+
+
+@pytest.fixture
+def file_(reg, isole, monkeypatch, tmp_path):
+    """L'ouvrier de la file tourne dans le test même, sur la base de test ; les notifications sont gardées."""
+    from jobsearch import notify
+    from jobsearch.db import Registre
+    envoyees = []
+    monkeypatch.setattr(dossier, "Registre", lambda: Registre(tmp_path / "test.db"))
+    monkeypatch.setattr(notify, "notifier", lambda titre, texte, urgent=False, **k: envoyees.append((titre, texte)))
+    return envoyees
+
+
+def test_go_met_en_file_et_la_file_prepare_dans_l_ordre(reg, file_, monkeypatch):
+    emps = [annonce(reg, entreprise="Employeur %d" % i, titre="Chef de projet", statut="retenue", texte="x")
+            for i in range(3)]
+    for e in emps:
+        dossier.produire_en_tache(e, reg)
+    assert [dossier.etat(reg, e)["etat"] for e in emps] == ["en_file"] * 3
+    assert dossier.file_attente(reg) == emps and len(dossier.LANCEMENTS) == 3
+    assert [dossier.libelle(dossier.etat(reg, e)) for e in emps] == [
+        "Dossier en file d'attente · le prochain", "Dossier en file d'attente · 1 avant lui",
+        "Dossier en file d'attente · 2 avant lui"]
+    assert dossier.mettre_en_file(reg, emps[0]) is False           # pas deux fois dans la file
+    monkeypatch.setattr(dossier.moteur, "ouvrir", lambda: "moteur")
+    ordre = []
+
+    def produire(r, emp, c=None):
+        assert c == "moteur" and dossier.file_attente(r) == emps[len(ordre):]   # un seul à la fois, dans l'ordre
+        ordre.append(emp)
+        r.cx.execute("UPDATE dossiers SET etat='pret' WHERE empreinte=?", (emp,))
+        r.commit()
+        return "pret"
+    monkeypatch.setattr(dossier, "produire", produire)
+    dossier._ouvrier()
+    reg.cx.rollback()
+    assert ordre == emps and dossier.file_attente(reg) == []
+    assert [t for t, _ in file_] == ["Dossier prêt"] * 3
+
+
+def test_la_file_attend_que_la_machine_virtuelle_ait_demarre(reg, file_, monkeypatch):
+    e = annonce(reg, statut="retenue", texte="x")
+    dossier.produire_en_tache(e, reg)
+    essais = []
+
+    def ouvrir():
+        essais.append(dossier.etat(reg, e)["etape"])
+        if len(essais) < 3:
+            raise dossier.moteur.MoteurImpossible("la machine virtuelle démarre encore (58 %, encore environ 1 min)")
+        return "moteur"
+    monkeypatch.setattr(dossier.moteur, "ouvrir", ouvrir)
+    monkeypatch.setattr(dossier, "produire", lambda r, emp, c=None: "pret")
+    dossier._ouvrier(attente_s=5, pause_s=0.01)
+    assert len(essais) == 3 and essais[0] == dossier.ETAPE_ATTENTE_IA     # pas d'échec pendant le démarrage
+    assert [t for t, _ in file_] == ["Dossier prêt"]
+    d = {"etat": "en_file", "etape": dossier.ETAPE_ATTENTE_IA}
+    assert dossier.libelle(d) == "Dossier en attente de l'IA : il commence dès que la machine virtuelle répond"
+
+
+def test_la_file_renonce_quand_l_ia_ne_repond_pas_a_temps(reg, file_, monkeypatch):
+    emps = [annonce(reg, entreprise="Employeur %d" % i, statut="retenue", texte="x") for i in range(2)]
+    for e in emps:
+        dossier.produire_en_tache(e, reg)
+
+    def absent():
+        raise dossier.moteur.MoteurImpossible("la machine virtuelle démarre encore")
+    monkeypatch.setattr(dossier.moteur, "ouvrir", absent)
+    monkeypatch.setattr(dossier, "produire", lambda *a, **k: pytest.fail("aucun dossier sans IA"))
+    dossier._ouvrier(attente_s=0.1, pause_s=0.02)
+    reg.cx.rollback()
+    for e in emps:
+        d = dossier.etat(reg, e)
+        assert d["etat"] == "echec" and d["erreur"] == "l'IA n'a pas répondu en 0.1 s : la machine virtuelle démarre encore"
+        assert any("dossier en échec · l'IA n'a pas répondu" in j["texte"] for j in reg.journal(e))
+    assert [t for t, _ in file_] == ["Dossier en échec"] * 2
+    assert dossier.ATTENTE_IA_MIN == 15
+    dossier.produire_en_tache(emps[0], reg)                        # « Refaire » le remet dans la file
+    assert dossier.etat(reg, emps[0])["etat"] == "en_file" and dossier.etat(reg, emps[0])["erreur"] is None
+
+
+def test_un_dossier_refait_garde_ses_pieces_jusqu_a_son_tour(reg, isole):
+    e = annonce(reg, statut="retenue", texte="We are looking for an AI Product Manager. " * 5, langue="en")
+    dossier.produire(reg, e, c=FluxFaux([ANALYSE, CV, LETTRE, ENVOI]))
+    avant = dossier.etat(reg, e)["chemin"]
+    dossier.produire_en_tache(e, reg)
+    d = dossier.etat(reg, e)
+    assert d["etat"] == "en_file" and d["chemin"] == avant and (Path(avant) / "CV.md").exists()
+    assert dossier.mettre_a_date(reg, e) is None and dossier.a_produire(reg) == []
+    dossier.demarrer(reg, e)                                        # son tour : la version d'avant est gardée
+    assert (Path(dossier.etat(reg, e)["chemin"]) / (dossier.PRECEDENTE % "CV")).read_text(encoding="utf-8") == CV
+
+
+def test_un_dossier_en_preparation_n_entre_pas_dans_la_file(reg, isole):
+    e = annonce(reg, statut="retenue", texte="x")
+    dossier.demarrer(reg, e)
+    assert dossier.mettre_en_file(reg, e) is False and dossier.etat(reg, e)["etat"] == "en_cours"
+    with pytest.raises(dossier.evaluation.EvaluationImpossible):
+        dossier.mettre_en_file(reg, "inconnue")
+
+
+def test_au_demarrage_les_dossiers_a_faire_entrent_dans_la_file(reg, isole):
+    a_faire = annonce(reg, entreprise="A", statut="retenue", texte="x")
+    sans_texte = annonce(reg, entreprise="B", statut="retenue", texte="")
+    fait = annonce(reg, entreprise="C", statut="retenue", texte="x")
+    dossier.produire(reg, fait, c=FluxFaux([ANALYSE, CV, LETTRE, ENVOI]))
+    echoue = annonce(reg, entreprise="D", statut="retenue", texte="x")
+    reg.cx.execute("INSERT INTO dossiers (empreinte, etat, erreur) VALUES (?, 'echec', 'quota')", (echoue,))
+    pas_retenue = annonce(reg, entreprise="E", statut="nouvelle", texte="x")
+    assert [f["empreinte"] for f in dossier.a_faire(reg)] == [a_faire, sans_texte]
+    assert dossier.remplir_file(reg) == 1
+    assert dossier.file_attente(reg) == [a_faire] and dossier.LANCEMENTS
+    assert dossier.etat(reg, sans_texte) is None and dossier.etat(reg, echoue)["etat"] == "echec"
+    assert dossier.etat(reg, pas_retenue) is None
+    assert dossier.remplir_file(reg) == 0                           # déjà dans la file
+
+
+def test_la_file_se_relance_a_vide_sans_rien_lancer(reg, isole):
+    annonce(reg, statut="nouvelle", texte="x")
+    assert dossier.remplir_file(reg) == 0 and dossier.LANCEMENTS == []
+
+
+def test_un_dossier_en_file_se_dit_sur_aujourd_hui(reg, isole):
+    from jobsearch import agent_claude
+    e = annonce(reg, statut="retenue", texte="x")
+    dossier.produire_en_tache(e, reg)
+    st = agent_claude.statut_postulation(reg.get(e), dossier.etat(reg, e))
+    assert (st["cle"], st["puce"], st["active"]) == ("dossier_en_file", "en file", True)
+
+
+def test_l_ouvrier_tourne_en_arriere_plan_et_ne_se_double_pas(reg, file_, monkeypatch):
+    import threading
+    e = annonce(reg, statut="retenue", texte="x")
+    dossier.mettre_en_file(reg, e)
+    feu = threading.Event()
+    monkeypatch.setattr(dossier.moteur, "ouvrir", lambda: feu.wait(5) and "moteur")
+    monkeypatch.setattr(dossier, "produire", lambda r, emp, c=None: "pret")
+    fil = LANCER_FILE()
+    assert fil.name == "dossier-file" and LANCER_FILE() is fil      # un seul ouvrier dans le processus
+    feu.set()
+    fil.join(5)
+    assert not fil.is_alive() and [t for t, _ in file_] == ["Dossier prêt"]
+
+
+def test_en_tete_du_cv_sur_plusieurs_lignes_en_deux_paragraphes(tmp_path):
+    """L'en-tête du CV écrit ligne par ligne : l'adresse en un paragraphe, les moyens de joindre la personne en un
+    autre, chacun à lignes simples ; l'en-tête sur une ligne et le reste du CV ne changent pas."""
+    from docx import Document
+    from jobsearch import apercu
+    cv = ("# Camille Exemple\n## Cheffe de projet\nRue 1\n\n1000 Ville\n\n+41 21 000 00 00\n\ncamille@exemple.ch\n\n"
+          "www.exemple.ch\nexemple.ch/portfolio\nlinkedin.com/in/exemple/\n## Profil\nUne ligne.\nDeux lignes.\n")
+    cible = tmp_path / "cv.docx"
+    dossier.rendre_docx(cv, cible, "cv", photo=False)
+    assert [p.text for p in Document(str(cible)).paragraphs] == [
+        "Camille Exemple", "Cheffe de projet", "Rue 1\n1000 Ville",
+        "+41 21 000 00 00\ncamille@exemple.ch\nwww.exemple.ch\nexemple.ch/portfolio\nlinkedin.com/in/exemple/",
+        "Profil", "Une ligne.", "Deux lignes."]
+    assert "<p>Rue 1<br />1000 Ville</p>" in apercu.docx_en_html(cible)
+    dossier.rendre_docx("# A\n## B\nRue 1, 1000 Ville | +41 21 000 00 00 | a@b.ch\n## Profil\nX\n", cible, "cv", photo=False)
+    assert [p.text for p in Document(str(cible)).paragraphs][2] == "Rue 1, 1000 Ville | +41 21 000 00 00 | a@b.ch"
+    dossier.rendre_docx("Lausanne, le 1er mars 2026\nRue 1\n+41 21 000 00 00\n", cible, "lettre")   # sous la date : ligne à ligne
+    assert len(Document(str(cible)).paragraphs) == 3
+    dossier.rendre_docx("Sans date\nRue 1\n", cible, "lettre")                              # sans date : rien de regroupé
+    assert len(Document(str(cible)).paragraphs) == 2
+
+
+@pytest.mark.parametrize("ligne, genre", [
+    ("+41 21 000 00 00", "contact"), ("camille@exemple.ch", "contact"), ("www.exemple.ch", "contact"),
+    ("exemple.ch", "contact"), ("linkedin.com/in/exemple/", "contact"), ("https://exemple.ch/x", "contact"),
+    ("Rue du Lac 12", "adresse"), ("1000 Lausanne", "adresse"), ("Case postale 12, 1000 Lausanne", "adresse"),
+])
+def test_genre_d_une_ligne_d_en_tete(ligne, genre):
+    assert dossier.genre_entete(ligne) == genre
+
+
+IDENTITE = {"prenom": "Camille", "nom": "Exemple", "adresse": "Rue du Lac 1", "npa": "1000", "ville": "Lausanne",
+            "telephone": "+41 79 000 00 00", "email": "camille@exemple.ch", "site": "exemple.ch"}
+
+
+def test_la_lettre_recoit_l_adresse_de_la_personne_et_celle_de_l_employeur(tmp_path):
+    from docx import Document
+    from jobsearch import lettre
+    f = {"entreprise": "Employeur SA", "lieu": "Morges VD",
+         "extra": {"adresse_employeur": {"rue": "Avenue de la Gare", "numero": "12", "npa": "1110", "ville": "Morges"}}}
+    texte = "Note.\n---\n\nMorges, le 3 mars 2026\n\nMadame, Monsieur,\n\nTexte de 4500 mots.\n"
+    pose = lettre.poser_entetes(texte, f, IDENTITE)
+    assert pose == ("Note.\n---\n\nCamille Exemple\nRue du Lac 1\n1000 Lausanne\n+41 79 000 00 00\ncamille@exemple.ch\n\n"
+                    "Employeur SA\nAvenue de la Gare 12\n1110 Morges\n\nMorges, le 3 mars 2026\n\nMadame, Monsieur,\n\n"
+                    "Texte de 4500 mots.\n")
+    assert lettre.poser_entetes(pose, f, IDENTITE) == pose                     # déjà là : rien ne change
+    ecrite = "Note.\n---\nA. Autre\nRue 2\n\nMorges, le 3 mars 2026\n"
+    assert lettre.poser_entetes(ecrite, f, IDENTITE) == ecrite                 # ce qu'on a écrit au-dessus reste
+    assert lettre.poser_entetes("Sans date.\n", f, IDENTITE) == "Sans date.\n"
+    # Sans adresse connue : le nom de l'employeur et la localité de l'annonce
+    assert lettre.destinataire({"entreprise": "Employeur SA", "lieu": "Morges VD, Suisse"}) == ["Employeur SA", "Morges"]
+    assert lettre.expediteur({}) == [] and lettre.sans_entetes(pose.split("---", 1)[1]).startswith("Morges, le 3 mars 2026")
+    # Le Word : un paragraphe par bloc d'adresse, à lignes simples
+    cible = tmp_path / "lettre.docx"
+    dossier.rendre_docx(pose, cible, "lettre")
+    assert [p.text for p in Document(str(cible)).paragraphs][:4] == [
+        "Camille Exemple\nRue du Lac 1\n1000 Lausanne\n+41 79 000 00 00\ncamille@exemple.ch",
+        "Employeur SA\nAvenue de la Gare 12\n1110 Morges", "Morges, le 3 mars 2026", "Madame, Monsieur,"]
+
+
+def test_bloc_employeur_complete_quand_son_adresse_arrive():
+    from jobsearch import lettre
+    f = {"entreprise": "Employeur SA", "lieu": "Morges VD"}
+    provisoire = lettre.poser_entetes("Note.\n---\nMorges, le 3 mars 2026\nTexte\n", f, IDENTITE)
+    assert "\n\nEmployeur SA\nMorges\n\nMorges, le 3 mars 2026" in provisoire
+    f["extra"] = {"adresse_employeur": {"rue": "Avenue de la Gare", "numero": "12", "npa": "1110", "ville": "Morges"}}
+    complet = lettre.poser_entetes(provisoire, f, IDENTITE)
+    assert "\n\nEmployeur SA\nAvenue de la Gare 12\n1110 Morges\n\nMorges, le 3 mars 2026" in complet
+    assert lettre.poser_entetes(complet, f, IDENTITE) == complet
+    corrige = complet.replace("Avenue de la Gare 12", "Case postale 5")                    # corrigé à la main : reste
+    assert lettre.poser_entetes(corrige, f, IDENTITE) == corrige
+
+
+FR_ANNONCE = "Nous recherchons une cheffe de projet pour piloter la transformation numérique de nos services. " * 5
+# Assez longs pour que leur langue se détecte (prefilter.langue) : le contrôle CQ-05 juge alors vraiment.
+EN = "- I have led the teams and the roadmap for our products with the people of the company and their clients\n"
+CV_EN, LETTRE_EN = CV + EN * 4, LETTRE.replace("Kind regards", EN * 4 + "Kind regards")
+
+
+def test_langue_du_dossier_choisie_puis_effacee(reg, isole):
+    """La langue du dossier : celle de l'annonce par défaut, celle choisie ensuite ; la langue de l'annonce ou une
+    valeur vide efface le choix ; une langue inconnue ou une annonce introuvable est refusée."""
+    e = annonce(reg, statut="retenue", texte=FR_ANNONCE, langue="fr")
+    assert dossier.langue_dossier(reg.get(e)) == "fr" and dossier.langue_choisie(reg.get(e)) is None
+    assert dossier.choisir_langue(reg, e, " EN ") == "en"
+    f = reg.get(e)
+    assert f["extra"]["langue_dossier"] == "en" and dossier.langue_choisie(f) == "en"
+    assert any("dossier · langue : anglais" in j["texte"] for j in reg.journal(e))
+    assert dossier.choisir_langue(reg, e, "fr") == "fr" and "langue_dossier" not in reg.get(e)["extra"]
+    dossier.choisir_langue(reg, e, "de")
+    assert dossier.choisir_langue(reg, e, "") == "fr" and dossier.langue_choisie(reg.get(e)) is None
+    for mauvaise in ("it", "xx", "<script>"):
+        with pytest.raises(ValueError):
+            dossier.choisir_langue(reg, e, mauvaise)
+    with pytest.raises(ValueError):
+        dossier.choisir_langue(reg, "inconnue", "en")
+    # Une valeur gardée qui n'est pas une langue connue ne compte pas.
+    assert dossier.langue_dossier({"langue": "fr", "extra": {"langue_dossier": "xx"}}) == "fr"
+    assert dossier.langue_dossier({"langue": None, "extra": {}}) is None and dossier.langue_dossier(None) is None
+
+
+def test_dossier_ecrit_dans_la_langue_choisie(reg, isole, monkeypatch):
+    """Annonce en français, dossier choisi en anglais : chaque consigne le dit, le PDF et la date suivent, le
+    contrôle de langue vérifie l'anglais, et la couverture des mots-clés n'est pas mesurée contre l'annonce."""
+    pdfs = []
+    monkeypatch.setattr("jobsearch.apercu.en_pdf", lambda docx, langue="fr": pdfs.append(langue))
+    e = annonce(reg, titre="AI Product Manager", statut="retenue", texte=FR_ANNONCE, langue="fr")
+    dossier.choisir_langue(reg, e, "en")
+    c = FluxFaux([ANALYSE, CV_EN, LETTRE_EN, ENVOI])
+    dossier.produire(reg, e, c=c)
+    for _, message in c.appels:
+        assert "<langue_dossier>" in message and "écrire ce dossier en anglais" in message
+    assert pdfs and set(pdfs) == {"en"}
+    d = dossier.etat(reg, e)
+    controles = {x["cq"][:5]: x for x in d["controles"]}
+    assert controles["CQ-05"]["cq"] == "CQ-05 lettre et CV dans la langue du dossier" and controles["CQ-05"]["ok"]
+    assert controles["CQ-05"]["detail"] == "dossier en, lettre en, CV en"
+    assert controles["CQ-06"]["ok"] and "pas dans la langue de l'annonce" in controles["CQ-06"]["detail"]
+    assert d["couverture"] is None and not (Path(d["chemin"]) / "motscles.json").exists()
+    lettre = (Path(d["chemin"]) / "Lettre.md").read_text()
+    assert "Lausanne, le 24 octobre 2026" not in lettre            # date réécrite au format anglais
+
+
+def test_dossier_dans_la_langue_de_l_annonce_sans_consigne_de_plus(reg, isole):
+    e = annonce(reg, statut="retenue", texte=FR_ANNONCE, langue="fr")
+    c = FluxFaux([ANALYSE, CV_EN, LETTRE_EN, ENVOI])
+    dossier.produire(reg, e, c=c)
+    assert not any("<langue_dossier>" in m for _, m in c.appels)
+    controles = {x["cq"][:5]: x for x in dossier.etat(reg, e)["controles"]}
+    assert controles["CQ-05"]["cq"] == "CQ-05 lettre et CV dans la langue de l'annonce"
+    assert not controles["CQ-05"]["ok"]                 # CV et lettre d'exemple en anglais pour une annonce en français

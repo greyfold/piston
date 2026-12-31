@@ -56,7 +56,8 @@ def etat(nom, coffre=None):
 
 def verifier(nom, cle, client=None):
     """(True, …) acceptée, (False, …) refusée par le service, (None, …) injoignable."""
-    http = client or httpx.Client(timeout=15)
+    from . import reseau
+    http = client or reseau.externe(timeout=15)
     try:
         r = http.get("https://api.apify.com/v2/users/me", headers={"Authorization": "Bearer %s" % cle})
     except httpx.HTTPError as e:

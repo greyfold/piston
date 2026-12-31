@@ -135,6 +135,8 @@ def _appliquer(reg, emp, t, d):
                   canal_envoi=d.get("canal") or f.get("canal_envoi"),
                   relance_le=plus_jours(date, RELANCE_1), echeance=plus_jours(date, RELANCE_1),
                   prochaine_action="Relancer si aucune réponse")
+        from . import agent_claude
+        agent_claude.valider_pour_annonce(reg, emp)
     elif t in ("entretien", "offre"):
         date = _date(d.get("date"))
         ch.update(statut=t, echeance=date, relance_le=None,
@@ -204,6 +206,8 @@ def _appliquer(reg, emp, t, d):
         nom = d.get("entreprise") or f["entreprise"]
         if not nom or nom == "?":
             raise ActionRefusee("nom de l'employeur manquant")
+        if len(nom) > 120 or any(len(d.get(k) or "") > 80 for k in ("rue", "numero", "ville")):
+            raise ActionRefusee("nom ou adresse de l'employeur trop long")
         if d.get("npa") and not re.fullmatch(r"[1-9]\d{3}", d["npa"]):
             raise ActionRefusee("NPA illisible : %s (4 chiffres)" % d["npa"])
         ch.update(entreprise=nom)

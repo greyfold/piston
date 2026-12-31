@@ -18,14 +18,19 @@ CATEGORIES = (
 )
 
 
-def _ev(note=82, alertes=(), perimetre="dans", perimetre_motif="Poste produit, dans les postes visés.", categories=None):
+EXIGENCE = Exigence(exigence="Own the AI product roadmap", couverture="oui", categorie="experience", appui="P-03",
+                    niveau="complementaire", indice="")
+
+
+def _ev(note=82, alertes=(), perimetre="dans", perimetre_motif="Poste produit, dans les postes visés.", categories=None,
+        exigences=(EXIGENCE,)):
     return Evaluation(
         perimetre=perimetre, perimetre_motif=perimetre_motif,
         note_globale=note, adequation_profil=70, angle="Produit et IA",
         pour=["Poste produit et IA", " "], contre=[], arbitrage="Le profil couvre l'essentiel.",
         resume="Bon alignement produit et IA.",
         criteres=[Critere(critere="langue", etat="ok", note="Anglais suffit.")],
-        exigences=[Exigence(exigence="Own the AI product roadmap", couverture="oui", categorie="experience", appui="P-03")],
+        exigences=[e.model_copy() for e in exigences],
         categories=list(categories if categories is not None else CATEGORIES),
         alertes=list(alertes),
         salaire=Salaire(annonce_l_indique=False, minimum=130000, maximum=150000, extrait="",
@@ -39,7 +44,8 @@ def test_evaluer_enregistre_et_ne_refait_pas(reg):
     bilan = evaluation.evaluer_lot(reg, evaluation.a_evaluer(reg, texte_profil="P"), c=c, texte_profil="P")
     assert bilan["evaluees"] == 1 and bilan["alertes"] == 1
     r = evaluation.lire(reg, e)
-    assert r["note_globale"] == 82 and r["adequation_profil"] == 70 and r["nb_alertes"] == 1
+    # Le score de profil se calcule sur les exigences (une seule, couverte : 100), pas sur le chiffre de l'IA (70).
+    assert r["note_globale"] == 82 and r["adequation_profil"] == 100 and r["nb_alertes"] == 1
     assert r["resultat"]["exigences"][0]["exigence"] == "Own the AI product roadmap"
     assert evaluation.a_evaluer(reg, texte_profil="P") == []           # à jour : pas de nouvel appel
     assert evaluation.a_evaluer(reg, texte_profil="P modifié") != []   # profil changé : à refaire
@@ -154,7 +160,7 @@ def test_avis_non_ecarte_la_nouvelle_mais_pas_le_peut_etre(reg):
     peut-être reste à trancher avec ses raisons."""
     non = annonce(reg, titre="Assistant administratif", entreprise="A Bureau", texte="Saisie.")
     doute = annonce(reg, titre="Chef de projet SI", entreprise="B Conseil", texte="Projets.")
-    ev_non, ev_doute = _ev(note=20), _ev(note=30)          # profil 70 : moyennes 45 et 50
+    ev_non, ev_doute = _ev(note=20, exigences=()), _ev(note=30, exigences=())   # sans exigence : le chiffre de l'IA
     ev_non.adequation_profil = 25
     ev_doute.adequation_profil = 65
     c = FauxMoteur([ev_non, ev_doute])

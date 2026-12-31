@@ -42,10 +42,12 @@ def _routes_a_auditer(donnees: dict) -> list[tuple[str, str]]:
         ("offres", "/offres"),
         ("offres_ajouter", "/offres/ajouter"),
         ("candidatures", "/candidatures"),
+        ("statistiques", "/statistiques"),
         ("annonce_onglet_annonce", f"/annonce/{emp_ret}"),
         ("annonce_onglet_dossier", f"/annonce/{emp_ret}?onglet=dossier&doc=CV.pdf"),
         ("annonce_onglet_entretien", f"/annonce/{emp_ent}?onglet=entretien"),
         ("annonce_onglet_journal", f"/annonce/{emp_ret}?onglet=journal"),
+        ("annonce_onglet_suivi", f"/annonce/{emp_ent}?onglet=suivi"),
         ("parcours", "/parcours"),
         ("parcours_ajout", "/parcours/ajout"),
         ("reglages", "/reglages"),
@@ -60,6 +62,8 @@ def _routes_a_auditer(donnees: dict) -> list[tuple[str, str]]:
         ("ia", "/ia"),
         ("reglages_consommation", "/reglages/consommation"),
         ("connecteurs", "/connecteurs"),
+        ("jobroom", "/jobroom"),
+        ("navigateur_jobroom", "/navigateur?site=jobroom"),
         ("confidentialite", "/confidentialite"),
         ("sante", "/sante"),
         ("conditions", "/conditions"),
@@ -247,15 +251,21 @@ def test_modales_et_volets_visuels_clair_sombre_mobile(navigateur, reg, tmp_path
             navigateur, srv.url, srv.jeton, color_scheme=theme, viewport=viewport
         )
         try:
-            # 1. Modale « Ajouter une annonce » sur /offres
+            # 1. Menu « Ajouter » sur /offres (panneau dans la fenêtre), puis ses deux modales
             page.goto(f"{srv.url}/offres", wait_until="networkidle")
-            page.locator('[data-ouvrir-modale="ajout-annonce"]').first.click()
-            modale = page.locator("dialog#ajout-annonce")
-            assert modale.is_visible()
-            boite = modale.bounding_box()
-            assert boite is not None and boite["width"] > 200 and boite["height"] > 120
-            assert boite["x"] >= -1 and boite["x"] + boite["width"] <= viewport[0] + 2
-            page.keyboard.press("Escape")
+            for cible in ("ajout-annonce", "ajout-spontanee"):
+                page.locator("[data-menu-ajout] .bouton-ajout").first.click()
+                panneau = page.locator("[data-menu-ajout] .panneau-menu").first
+                assert panneau.is_visible()
+                bp = panneau.bounding_box()
+                assert bp is not None and bp["x"] >= -1 and bp["x"] + bp["width"] <= viewport[0] + 2
+                panneau.locator(f'[data-ouvrir-modale="{cible}"]').click()
+                modale = page.locator(f"dialog#{cible}")
+                assert modale.is_visible()
+                boite = modale.bounding_box()
+                assert boite is not None and boite["width"] > 200 and boite["height"] > 120
+                assert boite["x"] >= -1 and boite["x"] + boite["width"] <= viewport[0] + 2
+                page.keyboard.press("Escape")
 
             # 2. Volet Notifications depuis le menu latéral
             page.locator("[data-ouvrir-notifications]").first.click()

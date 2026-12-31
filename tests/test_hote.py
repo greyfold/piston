@@ -122,6 +122,28 @@ def test_toast_ouvre_la_page_de_la_notification():
     assert "page=%2Fa%3Fb%3D1%26c%3D2\"" in windows.xml_toast("T", "x", lien="/a?b=1&c=2")   # tout encodé
 
 
+def test_toast_par_la_vraie_api_winrt():
+    """Sous Windows seulement (paquets winrt-*) : le XML d'une notification se charge et le notifieur de
+    l'application se crée par les noms d'API qu'emploie `_toast`. Rien n'est affiché (pas de `show`)."""
+    pytest.importorskip("winrt.windows.ui.notifications")
+    XmlDocument, ToastNotification, ToastNotificationManager = windows._api_toast()
+    document = XmlDocument()
+    document.load_xml(windows.xml_toast("Titre", "Texte '@ <b>", urgent=True, bouton="Voir", lien="/a"))
+    assert ToastNotification(document) is not None
+    assert hasattr(ToastNotificationManager.create_toast_notifier(windows.APPLICATION), "show")
+    assert windows.paquet() is None                   # les tests ne tournent pas dans le paquet du Store
+
+
+def test_paquet_du_store():
+    """L'identité du paquet MSIX, ou None : hors du Store, ou si l'API manque (jamais d'exception)."""
+    assert windows.paquet(api=lambda: "Piston_abc") == "Piston_abc"
+    assert windows.paquet(api=lambda: None) is None
+
+    def absente():
+        raise AttributeError("GetCurrentPackageFamilyName")
+    assert windows.paquet(api=absente) is None
+
+
 def test_groupe_windows_par_taskkill():
     vus = []
 
@@ -145,9 +167,15 @@ def test_dossier_application_par_systeme(monkeypatch, tmp_path):
 
 def test_libelles_dans_les_pages(monkeypatch):
     from jobsearch.web import app as appmod
+    # Les gabarits compilés gardent les globales vues au chargement : le cache est vidé avant et après, sinon
+    # les libellés de Windows restaient dans les pages des tests suivants.
+    appmod.tpl.env.cache.clear()
     monkeypatch.setitem(appmod.tpl.env.globals, "ordi", windows.LIBELLES)
     from fastapi.testclient import TestClient
-    page = TestClient(appmod.app).get("/confidentialite").text
+    try:
+        page = TestClient(appmod.app).get("/confidentialite").text
+    finally:
+        appmod.tpl.env.cache.clear()
     assert "sur ton PC" in page and "ton Mac" not in page and "Outlook" in page
 
 
@@ -171,6 +199,10 @@ def test_partage_sans_lien(module, tmp_path):
         module.partage_deposer(racine, "taches", autre, "7")
     assert module.partage_lire(racine, "taches", "7", "evenements.jsonl", 100) == b'{"a": 1}\n'
     assert module.partage_lister(racine, "taches") == ["7"]
+    assert module.partage_ecrire(racine, "taches", "7", "reprise.json", b"{}")
+    assert module.partage_ecrire(racine, "taches", "7", "reprise.json", b'{"b": 2}')
+    assert module.partage_lire(racine, "taches", "7", "reprise.json", 100) == b'{"b": 2}'
+    assert not module.partage_ecrire(racine, "taches", "9", "reprise.json", b"{}")
     secret = tmp_path / "secret.txt"
     secret.write_text("coordonnées", encoding="utf-8")
     try:

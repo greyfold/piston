@@ -8,6 +8,9 @@ Ce qui est déjà éprouvé sans Windows, à ne pas refaire en détail : le code
 Linux), l'invité de la VM en amd64 et arm64 avec l'isolation réseau de Chrome (`invite.yml`), la construction
 de l'installateur (`windows.yml`), l'enveloppe sur Mac (fenêtre, entrée, instance unique, arrêt).
 
+Pour le paquet du Microsoft Store (PC neuf sans Visual C++, Windows 10, ouverture à la connexion, accord pour
+WSL, mise à jour, désinstallation, kit de certification) : `docs/store/recette-certification.md`.
+
 ## Sortie de bêta : le même build, d'un bout à l'autre
 
 À faire avec **le même installateur** sur un PC propre (Windows 11 x64, compte neuf) et chez un testeur, sans
@@ -95,7 +98,8 @@ aide. Noter l'heure de chaque étape : le temps jusqu'au premier dossier est le 
 ## Courrier, clés, dictée
 
 - [ ] Connecteurs : Outlook (classique) se teste, lit les réponses des employeurs sans rien marquer lu ;
-      Apple Mail n'apparaît pas ; Gmail marche avec Claude.
+      iCloud Mail s'ajoute (adresse et mot de passe pour app, rangé dans le gestionnaire d'identification sous
+      « jobsearch-icloud ») et se teste ; Gmail marche avec Claude.
 - [ ] LinkedIn : le jeton Apify se range dans le gestionnaire d'identification (« jobsearch-apify »), ses quatre
       derniers caractères s'affichent ; le retirer l'efface.
 - [ ] Dictée d'un entretien : la première fois, le modèle se télécharge (190 Mo) ; la transcription arrive

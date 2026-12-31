@@ -2,7 +2,8 @@
 
 Lancé depuis le tableau de bord dans un processus à part (la fenêtre Chrome
 reste ouverte tant que la personne en a besoin), ou en ligne de commande :
-`jobsearch preremplir <empreinte> [--jobroom]`.
+`jobsearch preremplir <empreinte> [--jobroom]`. Les preuves Job-Room partent toutes ensemble
+(`lancer_jobroom`), après la connexion de la personne dans « Navigateur ».
 """
 
 from pathlib import Path
@@ -10,6 +11,7 @@ from pathlib import Path
 from . import dossier as dmod
 from .coordonnees import documents, valeurs_formulaire
 from .db import ENVOYEES
+from .lettre import corps_lettre
 
 
 class PreremplissageImpossible(Exception):
@@ -43,13 +45,15 @@ def employeur(reg, emp):
     if not chemin:
         raise PreremplissageImpossible("le dossier n'est pas prêt")
     dmod.mettre_a_date(reg, emp)                # lettre à la date du jour
-    lettre_md = _lire(chemin, "Lettre.md").split("\n---", 1)[-1]
+    lettre_md = corps_lettre(_lire(chemin, "Lettre.md"))   # un champ texte : sans adresses, date ni objet
     valeurs = valeurs_formulaire(f, _lire(chemin, "Envoi.md"), lettre_md)
     return url, valeurs, documents(chemin, f)
 
 
-def noter_preuve(emp):
-    """Appelé quand la ligne Job-Room est sauvegardée et constatée une seule fois dans la liste."""
+def noter_preuve(emp, manuel=True, valeurs=None):
+    """Appelé quand la ligne Job-Room est sauvegardée et constatée une seule fois dans la liste. Saisie en
+    arrière-plan (`manuel` faux) : ce que l'application a tapé (`valeurs`) est gardé pour la liste à contrôler
+    de Réglages › Job-Room, et la fin de la saisie fait un seul message (agent_claude.noter)."""
     import datetime as dt
     from . import actions
     from .db import Registre
@@ -59,13 +63,36 @@ def noter_preuve(emp):
         f = reg.get(emp)
         if f.get("jobroom_saisie_le"):
             return "Déjà notée au registre."
-        actions.appliquer(reg, emp, "jobroom_saisie", {"date": dt.date.today().isoformat(),
-                          "note": "Job-Room : saisie le %s (sauvegarde automatique, ligne constatée une fois dans la liste)"
-                          % dt.date.today().isoformat()})
-        notifier("Preuve Job-Room enregistrée", "%s — %s" % (f["entreprise"], f["titre"]))
+        auj = dt.date.today().isoformat()
+        actions.appliquer(reg, emp, "jobroom_saisie", {"date": auj,
+                          "note": "Job-Room : saisie le %s (%s, ligne constatée une fois dans la liste)"
+                          % (auj, "sauvegardée par toi" if manuel else "sauvegardée par l'application, à contrôler")})
+        if manuel:
+            notifier("Preuve Job-Room enregistrée", "%s — %s" % (f["entreprise"], f["titre"]))
+        else:
+            extra = dict((reg.get(emp) or {}).get("extra") or {})
+            extra["jobroom_controle"] = {"saisie_le": auj, "valeurs": dict(valeurs or {}), "controle_le": None}
+            reg.maj(emp, extra=extra)
+            reg.commit()
         return "Notée au registre : « Saisie faite » le %s." % dt.date.today().strftime("%d.%m.%Y")
     finally:
         reg.fermer()
+
+
+def preuve_controlee(reg, emp):
+    """La personne a comparé la ligne de Job-Room avec le détail de l'application : la preuve quitte la
+    liste à contrôler. Renvoie l'annonce, ou None si elle n'attendait pas de contrôle."""
+    import datetime as dt
+    f = reg.get(emp)
+    c = ((f or {}).get("extra") or {}).get("jobroom_controle")
+    if not c or c.get("controle_le"):
+        return None
+    extra = dict(f["extra"])
+    extra["jobroom_controle"] = {**c, "controle_le": dt.date.today().isoformat()}
+    reg.maj(emp, extra=extra)
+    reg.noter(emp, "Job-Room : ligne contrôlée par toi")
+    reg.commit()
+    return f
 
 
 def canal_depuis(url):
@@ -124,7 +151,7 @@ def jobroom(reg, emp):
     from .courrier import jetons_employeur
     from .navigateur import valeurs_jobroom
     if not profil.option("jobroom"):
-        raise PreremplissageImpossible("les preuves Job-Room ne sont pas dans cette version")
+        raise PreremplissageImpossible("les preuves Job-Room sont désactivées (Réglages › Job-Room)")
     f = reg.get(emp)
     if not f:
         raise PreremplissageImpossible("annonce introuvable")
@@ -148,17 +175,43 @@ def jobroom(reg, emp):
     return v, jetons
 
 
+def lancer_jobroom(emp=None):
+    """La saisie des preuves Job-Room dans le Chrome de la machine virtuelle : la personne se connecte
+    d'abord dans « Navigateur », puis l'application saisit toutes les preuves en attente (ou la seule
+    preuve `emp`). Sans preuve à saisir, la tâche ne fait que la connexion."""
+    from . import agent_claude, profil
+    from .db import Registre
+    if not profil.option("jobroom"):
+        raise PreremplissageImpossible("les preuves Job-Room sont désactivées (Réglages › Job-Room)")
+    reg = Registre()
+    try:
+        deja = agent_claude.en_cours(reg, "pre-jobroom")
+        if deja:                                  # une saisie tourne déjà : elle prend toutes les preuves
+            return deja["id"]
+        if agent_claude.occupante(reg):
+            raise PreremplissageImpossible("le navigateur est occupé par une autre tâche : attends qu'elle finisse")
+        if emp:
+            jobroom(reg, emp)                     # vérifications avant d'ouvrir quoi que ce soit
+        return agent_claude.lancer(reg, "pre-jobroom", emp)
+    except agent_claude.LancementImpossible as e:
+        raise PreremplissageImpossible(str(e)) from e
+    finally:
+        reg.fermer()
+
+
 def lancer_en_arriere_plan(emp, jobroom_=False):
     """Ouvre le pré-remplissage dans le Chrome de la machine virtuelle (la page du tableau de bord
     répond tout de suite) ; la personne le voit dans « Navigateur ». Un seul à la fois, comme les
     sessions Claude : Chrome n'est tenu que par une tâche."""
+    if jobroom_:
+        return lancer_jobroom(emp)
     from . import agent_claude
     from .db import Registre
     reg = Registre()
     try:
         if agent_claude.occupante(reg):
             raise PreremplissageImpossible("Chrome est occupé par une autre tâche : attends qu'elle finisse")
-        return agent_claude.lancer(reg, "pre-jobroom" if jobroom_ else "pre-formulaire", emp)
+        return agent_claude.lancer(reg, "pre-formulaire", emp)
     except agent_claude.LancementImpossible as e:
         raise PreremplissageImpossible(str(e)) from e
     finally:

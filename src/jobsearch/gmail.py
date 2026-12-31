@@ -3,8 +3,8 @@
 Même chemin qu'Indeed : une session `claude -p` sans tête dont les seuls outils
 sont ceux de lecture du connecteur (search_threads, get_thread). Le modèle ne fait
 qu'appeler les outils ; Python lit leurs réponses brutes dans le flux et les met
-au format des messages d'Apple Mail, pour que `courrier.traiter` les classe de la
-même façon. Rien n'est envoyé, marqué, déplacé ni effacé.
+au format commun des messages (celui d'iCloud Mail et d'Outlook), pour que
+`courrier.traiter` les classe de la même façon. Rien n'est envoyé, marqué, déplacé ni effacé.
 """
 
 import datetime as dt
@@ -70,7 +70,7 @@ def _date(v):
 
 
 def message(m, lien_fil=None, longueur=1500):
-    """Un message Gmail → le format des messages d'Apple Mail que `courrier` sait classer."""
+    """Un message Gmail → le format commun des messages, que `courrier` sait classer."""
     corps = _champ(m, "plaintext_body", "plaintextBody", "body") or _champ(m, "snippet") or ""
     expediteur = _champ(m, "sender", "from") or ""
     if isinstance(expediteur, dict):

@@ -93,7 +93,14 @@ def niveau_langue(v):
 
 
 # Civilités proposées ; elles disent aussi comment accorder les intitulés de poste et la lettre (`accord`).
-CIVILITES = ("Madame", "Monsieur", "Mx")
+# « Neutre » : ni Madame ni Monsieur. Elle s'appelait « Mx » (forme anglaise, peu comprise) : relue en « Neutre ».
+CIVILITES = ("Madame", "Monsieur", "Neutre")
+ANCIENNES_CIVILITES = {"Mx": "Neutre"}
+
+# Ce que la civilité change, dit au profil comme à l'accueil (« Ta recherche »).
+AIDE_CIVILITE = ("Accorde les intitulés de poste de tes CV et de tes lettres : « Cheffe de projet » avec Madame, "
+                 "« Chef de projet » avec Monsieur, une forme sans genre avec Neutre (« Spécialiste », « Chef·fe de "
+                 "projet »). L'IA ne reçoit que la forme à employer. Reprise aussi dans les listes « Civilité » des formulaires qui la proposent.")
 
 ETAPES = [
     {"id": "identite", "titre": "Identité",
@@ -103,9 +110,7 @@ ETAPES = [
      "champs": [
          champ("identite.civilite", "Civilité", type="choix", choix=list(CIVILITES),
                vide="Ne pas préciser",
-               aide="Accorde les intitulés de poste de tes CV et tes lettres (« Cheffe de projet », « Chef de "
-                    "projet » ; Mx : forme neutre) : l'IA ne reçoit que la forme à employer. Reprise aussi dans les "
-                    "listes « Civilité » des formulaires qui la proposent."),
+               aide=AIDE_CIVILITE),
          champ("identite.prenom", "Prénom", requis=True),
          champ("identite.nom", "Nom", requis=True),
          champ("identite.adresse", "Rue et numéro"),
@@ -130,7 +135,7 @@ ETAPES = [
          champ("recherche.niveau", "Niveau visé", type="choix", choix=NIVEAUX, vide="Non précisé", large=True,
                aide="Déduit de ton CV à son import ; corrige-le si besoin. Repris dans la consigne de notation."),
          champ("recherche.cantons", "Cantons", type="cantons", requis=True,
-               aide="Chaque plateforme cherche dans ces cantons ; une annonce hors de ces cantons est écartée."),
+               aide="Un seul lieu dans ces cantons suffit. Si le canton est inconnu, l’annonce reste à trier."),
          champ("recherche.postes", "Postes recherchés", type="postes", requis=True,
                aide="Un poste par ligne, avec les autres intitulés sous lesquels il est publié. Chaque intitulé est "
                     "cherché sur chaque plateforme ; sur LinkedIn, un poste fait une seule recherche, ses intitulés "
@@ -216,7 +221,8 @@ ETAPES = [
                aide="Nombre de postulations dans le mois civil. Facultatif : vide, pas d'objectif."),
      ]},
 ]
-# Les comptes Apple Mail se choisissent sur la page Connecteurs (`poser_comptes_courrier`).
+# Les comptes d'Outlook se choisissent sur la page Connecteurs (`poser_comptes_courrier`) ; la boîte iCloud,
+# sous « courrier.icloud », aussi (icloud.py).
 COMPTES_COURRIER = "courrier.comptes"
 
 # Clé du profil → (fichier de config qu'elle remplace, clé dans ce fichier).
@@ -275,7 +281,7 @@ def terminer_accueil():
 
 # Conditions d'utilisation (web/templates/conditions.html) : la version acceptée, et quand. Une nouvelle version
 # (texte modifié) se fait accepter de nouveau à l'ouverture d'Aujourd'hui.
-VERSION_CONDITIONS = "2026-12-10"     # 2026-12-10 : les signalements (point 7)
+VERSION_CONDITIONS = "2026-12-29"     # 2026-12-29 : accord sur l'envoi au fournisseur d'IA (point 6)
 CONDITIONS = "conditions_acceptees"
 
 
@@ -289,6 +295,20 @@ def accepter_conditions():
     if not existe():                    # première écriture du profil : l'assistant reste à faire (en_accueil)
         p[ACCUEIL] = "en_cours"
     p[CONDITIONS] = {"version": VERSION_CONDITIONS, "le": dt.date.today().isoformat()}
+    ecrire(p)
+
+
+AVERTISSEMENT_POSTULATION_IA = "avertissement_postulation_ia"
+
+
+def avertissement_postulation_ia_a_afficher(p=None):
+    """Vrai tant que la personne n'a pas choisi de ne plus afficher l'avertissement d'envoi des coordonnées à l'IA."""
+    return not bool((charger() if p is None else p).get(AVERTISSEMENT_POSTULATION_IA))
+
+
+def masquer_avertissement_postulation_ia():
+    p = copy.deepcopy(charger())
+    p[AVERTISSEMENT_POSTULATION_IA] = True
     ecrire(p)
 
 
@@ -315,23 +335,28 @@ def objectif(p=None):
     return next((o["valeur"] for o in OBJECTIFS if set(o["desactive"]) == off), "fixe")
 
 
-def enregistrer_recherche(valeur_objectif, poste, cantons, rythme=None, civilite=None):
+def enregistrer_recherche(valeur_objectif, poste, cantons, rythme=None, civilite=None, jobroom=None):
     """L'écran « Ta recherche » de l'accueil : un intitulé, des cantons, un objectif. `rythme` : la
     réponse à « As-tu un nombre de postulations à atteindre ? », (semaine, mois) si oui, ("", "") si
-    non, None si la question n'a pas été posée (les objectifs restent tels quels). `civilite` : la réponse à
-    « Tes intitulés de poste, au féminin ou au masculin ? » (CIVILITES, "" pour ne pas préciser), None si
-    la question n'a pas été posée."""
+    non, None si la question n'a pas été posée (les objectifs restent tels quels). `civilite` : la civilité
+    du profil (CIVILITES, "" pour ne pas préciser), None si la question n'a pas été posée. `jobroom` : la case
+    « preuves Job-Room », proposée avec l'objectif (vrai ou faux), None si elle n'a pas été montrée ; elle ne
+    s'allume qu'avec un objectif."""
     o = next((x for x in OBJECTIFS if x["valeur"] == valeur_objectif), None)
     poste = re.sub(r"\s+", " ", str(poste or "")).strip()
     cantons = [c for c in dict.fromkeys(str(x).upper() for x in cantons or []) if c in pays.CANTONS]
     erreurs = [m for m, ok in (("l'objectif", o), ("le poste recherché", poste), ("au moins un canton", cantons),
-                                ("une forme d'intitulé proposée", civilite is None or civilite in CIVILITES + ("",)))
+                                ("une civilité proposée", civilite is None or civilite in CIVILITES + ("",)))
                if not ok]
     if erreurs:
         raise ProfilInvalide("à choisir : " + ", ".join(erreurs))
     nombres = _valeurs_objectifs(*rythme) if rythme is not None else {}    # lève ProfilInvalide sans rien écrire
+    if jobroom and rythme is not None and not any(nombres.values()):
+        raise ProfilInvalide(SANS_OBJECTIF)
     p = copy.deepcopy(charger())
     _poser_objectifs(p, nombres)
+    if jobroom is not None and (rythme is not None or not jobroom):
+        _poser(p, "interface.jobroom", bool(jobroom))
     if civilite is not None:
         _poser_civilite(p, civilite)
     if not existe():
@@ -611,12 +636,17 @@ def _parcours_termine():
 
 # Fonctions au choix de la personne (page « Fonctions »).
 OPTIONS = [
-    {"id": "jobroom", "titre": "Preuves de recherche Job-Room",
-     "description": "Pour l'ORP : l'application prépare la saisie de chaque postulation dans Job-Room et te rappelle les délais."},
+    # `defaut` : la valeur tant que la personne n'a pas choisi. Job-Room ne sert qu'aux personnes inscrites à
+    # l'ORP : éteint d'office, même pour un profil d'avant l'accueil, et proposé à l'accueil avec l'objectif de
+    # postulations (`demande_objectif` : sans objectif, l'option reste éteinte et ne s'allume pas).
+    {"id": "jobroom", "titre": "Preuves de recherche Job-Room", "defaut": False, "demande_objectif": True,
+     "description": "Pour l'ORP : dès que tu marques une candidature envoyée, Job-Room s'ouvre dans le navigateur "
+                    "intégré ; tu t'y connectes et l'application y saisit la preuve."},
 ]
-# Options coupées dans cette version (version 1 : pas de preuves Job-Room) : toujours éteintes, sans
-# interrupteur ; leur code reste, pour une version suivante.
-HORS_VERSION = {"jobroom"}
+SANS_OBJECTIF = "les preuves Job-Room demandent un objectif de postulations (Ma recherche)"
+# Options coupées dans une version : toujours éteintes, sans interrupteur ; leur code reste, pour une version
+# suivante. Aucune aujourd'hui (les preuves Job-Room l'ont été en version 1).
+HORS_VERSION = set()
 # Le suivi des objectifs n'a pas d'interrupteur : il suit les objectifs saisis dans « Ma recherche ».
 OPTION_OBJECTIFS = "objectifs"
 
@@ -646,17 +676,30 @@ def option(nom, p=None):
         return any(objectifs_rythme().values())
     if nom in HORS_VERSION:
         return False
+    o = next((o for o in OPTIONS if o["id"] == nom), {})
+    if o.get("demande_objectif") and not option(OPTION_OBJECTIFS):
+        return False
     p = charger() if p is None else p
     v = lire(p, "interface." + nom)
-    return (not progressif(p)) if v is None else bool(v)
+    if v is None:
+        return o.get("defaut", not progressif(p))
+    return bool(v)
 
 
 def poser_option(nom, valeur):
-    if nom not in {o["id"] for o in OPTIONS} or nom in HORS_VERSION:
+    o = next((o for o in OPTIONS if o["id"] == nom), None)
+    if o is None or nom in HORS_VERSION:
         raise ProfilInvalide("option inconnue")
+    if valeur and o.get("demande_objectif") and not option(OPTION_OBJECTIFS):
+        raise ProfilInvalide(SANS_OBJECTIF)
     p = copy.deepcopy(charger())
     _poser(p, "interface." + nom, bool(valeur))
     ecrire(p)
+
+
+def options_a_objectif():
+    """Les options qui ne s'allument qu'avec un objectif de postulations."""
+    return [o["id"] for o in OPTIONS if o.get("demande_objectif")]
 
 
 # Apparence de l'interface (page Réglages › Apparence) : auto suit le système, par défaut.
@@ -738,6 +781,9 @@ def _poser_objectifs(p, valeurs):
             _retirer(p, cle)
         else:
             _poser(p, cle, v)
+    if valeurs and not any(valeurs.values()):      # plus d'objectif : ce qui en dépend s'éteint, et le reste
+        for nom in options_a_objectif():
+            _retirer(p, "interface." + nom)
 
 
 VALEURS_SEULES = {"dossier.differenciateur"}       # ce qu'un entretien pose seul, hors de son étape
@@ -854,7 +900,7 @@ def retirer_photo_cv():
 
 
 def poser_comptes_courrier(texte):
-    """Les comptes Apple Mail où chercher les réponses des employeurs (page Connecteurs), un par ligne.
+    """Les comptes d'Outlook où chercher les réponses des employeurs (page Connecteurs), un par ligne.
     Les mêmes que config/ : retirés du profil, le fichier de config reste maître."""
     vus, comptes = set(), []
     for ligne in str(texte or "").splitlines():
@@ -943,6 +989,9 @@ def _lire():
     d = yaml.safe_load(texte) or {}
     for cle in OBSOLETES:
         _retirer(d, cle)
+    civ = lire(d, "identite.civilite")
+    if civ in ANCIENNES_CIVILITES:
+        _poser(d, "identite.civilite", ANCIENNES_CIVILITES[civ])
     return d
 
 
@@ -1059,7 +1108,7 @@ def appliquer(defauts, fichier, p=None):
 
 
 # La civilité du profil (CIVILITES, plus haut) dit aussi comment accorder les intitulés de poste et la lettre.
-ACCORDS_CIVILITE = {"Madame": "feminin", "Monsieur": "masculin", "Mx": "neutre"}
+ACCORDS_CIVILITE = {"Madame": "feminin", "Monsieur": "masculin", "Neutre": "neutre"}
 
 
 def accord(p=None):
