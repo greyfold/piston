@@ -11,6 +11,8 @@ import unicodedata
 from functools import lru_cache
 
 from .config import criteres
+from .db import aujourdhui
+from .sources.base import cantons_lieu, code_canton
 
 
 def plier(t):
@@ -63,6 +65,8 @@ def langue(texte):
 
 
 def _valeur(f, champ):
+    if champ == "canton":
+        return code_canton(f.get("canton")) or next(iter(cantons_lieu(f.get("lieu"))), None)
     if champ == "titre_texte":
         return plier((f.get("titre") or "") + "\n" + (f.get("texte") or ""))
     v = f.get(champ)
@@ -70,7 +74,7 @@ def _valeur(f, champ):
         return None
     if isinstance(v, bool):
         return "true" if v else "false"
-    return plier(v) if champ not in ("canton", "langue") else str(v)
+    return plier(v) if champ != "langue" else str(v)
 
 
 def evaluer(f):
@@ -81,6 +85,8 @@ def evaluer(f):
             continue
         if not r["_re"].search(v):
             continue
+        if r["id"] == "canton" and any(not r["_re"].search(c) for c in cantons_lieu(f.get("lieu"))):
+            continue  # une des implantations est dans la recherche
         if r["_sauf"]:
             # L'exception se lit dans un autre champ quand la règle le dit (`sauf_champ`) :
             # « permanent: false » ne dit pas la durée, le texte de l'annonce, si.
@@ -94,9 +100,26 @@ def evaluer(f):
     return None
 
 
+def _reprendre_cantons(reg):
+    """Réexaminer seulement les refus automatiques de lieu encore ouverts, jamais les choix manuels."""
+    jour = aujourdhui()
+    candidats = reg.cx.execute(
+        """SELECT empreinte FROM annonces WHERE statut='C' AND passe_ecart=1
+           AND (motif LIKE 'Lieu : hors du canton %' OR motif LIKE 'Lieu : hors des cantons %')
+           AND (COALESCE(fin_publication, '')='' OR fin_publication>=?)
+           AND (COALESCE(delai_postulation, '')='' OR delai_postulation>=?)""", (jour, jour)).fetchall()
+    for (emp,) in candidats:
+        f = reg.get(emp)
+        if f and f["statut"] == "C" and f["passe_ecart"] == 1 and not evaluer(f):
+            reg.maj(f["empreinte"], statut="nouvelle", passe_ecart=None, motif=None, limite=False)
+            reg.noter(f["empreinte"], "pré-tri · à trancher · lieu compatible avec la recherche")
+
+
 def pre_trier(reg, emps=None, essai=False):
     """Applique le pré-tri aux annonces « nouvelle ». Renvoie [(annonce, règle)]."""
     if emps is None:
+        if not essai:
+            _reprendre_cantons(reg)
         cibles = reg.liste(["nouvelle"])
     else:
         cibles = [f for f in (reg.get(e) for e in emps) if f and f["statut"] == "nouvelle"]

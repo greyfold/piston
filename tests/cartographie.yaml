@@ -180,6 +180,7 @@ fonctionnalites:
       - tests/test_interface_comportement.py::test_modales_ajout_et_confirmation
       - tests/test_interface_visuel.py::test_rendu_et_accessibilite_pages
     cas_limites:
+      - "Cantons suisses, codes pays, ville seule ou inconnue, offre multisite et recherche Indeed sans filtre cantonal"
       - Source inexistante (/sources/inexistante), URL invalide, erreur HTTP/timeout, JSON/HTML inattendu
       - Rejet d'un accès automatisé sans conditions lues (examen.py)
       - Rechargement des originaux sur offre expirée (404/410) sans écraser un texte existant
@@ -208,6 +209,7 @@ fonctionnalites:
     cas_limites:
       - "Annonce déjà vue sur une autre source : ne jamais réapparaître en « nouvelle »"
       - Fusion de doublons avec statuts différents (conserve la fiche la plus avancée), séparation et verdict « différentes »
+      - Réexaminer les refus automatiques de lieu sans reprendre un refus humain, une autre exclusion ou une offre échue
       - Pré-tri sans canton ni métier exclu (règle neutre `(?! )`)
 
   ajout_annonce:
@@ -508,6 +510,7 @@ fonctionnalites:
       - Bouton Oui désactivé quand fonctions.postuler est faux (flèche droite et glisser bloqués)
       - Fiches d'entretien avec heure YAML entière (810 -> 13:30), dates passées ou candidature refusée exclues
       - Redirections /registre -> /offres et /pipeline -> /candidatures ; protection contre redirection externe dans retour
+      - Offres par ville, nom ou code de canton, y compris les non et les lieux secondaires, avec statut et source
       - Filtres en listes HTML (.liste-recherche.sans-recherche) ; Entrée envoie toujours la recherche, rechoisir le même filtre n'envoie rien
       - "Candidatures : recherche sans accents ni majuscules, chaque mot requis, dans la fiche (refus compris) et les notes d'entretien (« trouvé dans les entretiens ») ; statut ou ordre inconnus ignorés ; une recherche ou un statut passe en liste unique, l'ordre vaut aussi pour les sections"
       - Relance reportée (3, 7 ou 14 j ; 1 à 60 j acceptés) sans compter comme faite ; « Tout reporter » (un bouton dans le titre de la section) ne touche que les relances dues

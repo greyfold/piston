@@ -13,6 +13,7 @@ from .dates import delai_postulation, fin_publication
 from .db import aujourdhui
 from .doublons import principal_de
 from .fingerprint import empreinte
+from .sources.base import cantons_lieu
 
 
 def regrouper(annonces):
@@ -71,6 +72,12 @@ def ingerer(reg, annonces):
         else:
             f["revue_le"] = aujourdhui()
             bilan["revues"].append(emp)
+            # Un détail multisite peut compléter le lieu unique conservé lors d'un passage précédent.
+            if (ks and ks in f["ids_source"] and b.get("lieu") and b["lieu"] != f.get("lieu")
+                    and set(cantons_lieu(b["lieu"])) > set(cantons_lieu(f.get("lieu")))):
+                f["lieu"] = b["lieu"]
+                f["canton"] = b.get("canton") or f.get("canton")
+                bilan["enrichies"].append(emp)
             if f.get("statut") == "expiree":
                 f["statut"] = "nouvelle"
                 bilan["reapparues"].append(emp)

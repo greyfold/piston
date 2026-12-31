@@ -25,7 +25,7 @@ import time
 
 from ..fingerprint import empreinte
 from ..moteur.session import SessionClaude as _Session, texte_outil
-from .base import Annonce, ConfigurationRequise, RouteCassee, code_canton
+from .base import Annonce, ConfigurationRequise, RouteCassee, cantons_lieu, ville_canton
 
 ETIQUETTE = "indeed:%s"
 _CHAMP = re.compile(r"\*\*(Job Title|Job Id|Company|Location|Posted on|Job Type|Compensation|View Job URL):\*\*[ \t]*(.*)")
@@ -50,13 +50,12 @@ def convertir(f, requete=None):
     titre, entreprise = (f.get("Job Title") or "").strip(), (f.get("Company") or "").strip()
     if not titre or not entreprise:
         return None
-    ville, _, canton = (f.get("Location") or "").partition(",")
-    canton = code_canton(canton.strip()) or code_canton(ville.strip())
+    lieu, canton = ville_canton(f.get("Location"))
     taux = re.search(r"(\d{2,3})\s*%", f.get("Job Type") or "")
     type_ = (f.get("Job Type") or "").lower()
     return Annonce(
         source="indeed", id_source=empreinte(entreprise, titre), entreprise=entreprise, titre=titre,
-        lieu=" ".join(x for x in (ville.strip(), canton) if x), canton=canton,
+        lieu=lieu, canton=canton,
         url=f.get("View Job URL") or "", url_postuler=f.get("View Job URL") or "",
         publiee_le=_date(f.get("Posted on")), taux_max=int(taux.group(1)) if taux else None,
         permanent=True if "permanent" in type_ else None,
@@ -305,7 +304,9 @@ class Indeed:
             for r in recherches:
                 for ident, f in lire_recherche(r["texte"]):
                     a = convertir(f, ETIQUETTE % (r["entree"].get("search") or ""))
-                    if not a or (a.canton not in self.cantons) or (a.publiee_le and a.publiee_le < limite):
+                    if not a or (a.publiee_le and a.publiee_le < limite):
+                        continue
+                    if self.cantons and a.canton and self.cantons.isdisjoint(cantons_lieu(a.lieu)):
                         continue
                     if a.id_source in vues:
                         for q in a.requetes:

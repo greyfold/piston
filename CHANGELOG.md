@@ -54,6 +54,12 @@ l'application est en essai et peut changer d'une version à l'autre.
 
 ### Corrigé
 
+- **Offres par canton** (#30) : une offre peut avoir plusieurs lieux de travail. Il suffit que l’un d’eux
+  soit dans les cantons choisis. Une ville seule ou la mention « CH » ne fait plus disparaître l’offre
+  quand le canton reste incertain. Au prochain passage, Piston réexamine les offres écartées automatiquement
+  pour leur lieu. Dans Offres, tu peux chercher une ville ou un canton, retrouver les annonces écartées et
+  modifier tes cantons.
+
 - **Windows : Piston se lance sur un PC neuf**, sans le « Microsoft Visual C++ Redistributable » : la dictée
   demandait MSVCP140.dll, absent d'un Windows tout juste installé, et le Microsoft Store a refusé le paquet pour
   cela. Chaque construction vérifie maintenant qu'aucun programme livré ne dépend de ce composant.

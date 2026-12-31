@@ -12,6 +12,8 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 
+from ..pays import CANTONS
+
 
 AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " \
         "Chrome/131.0 Safari/537.36"
@@ -108,18 +110,67 @@ def html_vers_texte(h):
     return re.sub(r"\n\s*\n+", "\n\n", "\n".join(l.strip() for l in h.split("\n"))).strip()
 
 
-CANTONS = {"vaud": "VD", "geneve": "GE", "fribourg": "FR", "valais": "VS", "neuchatel": "NE",
-           "jura": "JU", "berne": "BE", "bern": "BE", "zurich": "ZH", "bale": "BS", "basel": "BS"}
+VILLES = {"lausanne": "VD", "vevey": "VD", "montreux": "VD", "nyon": "VD", "morges": "VD", "renens": "VD",
+          "yverdon": "VD", "ecublens": "VD", "geneve": "GE", "geneva": "GE", "genf": "GE", "fribourg": "FR",
+          "neuchatel": "NE", "sion": "VS", "martigny": "VS", "bienne": "BE", "biel": "BE", "berne": "BE",
+          "bern": "BE", "zurich": "ZH", "basel": "BS", "bale": "BS", "lugano": "TI", "zug": "ZG", "lucerne": "LU",
+          "luzern": "LU", "delemont": "JU", "monthey": "VS", "gland": "VD", "rolle": "VD", "epalinges": "VD"}
+
+
+def _plier(nom):
+    return "".join(c for c in unicodedata.normalize("NFKD", nom) if not unicodedata.combining(c)).lower()
+
+
+_NOMS = {_plier(nom): code for code, nom in CANTONS.items()}
+_NOMS.update({"aargau": "AG", "bern": "BE", "basel-landschaft": "BL", "basel-stadt": "BS",
+              "bale": "BS", "basel": "BS", "freiburg": "FR", "geneva": "GE", "genf": "GE",
+              "glarus": "GL", "graubunden": "GR", "luzern": "LU", "nidwalden": "NW", "obwalden": "OW",
+              "st. gallen": "SG", "st gallen": "SG", "schaffhausen": "SH", "solothurn": "SO",
+              "schwyz": "SZ", "thurgau": "TG", "ticino": "TI", "waadt": "VD", "wallis": "VS",
+              "zug": "ZG", "appenzell innerrhoden": "AI", "appenzell ausserrhoden": "AR"})
 
 
 def code_canton(nom):
-    """« Vaud » → « VD » ; un code déjà en deux lettres passe tel quel."""
-    if not nom:
-        return None
-    if re.fullmatch(r"[A-Z]{2}", nom.strip()):
-        return nom.strip()
-    t = "".join(c for c in unicodedata.normalize("NFKD", nom) if not unicodedata.combining(c))
-    return CANTONS.get(t.strip().lower())
+    """Code suisse ou nom de canton. CH désigne le pays, jamais un canton."""
+    t = (nom or "").strip()
+    return t.upper() if t.upper() in CANTONS else _NOMS.get(_plier(t))
+
+
+def cantons_lieu(lieu):
+    """Cantons d'un lieu simple ou multisite, dans l'ordre, sans déduire le canton de la requête."""
+    codes = {}
+    for part in re.split(r"[,;/()|·]+", lieu or ""):
+        part = part.strip()
+        code = code_canton(part)
+        if not code:
+            # « 1003 Lausanne VD » : ne pas prendre un mot comme « le » ou « ne » pour un code.
+            mots = part.split()
+            if mots and mots[-1] in CANTONS:
+                code = mots[-1]
+            else:
+                ville = re.sub(r"^(?:CH-)?\d{4}\s+", "", part, flags=re.I)
+                for mot in re.split(r"[-–\s]+", _plier(ville)):
+                    if mot in VILLES:
+                        codes[VILLES[mot]] = None
+        if code:
+            codes[code] = None
+    return list(codes)
+
+
+def ville_canton(lieu):
+    """Garde les lieux multiples et les lieux inconnus, abrège un lieu simple en « ville VD »."""
+    lieu = (lieu or "").strip()
+    codes = cantons_lieu(lieu)
+    if len(codes) != 1:
+        return lieu, codes[0] if codes else None
+    ville, *suite = (x.strip() for x in lieu.split(","))
+    code = codes[0]
+    if any(code_canton(x) != code and _plier(x) not in ("ch", "switzerland", "suisse", "schweiz", "svizzera")
+           for x in suite):
+        return lieu, code
+    if ville == code or ville.endswith(" " + code):
+        return ville, code
+    return f"{ville} {code}", code
 
 
 def sans_surlignage(t):

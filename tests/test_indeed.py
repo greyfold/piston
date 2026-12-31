@@ -306,3 +306,20 @@ def test_appels_refuses_pour_limite_refaits_apres_l_attente(monkeypatch):
     assert "location: Lausanne" in s.messages[1] and "location: Genève" not in s.messages[1]   # seule la refusée
     assert offres[0].requetes == ["indeed:A"] and any(a.detail_charge for a in offres)          # détail repris
     assert attentes.count(35.0) == 2                         # 30 s demandées par Indeed + 5 s de marge
+
+
+@pytest.mark.parametrize("lieu,attendu", [
+    ("Lausanne, CH", "VD"), ("1003 Lausanne", "VD"), ("Lausanne, VD, Switzerland", "VD"),
+    ("Lugano, Ticino", "TI"), ("Zürich ZH / Lausanne VD", "ZH"), ("Lieu à convenir", None),
+])
+def test_indeed_garde_les_lieux_compatibles_ou_incertains(lieu, attendu):
+    brut = fixture("indeed_recherche.json")["result"].split("\n\n")[0].replace("Geneva, GE", lieu)
+    session = FausseSession(recherche={"result": brut})
+    a, = _src(session, cantons=("VD", "TI")).offres(a_lire=lambda a: False)
+    assert a.canton == attendu
+    if not attendu or "/" in lieu:
+        assert a.lieu == lieu
+
+
+def test_indeed_sans_choix_de_canton_ne_rejette_pas_tout():
+    assert len(_src(FausseSession(), cantons=()).offres(a_lire=lambda a: False)) == 9
