@@ -228,7 +228,9 @@ def cmd_annonce(a):
         texte = sys.stdin.read() if a.texte == "-" else Path(a.texte).read_text(encoding="utf-8")
     reg = Registre()
     try:
-        r = ajout.ajouter(reg, a.url or "", texte, a.entreprise or "", a.titre or "", a.lieu or "")
+        from . import profil
+        r = ajout.ajouter(reg, a.url or "", texte, a.entreprise or "", a.titre or "", a.lieu or "",
+                          retenir=profil.peut_trancher())
     except ajout.AjoutRefuse as e:
         print("Refusé : %s" % e)
         return 1

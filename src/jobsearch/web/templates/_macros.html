@@ -605,13 +605,18 @@
 {%- endmacro %}
 
 {# La modale « Ajouter une annonce », une fois par page ; le bouton : bouton_ajout("ajout-annonce", "Ajouter une annonce").
-   `trancher` : fonctions.trancher (tri ouvert) ; sinon, le texte ne parle pas de décision. #}
-{% macro modale_annonce(trancher=true) -%}
+   `retenue` : vrai quand l'annonce sera retenue d'office (tri et postulation ouverts) ; rien n'est à trancher. #}
+{% macro modale_annonce(retenue=true) -%}
 {% call modale_ajout("ajout-annonce", "Ajouter une annonce", "/offres/ajouter", occupe="Lecture de l'annonce…", vide_desactive=true,
-     texte="Elle rejoint le registre sans doublon, reçoit sa note et attend ta décision dans « À trancher »." if trancher
-           else "Elle rejoint le registre sans doublon et reçoit sa note.") %}
+     texte=texte_ajout_annonce(retenue)) %}
   {{ champs_annonce() }}
 {% endcall %}
+{%- endmacro %}
+
+{# L'introduction de l'ajout d'une annonce, dans la modale et sur la page /offres/ajouter. #}
+{% macro texte_ajout_annonce(retenue=true) -%}
+{{ "Elle est retenue d'office, sans rien à trancher : sa note, puis son dossier se préparent." if retenue
+   else "Elle rejoint le registre sans doublon et reçoit sa note." }}
 {%- endmacro %}
 
 {# Ajouter une candidature spontanée : un employeur choisi, sans annonce. Les champs, partagés par la modale
