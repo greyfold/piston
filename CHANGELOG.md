@@ -3,7 +3,7 @@
 Les versions suivent [SemVer](https://semver.org/lang/fr/) : tant que la version commence par 0,
 l'application est en essai et peut changer d'une version à l'autre.
 
-## Prochaine version
+## 0.8.0 — 2026-12-31 (version d’essai)
 
 ### Ajouté
 
