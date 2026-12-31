@@ -14,7 +14,7 @@
   <div class="actions-entete">{{ menu_ajout(classe="") }}</div>
 </div></header>
 <form class="filtres" method="get" role="search" data-filtre-auto>
-  <input type="text" name="q" value="{{ q }}" placeholder="Entreprise ou intitulé, puis Entrée" aria-label="Chercher une entreprise ou un intitulé">
+  <input type="text" name="q" value="{{ q }}" placeholder="Entreprise, intitulé ou lieu" aria-label="Chercher une entreprise, un intitulé, une ville ou un canton">
   <select name="statut" aria-label="Statut">
     <option value="">À suivre (sans les non)</option>
     <option value="tous" {{ 'selected' if statut == 'tous' }}>Tous les statuts</option>
@@ -25,6 +25,10 @@
     {% for s, n in stats.par_source.items() %}<option value="{{ s }}" {{ 'selected' if s == source }}>{{ s }} ({{ n }})</option>{% endfor %}
   </select>
 </form>
+<p class="petit muet">
+  {% if cantons %}Cantons recherchés : {{ cantons | join(", ") }}. {% endif %}<a href="/profil/recherche">Modifier les cantons</a>.
+  {% if not statut %}Une recherche inclut aussi les annonces écartées.{% endif %}
+</p>
 {% if not fiches and not statut and not q and not source %}
 {% call etat_vide("recherche", "Aucune annonce à suivre", titre_balise="h2",
      description="Les annonces écartées (non, doublons, expirées) ne s'affichent pas ici ; elles restent consultables.") %}

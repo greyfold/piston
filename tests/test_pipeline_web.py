@@ -1156,3 +1156,14 @@ def test_modifier_l_employeur_depuis_l_onglet_sources(web, reg):
                      follow_redirects=False)
         assert "ok=0" in r.headers["location"]
     assert reg.get(e)["entreprise"] == "Ex <b>SA</b>"
+
+
+def test_offres_recherche_par_lieu_et_par_canton_meme_ecartee(web, reg):
+    emp = annonce(reg, lieu="Zürich ZH / Épalinges VD", canton="ZH", statut="C", motif="Lieu : hors du canton VS")
+    lien = "/annonce/" + emp
+    for q in ("epalinges", "Vaud", "vd", "Zurich"):
+        html = web.get("/offres", params={"q": q}).text
+        assert lien in html and 'href="/profil/recherche"' in html
+    assert lien not in web.get("/offres?q=Vaud&statut=B").text
+    assert lien not in web.get("/offres?q=Vaud&source=indeed").text
+    assert lien in web.get("/offres?q=Vaud&statut=C&source=jobup").text

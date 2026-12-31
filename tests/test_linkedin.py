@@ -176,3 +176,9 @@ def test_page_linkedin_guide_puis_compte(monkeypatch, reg):
     from jobsearch.config import reglages
     assert reglages()["linkedin"]["actif"] is True and reglages()["linkedin"]["plafond_usd_par_run"] == 0.1
     assert "ok=0" in web.post("/sources/linkedin/plafond", data={"plafond": "abc"}, follow_redirects=False).headers["location"]
+
+
+def test_lieu_sans_canton_ou_avec_code_pays():
+    for lieu, code in [("Genève, CH", "GE"), ("Lausanne, Switzerland", "VD"), ("Suisse, CH", None)]:
+        a = linkedin.convertir(dict(ITEMS[0], location=lieu))
+        assert a.canton == code and lieu.split(",")[0] in a.lieu

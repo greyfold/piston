@@ -135,7 +135,7 @@ ETAPES = [
          champ("recherche.niveau", "Niveau visé", type="choix", choix=NIVEAUX, vide="Non précisé", large=True,
                aide="Déduit de ton CV à son import ; corrige-le si besoin. Repris dans la consigne de notation."),
          champ("recherche.cantons", "Cantons", type="cantons", requis=True,
-               aide="Chaque plateforme cherche dans ces cantons ; une annonce hors de ces cantons est écartée."),
+               aide="Un seul lieu dans ces cantons suffit. Si le canton est inconnu, l’annonce reste à trier."),
          champ("recherche.postes", "Postes recherchés", type="postes", requis=True,
                aide="Un poste par ligne, avec les autres intitulés sous lesquels il est publié. Chaque intitulé est "
                     "cherché sur chaque plateforme ; sur LinkedIn, un poste fait une seule recherche, ses intitulés "

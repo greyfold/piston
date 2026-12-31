@@ -1463,13 +1463,22 @@ def registre(request: Request, statut: str = "", q: str = "", source: str = ""):
             fiches = reg.liste([s for s in STATUTS if s not in ECARTEES])
         if q:
             from ..prefilter import plier
-            n = plier(q)
-            fiches = [f for f in fiches if n in plier(f.get("entreprise")) or n in plier(f.get("titre"))]
+            from ..pays import CANTONS
+            from ..sources.base import cantons_lieu
+            n = plier(q.strip())
+
+            def correspond(f):
+                if any(n in plier(f.get(k)) for k in ("entreprise", "titre", "lieu")):
+                    return True
+                codes = cantons_lieu(f.get("lieu")) + [f.get("canton")]
+                return any(c and (n == plier(c) or n == plier(CANTONS.get(c))) for c in codes)
+
+            fiches = [f for f in fiches if correspond(f)]
         if source:
             fiches = [f for f in fiches if source in (f.get("sources") or [])]
         stats = reg.stats()
         return page(request, "registre.html", fiches=fiches[:400], total=len(fiches),
-                    statut=statut, q=q, source=source, stats=stats,
+                    statut=statut, q=q, source=source, stats=stats, cantons=profil_mod.lieux_cantons(),
                     ecartees=sum(stats["par_statut"].get(s, 0) for s in ECARTEES))
     finally:
         reg.fermer()

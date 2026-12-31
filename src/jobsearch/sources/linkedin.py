@@ -19,7 +19,7 @@ import re
 import time
 
 from .. import cles, hote
-from .base import Annonce, RouteCassee, code_canton, html_vers_texte
+from .base import Annonce, RouteCassee, html_vers_texte, ville_canton
 from .employeurs import _relative
 
 API = "https://api.apify.com/v2"
@@ -63,16 +63,14 @@ def convertir(item, requete=None):
     if not titre or not entreprise or not ident:
         return None
     lieu = str(_premier(item, "location", "jobLocation", "place"))
-    morceaux = [m.strip() for m in lieu.split(",") if m.strip()]
-    canton = next((code_canton(m) for m in morceaux[1:] if code_canton(m)), None)
-    ville = morceaux[0] if morceaux and not code_canton(morceaux[0]) else ""
+    lieu, canton = ville_canton(lieu)
     pub = str(_premier(item, "postedAt", "publishedAt", "postedDate", "listedAt"))
     texte = str(_premier(item, "description", "descriptionText", "jobDescription"))
     if "<" in texte:
         texte = html_vers_texte(texte)
     return Annonce(
         source="linkedin", id_source=ident, entreprise=entreprise, titre=titre,
-        lieu=" ".join(x for x in (ville, canton) if x), canton=canton,
+        lieu=lieu, canton=canton,
         url="https://www.linkedin.com/jobs/view/%s/" % ident if ident.isdigit() else url,
         url_postuler=str(_premier(item, "applyUrl", "applyLink")),
         publiee_le=pub[:10] if re.match(r"\d{4}-\d{2}-\d{2}", pub) else _relative(pub),
