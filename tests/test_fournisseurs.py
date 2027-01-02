@@ -102,9 +102,9 @@ def test_codex_tache_sans_outil_ni_cle(dans_la_vm):
 
 def test_codex_non_connecte_bloque(dans_la_vm):
     sortie = json.dumps({"type": "error", "message": "unexpected status 401 Unauthorized: Missing bearer"})
-    with pytest.raises(moteur.MoteurImpossible, match="Codex n'est pas connecté") as e:
+    with pytest.raises(moteur.SessionExpiree, match="session Codex a expiré") as e:
         moteur.executer(tache(fournisseur="codex"), "x", faux(sortie, []))
-    assert e.value.bloquant
+    assert e.value.bloquant and e.value.fournisseur == "codex"
 
 
 def test_codex_recherche_web_seulement_si_demandee(dans_la_vm):
@@ -241,7 +241,7 @@ def test_envoyer_code_tube_ferme_ne_plante_pas():
 
 def test_antigravity_non_connecte(dans_la_vm):
     sortie = json.dumps({"event": "result", "result": {"status": "ERROR", "error": "authentication failed or timed out"}})
-    with pytest.raises(moteur.MoteurImpossible, match="Antigravity n'est pas connecté") as e:
+    with pytest.raises(moteur.MoteurImpossible, match="session Antigravity a expiré") as e:
         moteur.executer(tache(fournisseur="antigravity"), "x", faux(sortie, [], code=1))
     assert e.value.bloquant
 
@@ -289,7 +289,7 @@ def test_grok_lit_la_ligne_result(dans_la_vm):
 def test_grok_non_connecte(dans_la_vm):
     sortie = json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True,
                          "errors": ["Not signed in. To authenticate without a browser, run: grok login --device-code"]})
-    with pytest.raises(moteur.MoteurImpossible, match="Grok n'est pas connecté"):
+    with pytest.raises(moteur.MoteurImpossible, match="session Grok a expiré"):
         moteur.executer(tache(fournisseur="grok"), "x", faux(sortie, []))
 
 

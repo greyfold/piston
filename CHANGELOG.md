@@ -7,6 +7,11 @@ l'application est en essai et peut changer d'une version à l'autre.
 
 ### Ajouté
 
+- **Reconnexion quand la session de l'IA a expiré** : si le fournisseur refuse la session de ton abonnement
+  (jeton expiré, mot de passe changé, déconnexion depuis un autre appareil), l'application le repère au premier
+  appel refusé, te prévient par une notification, affiche un bandeau sur chaque page et ouvre la fenêtre de
+  connexion, qui mène à la page du fournisseur dans ton navigateur. Le bandeau s'en va une fois reconnecté.
+  Avant, l'IA paraissait toujours « connectée » alors que plus rien n'était noté ni écrit.
 - **Onglet « Suivi » sur chaque candidature** : dès le oui, l'annonce montre où en est la candidature (trouvée,
   oui, envoyée, entretien, réponse, avec leurs dates), ce qui l'attend, ses entretiens et toutes les étapes datées,
   de la découverte à la réponse. Une fois la candidature envoyée, c'est l'onglet qui s'ouvre en premier.

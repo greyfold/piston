@@ -162,6 +162,7 @@ def _lire(proc, tentative, invites=()):
     if code == 0:
         if _poser_si(tentative, etat="connecte", url=None, code=None):
             _noter(tentative, fid, "connecte")
+            _reconnecte(fid)
             _choisir(fid)
         return
     if avant == "echec":                 # déjà dit (le code n'a pas pu être transmis)
@@ -264,6 +265,15 @@ def _journaliser(tentative, fournisseur, code, sortie, cause=None):
     texte = SECRET.sub("[masqué]", ADRESSE.sub("[adresse]", nettoyer(sortie))).strip()
     _ecrire("tentative %s · %s · échec (%s, statut %s)\n%s\n" % (tentative or "?", fournisseur or "?",
                                                                  cause or "?", code, texte[-4000:]))
+
+
+def _reconnecte(fid):
+    """Une session expirée (reconnexion.py) n'est plus à refaire : le bandeau s'en va."""
+    try:
+        from . import reconnexion
+        reconnexion.effacer(fid)
+    except Exception:
+        pass
 
 
 def _choisir(fid):

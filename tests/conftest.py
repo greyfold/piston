@@ -44,6 +44,12 @@ def jamais_de_vraie_notification(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def reconnexion_dans_un_dossier_de_test(monkeypatch, tmp_path):
+    """Une session expirée notée par un test (reconnexion.py) ne va jamais dans le dossier de données."""
+    monkeypatch.setattr("jobsearch.reconnexion.FICHIER", tmp_path / "reconnexion.json")
+
+
+@pytest.fixture(autouse=True)
 def jamais_de_vraie_session_claude(monkeypatch, tmp_path):
     """Aucun test ne lance de session dans la machine virtuelle : le lanceur est un faux qui
     garde les appels (agent_claude.LANCEES), et le dossier partagé est un dossier de test."""
