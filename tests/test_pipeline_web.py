@@ -752,8 +752,8 @@ def test_entretien_onglet_et_accueil(web, reg, tmp_path):
     assert "Entretiens à venir" not in web.get("/").text
 
 
-def test_sans_fiche_pas_d_onglet(web, reg):
-    e = annonce(reg, statut="entretien", texte=FR)
+def test_sans_fiche_ni_confirmation_pas_d_onglet(web, reg):
+    e = annonce(reg, statut="candidature", texte=FR)
     page = web.get("/annonce/%s?onglet=entretien" % e).text
     assert "?onglet=entretien" not in page and "rendez-vous" not in page and "?onglet=dossier" not in page
     assert 'aria-current="page">Suivi' in page                        # candidature partie : le suivi

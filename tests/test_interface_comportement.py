@@ -1712,3 +1712,39 @@ def test_suivi_ajouter_un_entretien_et_ses_notes(navigateur, reg, tmp_path, monk
                 assert not any(erreurs.values()), erreurs
             finally:
                 context.close()
+
+
+def test_preparation_apres_confirmation(navigateur, reg, tmp_path, monkeypatch):
+    import datetime as dt
+    from conftest import annonce
+    from jobsearch import courrier
+    with serveur_piston(reg, tmp_path, monkeypatch, peupler=False) as srv:
+        jour = dt.date.today().isoformat()
+        e = annonce(reg, entreprise="Exemple SA", titre="Analyste", statut="candidature", postulee_le=jour)
+        courrier.traiter(reg, [{"subject": "Confirmation de réception de votre candidature", "sender": "RH Exemple",
+                                "received_date": jour, "internet_message_id": "confirmation-ui"}])
+        context, page, erreurs = ouvrir_contexte(navigateur, srv.url, srv.jeton, viewport=(390, 844))
+        try:
+            page.goto(f"{srv.url}/candidatures", wait_until="networkidle")
+            page.get_by_role("link", name="Préparation", exact=True).click()
+            expect(page.get_by_text("Aucun entretien prévu", exact=False)).to_be_visible()
+            page.locator("textarea[name=motivation]").fill("Projet collectif")
+            page.locator("input[name=faite]").check()
+            with page.expect_navigation():
+                page.get_by_role("button", name="Enregistrer ma préparation").click()
+            expect(page.locator("textarea[name=motivation]")).to_have_value("Projet collectif")
+            expect(page.locator("input[name=faite]")).to_be_checked()
+            expect(page.locator("nav.onglets-annonce a[aria-current='page']")).to_be_in_viewport()
+            captures = dossier_captures()
+            if captures:
+                page.locator("[data-flash-message]").wait_for(state="hidden")
+                page.screenshot(path=str(captures / "preparation-mobile.png"), full_page=True)
+            page.get_by_role("link", name="Voir le suivi").click()
+            expect(page.locator("dl.champs")).to_contain_text("RH Exemple")
+            expect(page.locator(".etapes-suivi li[aria-current='step'] .libelle")).to_have_text("Entretien")
+            expect(page.get_by_role("link", name="Revoir ma préparation")).to_be_visible()
+            assert page.url.startswith(f"{srv.url}/annonce/{e}")
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            assert not any(erreurs.values()), erreurs
+        finally:
+            context.close()

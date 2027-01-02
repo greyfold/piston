@@ -164,6 +164,12 @@ qu'il démarre, une panne est notée et les suivants tournent quand même :
 `sauvegarde` → `test_routes` → `courrier` → `sourcing` → `details` → `ingestion` → `doublons` →
 `pre_tri` → `originaux` → `evaluation` → `dossiers` → `echeances`
 
+- **Courrier des employeurs**. Lors d'un passage complet, les connecteurs actifs lisent les réponses
+  aux candidatures déjà marquées envoyées. Un accusé de réception ouvre **Suivi → Préparation**
+  sans déplacer la relance. Une simple transmission par un portail ne suffit pas. Les notes de
+  préparation restent dans le registre local, indépendamment de la fiche Markdown. Une invitation
+  sans date reste à confirmer. Si le mail confirme explicitement un créneau unique avec date et
+  heure, le rendez-vous devient l'échéance. Les messages ambigus restent à trancher sur Aujourd'hui.
 - **Sourcing** : chaque source a la même interface (`sources/base.py`) et `sources/catalogue.py`
   construit la liste du passage ; celles que les réglages confient à la VM sont remplacées par leur
   double distant. Familles : routes publiques des plateformes (`jobroom.py`, `jobup.py` pour jobup

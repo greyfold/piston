@@ -97,22 +97,37 @@ def fin_publication(valeur, publiee_le=None):
     return d.isoformat() if base <= d <= base + dt.timedelta(days=366) else None
 
 
-_HEURE = re.compile(r"^[^0-9\n]{0,24}?(?<!\d)([01]?\d|2[0-3])\s*(?:h|:)\s*([0-5]\d)?(?!\d)")
+_HEURE = re.compile(r"^[^0-9\n]{0,24}?([01]?\d|2[0-3])\s*(?:h\s*([0-5]\d)?|:([0-5]\d))"
+                    r"(?!\d)\s*(am|pm)?\b")
 
 
-def rendez_vous(texte, reference=None):
+def rendez_vous(texte, reference=None, unique=False):
     """Le rendez-vous proposé dans un mail d'invitation : (AAAA-MM-JJ, « HH:MM » ou None), ou (None, None).
 
     La première date du texte entre le jour du mail (`reference`) et trois mois plus tard ; l'heure, si elle la
     suit de près (« le 23 décembre à 14h », « 23.12.2026, 10:30 »). Rien d'autre n'est deviné : une invitation
-    sans date (« quelles sont vos disponibilités ? ») n'en a pas."""
+    sans date (« quelles sont vos disponibilités ? ») n'en a pas. Pour confirmer automatiquement, exiger
+    un seul créneau explicite, sans choix de date ou d'heure."""
     if not texte:
         return None, None
     ref = reference or dt.date.today()
     t = _plier(texte)
+    if unique and re.search(r"\b(ou|or|oder|au choix|disponibilites|a confirmer|to be confirmed)\b", t):
+        return None, None
+    resultat = None, None
     for m in _DATE.finditer(t):
         d = _date(m, ref)
         if d and ref <= d <= ref + dt.timedelta(days=92):
             h = _HEURE.match(t[m.end():m.end() + 40])
-            return d.isoformat(), ("%02d:%s" % (int(h.group(1)), h.group(2) or "00") if h else None)
-    return None, None
+            heure = None
+            if h:
+                hh = int(h.group(1))
+                if h.group(4) and 1 <= hh <= 12:
+                    hh = hh % 12 + (12 if h.group(4) == "pm" else 0)
+                heure = "%02d:%s" % (hh, h.group(2) or h.group(3) or "00")
+            if not unique:
+                return d.isoformat(), heure
+            if resultat[0] and (resultat[0] != d.isoformat() or (heure and resultat[1] and heure != resultat[1])):
+                return None, None
+            resultat = d.isoformat(), heure or resultat[1]
+    return resultat

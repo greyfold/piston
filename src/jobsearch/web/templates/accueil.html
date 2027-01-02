@@ -75,7 +75,7 @@
   <ul class="liste-volet">
   {% for e in entretiens %}{% set a = e._annonce %}{% set j = e.date | jours_restants %}{% set r = e.date | repere_fr(true) %}
     {{ ligne_liste(ici ~ a.empreinte ~ "&onglet=" ~ e.onglet, a.titre,
-         a.entreprise ~ (" · " ~ e.lieu if e.lieu else "") ~ (" · avec " ~ e.avec if e.avec else ""),
+         a.entreprise ~ (" · date à confirmer" if e.a_confirmer else "") ~ (" · " ~ e.lieu if e.lieu else "") ~ (" · avec " ~ e.avec if e.avec else ""),
          actif=a.empreinte == choisie, ton="proche" if j <= 1 else "",
          repere=repere_date(r[0], e.heure or r[1]),
          puce=puce_statut(e.date | jour_fr if j <= 1 else ('dans %d j' % j), 'entretien' if j <= 1 else '')) }}
@@ -121,7 +121,7 @@
   {% endif %}
   {% if courrier_recent %}
   <details class="petit pied-liste"><summary>{{ courrier_recent | length }} réponse(s) appliquée(s) ces 14 derniers jours{{ icone("chevron", "icone chevron") }}</summary>
-    <ul>{% for c in courrier_recent %}<li>{{ c.recu_le | date_fr(True) }} · <a href="{{ ici ~ c.empreinte }}">{{ c.entreprise }}</a> · {{ c.classe }}{% if c.message %} ({{ c.message }}){% endif %}</li>{% endfor %}</ul>
+    <ul>{% for c in courrier_recent %}<li>{{ c.recu_le | date_fr(True) }} · <a href="{{ ici ~ c.empreinte }}">{{ c.entreprise }}</a> · {{ "réception confirmée" if c.classe == "accuse" else c.classe }}{% if c.message %} ({{ c.message }}){% endif %}</li>{% endfor %}</ul>
   </details>
   {% endif %}
 {% endif %}

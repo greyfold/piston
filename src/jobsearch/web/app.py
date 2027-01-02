@@ -669,15 +669,17 @@ def contexte_annonce(reg, emp, onglet="", doc="", base=None):
     canal_propose = preremplissage.canal_depuis(lien_off) if lien_off else ""
     # Le suivi (étapes, entretiens et leurs notes) dès le oui ; une fois la candidature partie, il s'ouvre en premier.
     ent_suivi = entretiens.liste(reg, plein, ent)
+    prepa = suivi.preparation(f, ent_suivi)
     suivi_ouvert = f["statut"] in suivi.STATUTS_SUIVI or any(e["id"] for e in ent_suivi)
     defaut = "suivi" if suivi_ouvert and f["statut"] in ENVOYEES else "dossier" if dos else "adequation"
     if onglet not in ONGLETS_ANNONCE or (onglet in ("dossier", "analyse") and not dos) \
-            or (onglet == "entretien" and not ent) or (onglet == "suivi" and not suivi_ouvert):
+            or (onglet == "entretien" and not (ent or prepa)) or (onglet == "suivi" and not suivi_ouvert):
         onglet = defaut
     contexte = contexte_dossier(reg, f, dos, doc) if onglet == "dossier" \
         else {"pieces": pieces_dossier(reg, f, dos)} if onglet == "analyse" else {}
     if onglet == "suivi":
         contexte = {"etapes_suivi": suivi.etapes(f, ent_suivi),
+                    "accuse": courrier.accuse_recu(reg, plein, f.get("accuse_le")),
                     "chronologie": suivi.chronologie(f, reg.journal(plein), ent_suivi)}
     base = base or "/annonce/%s" % plein
     sep = "&" if "?" in base else "?"
@@ -687,7 +689,7 @@ def contexte_annonce(reg, emp, onglet="", doc="", base=None):
                 avertissement_ia=profil_mod.avertissement_postulation_ia_a_afficher(),
                 compte_portail=compte_portail, canal_propose=canal_propose,
                 jr_limite=jr_limite, envoyee=f["statut"] in ENVOYEES, ent=ent,
-                suivi_ouvert=suivi_ouvert, entretiens_suivi=ent_suivi,
+                suivi_ouvert=suivi_ouvert, entretiens_suivi=ent_suivi, prepa=prepa,
                 evaluation_en_cours=plein in ajout.EN_COURS, onglet=onglet, onglet_defaut=defaut,
                 base_onglets=base, retour_detail=base if onglet == defaut else base + sep + "onglet=" + onglet,
                 meme_employeur=doublons.acceptees_meme_employeur(reg, [f]).get(plein, []), **contexte)
@@ -881,6 +883,29 @@ def annonce_texte(emp: str, texte: str = Form(""), retour: str = Form("")):
         return _vers(retour, defaut, msg, True)
     finally:
         reg.fermer()
+
+
+@app.post("/annonce/{emp}/preparation")
+def enregistrer_preparation(emp: str, motivation: str = Form(""), exemples: str = Form(""),
+                            questions: str = Form(""), faite: str = Form(""), retour: str = Form("")):
+    """Notes personnelles, indépendantes de la fiche Markdown et des notes de l'entretien tenu."""
+    with _reg() as reg:
+        f = reg.get(emp)
+        if not f:
+            return HTMLResponse("Annonce introuvable.", status_code=404)
+        defaut = "/annonce/%s?onglet=entretien" % emp
+        prepa = suivi.preparation(f, entretiens.liste(reg, emp, entretiens.lire(emp)))
+        if not prepa or not prepa["active"]:
+            return _vers(retour, defaut, "Aucun entretien à préparer pour cette candidature.", False)
+        notes = {"motivation": motivation.strip(), "exemples": exemples.strip(), "questions": questions.strip()}
+        if any(len(v) > 5000 for v in notes.values()):
+            return _vers(retour, defaut, "Limite chaque réponse à 5 000 caractères.", False)
+        if faite == "1":
+            notes["faite_le"] = prepa["notes"]["faite_le"] if prepa["faite"] else dt.date.today().isoformat()
+            notes["tour"] = prepa["tour"]
+        reg.maj(emp, extra={**(f.get("extra") or {}), "preparation_entretien": notes})
+        reg.commit()
+        return _vers(retour, defaut, "Préparation enregistrée.", True)
 
 
 def _champs_entretien(form):
@@ -1437,14 +1462,18 @@ def pipeline(request: Request, q: str = "", statut: str = "", tri: str = ""):
         par_statut = suivi.compter(reg)
         commun = dict(q=q, statut=statut, tri=tri, par_statut=par_statut, total=sum(par_statut.values()),
                       TRIS=suivi.TRIS, STATUTS_SUIVI=suivi.STATUTS_SUIVI)
+        fiches = suivi.chercher(reg, q, statut, tri or "echeance") if q or statut else suivi.trier(
+            reg.liste(PIPELINE), tri or "echeance")
+        dossiers = {f["empreinte"]: infos_dossier(reg, f) for f in fiches if f["statut"] in PIPELINE}
+        for f in fiches:
+            if f["statut"] == "entretien":
+                emp = f["empreinte"]
+                fiche = entretiens.lire(emp)
+                f["_preparation"] = bool(fiche or suivi.preparation(f, entretiens.liste(reg, emp)))
         if q or statut:
-            resultats = suivi.chercher(reg, q, statut, tri or "echeance")
-            dossiers = {f["empreinte"]: infos_dossier(reg, f) for f in resultats if f["statut"] in PIPELINE}
-            return page(request, "pipeline.html", resultats=resultats, dossiers=dossiers, **commun)
-        en_cours = suivi.trier(reg.liste(PIPELINE), tri or "echeance")
-        dossiers = {f["empreinte"]: infos_dossier(reg, f) for f in en_cours}
+            return page(request, "pipeline.html", resultats=fiches, dossiers=dossiers, **commun)
         refus = reg.liste(["refus"], ordre="reponse_le DESC, entreprise")
-        return page(request, "pipeline.html", en_cours=en_cours, refus=refus, resultats=None,
+        return page(request, "pipeline.html", en_cours=fiches, refus=refus, resultats=None,
                     sans_reponse=followups.sans_reponse(reg), dossiers=dossiers,
                     a_classer=followups.relances(reg)["a_classer"], **commun)
     finally:

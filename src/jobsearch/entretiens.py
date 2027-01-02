@@ -10,8 +10,8 @@ Les entretiens eux-mêmes (premier, deuxième, technique…) sont des lignes de 
 `entretiens` : date, heure, étape, avec qui, où, et les notes de la personne. L'onglet
 « Suivi » de l'annonce les montre, les ajoute et les modifie. Un mail d'invitation reconnu
 par le courrier en ajoute un, lié au mail (`courrier_id`), daté par le rendez-vous lu dans
-le mail ou, à défaut, par le jour du mail, et marqué « à confirmer » jusqu'à ce que la
-personne l'enregistre. L'accueil liste ceux à venir, avec le rendez-vous des fiches.
+le mail ou, à défaut, par le jour du mail. Seul un créneau confirmé explicitement par
+l'entreprise ou la personne est définitif. L'accueil ne prend jamais le jour du mail pour un rendez-vous.
 """
 
 import datetime as dt
@@ -82,8 +82,8 @@ def a_venir(reg, aujourdhui=None):
                 out.append({**e, "_annonce": f, "onglet": "entretien"})
                 vus.add((f["empreinte"], e["date"]))
     for r in reg.cx.execute("SELECT * FROM entretiens WHERE date >= ? ORDER BY date", (auj.isoformat(),)).fetchall():
-        e = _ligne(r)
-        if not e["jour"] or (e["empreinte"], e["jour"]) in vus:
+        e = _ligne(r, reg)
+        if not e["date_connue"] or not e["jour"] or (e["empreinte"], e["jour"]) in vus:
             continue
         f = reg.get(e["empreinte"])
         if f and f["statut"] not in ("refus", "C"):
@@ -130,7 +130,8 @@ def _ligne(r, reg=None):
                            (e["courrier_id"],)).fetchone()
         e["courrier"] = dict(c) if c else None
     # Proposé par mail sans rendez-vous lisible : la date posée est celle du mail, pas celle de l'entretien.
-    e["date_connue"] = not (e["a_confirmer"] and e["courrier"] and e["date"] == str(e["courrier"]["recu_le"])[:10])
+    e["date_connue"] = not (e["a_confirmer"] and not e["heure"] and e["courrier"]
+                            and e["date"] == str(e["courrier"]["recu_le"])[:10])
     return e
 
 
@@ -213,9 +214,9 @@ def supprimer(reg, emp, ident):
 # --- Entretiens proposés par mail -------------------------------------------------------------------------------
 
 
-def depuis_courrier(reg, emp, courrier_id, recu_le, texte):
+def depuis_courrier(reg, emp, courrier_id, recu_le, texte, confirme=False):
     """L'entretien d'un mail d'invitation, lié au mail : daté par le rendez-vous lu dans `texte` (objet et contenu),
-    sinon par le jour du mail, et « à confirmer » jusqu'à ce que la personne l'enregistre. Un mail déjà lié n'en
+    sinon par le jour du mail. Une confirmation explicite exige une date et une heure uniques. Un mail déjà lié n'en
     ajoute pas d'autre ; un entretien déjà noté au jour lu est lié au mail plutôt que doublé. Renvoie l'id, ou
     None si l'annonce n'existe pas. Sans commit."""
     from .dates import rendez_vous
@@ -225,17 +226,29 @@ def depuis_courrier(reg, emp, courrier_id, recu_le, texte):
     if deja:
         return deja[0]
     recu = _date(recu_le) or dt.date.today()
-    date, heure = rendez_vous(texte, recu)
-    if date:
-        meme = reg.cx.execute("SELECT id FROM entretiens WHERE empreinte=? AND date=? AND courrier_id IS NULL "
-                              "ORDER BY id LIMIT 1", (emp, date)).fetchone()
-        if meme:
-            reg.cx.execute("UPDATE entretiens SET courrier_id=?, maj_le=? WHERE id=?", (courrier_id, maintenant(), meme[0]))
-            return meme[0]
+    date, heure = rendez_vous(texte, recu, unique=confirme)
+    ferme = bool(confirme and date and heure)
+    existants = tenus(reg, emp)
+    meme = next((e for e in existants if e["date_connue"] and e["date"] == date), None)
+    # Seule une invitation encore sans date peut être complétée à distance pour un autre jour.
+    # Un nouveau tour ne doit pas écraser un rendez-vous saisi par la personne.
+    attentes = [e for e in existants if not e["date_connue"] and e["date"] <= recu.isoformat()]
+    if not meme and len(attentes) == 1:
+        meme = attentes[0]
     quand = maintenant()
+    if meme:
+        if date and meme["a_confirmer"] and (ferme or not meme["date_connue"]):
+            reg.cx.execute("UPDATE entretiens SET date=?, heure=?, courrier_id=?, a_confirmer=?, maj_le=? WHERE id=?",
+                           (date, heure, courrier_id, int(not ferme), quand, meme["id"]))
+            reg.noter(emp, "entretien %s par mail · %s%s" % ("confirmé" if ferme else "proposé",
+                                                              date, " " + heure if heure else ""))
+        elif not meme["courrier_id"]:
+            reg.cx.execute("UPDATE entretiens SET courrier_id=?, maj_le=? WHERE id=?", (courrier_id, quand, meme["id"]))
+        return meme["id"]
     cur = reg.cx.execute("INSERT INTO entretiens (empreinte, date, heure, cree_le, maj_le, courrier_id, a_confirmer) "
-                         "VALUES (?,?,?,?,?,?,1)", (emp, date or recu.isoformat(), heure, quand, quand, courrier_id))
-    reg.noter(emp, "entretien proposé par mail du %s%s" % (recu.isoformat(), " · rendez-vous lu : %s%s" % (
+                         "VALUES (?,?,?,?,?,?,?)", (emp, date or recu.isoformat(), heure, quand, quand, courrier_id,
+                                                    int(not ferme)))
+    reg.noter(emp, "entretien %s par mail du %s%s" % ("confirmé" if ferme else "proposé", recu.isoformat(), " · rendez-vous lu : %s%s" % (
         date, " " + heure if heure else "") if date else " · date à confirmer"))
     return cur.lastrowid
 

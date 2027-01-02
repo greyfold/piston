@@ -2,7 +2,7 @@
    suivi » et le menu d'actions, la décision sous le titre pour une annonce à trancher ; dessous, les onglets
    Suivi (dès le oui : étapes, entretiens et leurs notes ; ouvert par défaut une fois la candidature envoyée),
    Dossier (s'il existe, ouvert par défaut avant l'envoi), Adéquation, Analyse (les contrôles et les pièces écrites
-   du dossier, s'il existe), Sources, Journal (et Préparation quand une fiche d'entretien existe).
+   du dossier, s'il existe), Sources, Journal (et Préparation dès l'accusé ou l'entretien).
    Inclus par annonce.html (la page de l'annonce) et par le volet de droite des vues liste-détail (_volet_detail.html).
    Le contexte vient de `contexte_annonce` (app.py) : `base_onglets` est l'adresse de la page qui le montre,
    `retour_detail` celle de l'onglet ouvert ; `retour_entete` (lien, nom) et `niveau_titre` sont posés par
@@ -100,13 +100,13 @@
 {% endif %}
 
 {% set onglets = ([("suivi", "Suivi")] if suivi_ouvert else []) + ([("dossier", "Dossier")] if dos else []) + [("adequation", "Adéquation")] + ([("analyse", "Analyse")] if dos else []) + [("sources", "Sources"), ("journal", "Journal")] %}
-{% if ent %}{% set onglets = onglets + [("entretien", "Préparation")] %}{% endif %}
+{% if ent or prepa %}{% set onglets = onglets[:1] + [("entretien", "Préparation")] + onglets[1:] %}{% endif %}
 <nav class="onglets-annonce" aria-label="Vues de l'annonce">
   {% for cle, libelle in onglets %}
   <a href="{{ base_onglets }}{{ sep ~ 'onglet=' ~ cle if cle != onglet_defaut }}" class="{{ 'actif' if onglet == cle }}"{% if onglet == cle %} aria-current="page"{% endif %}>{{ libelle }}
     {%- if cle == "dossier" and dos.etat in ("en_cours", "en_file") and onglet != "dossier" %} <span class="petit">· <span data-suivi-dossier="{{ f.empreinte }}">{{ libelle_dossier(dos) }}</span></span>
     {%- elif cle == "dossier" and dos.etat in ("echec", "a_revoir", "interrompu") %} <span class="puce retard">à voir</span>{% endif %}
-    {%- if cle == "entretien" and ent.date %} <span class="petit">· {{ ent.date | jour_fr }}{% if ent.heure %} {{ ent.heure }}{% endif %}</span>{% endif %}</a>
+    {%- if cle == "entretien" and ent and ent.date %} <span class="petit">· {{ ent.date | jour_fr }}{% if ent.heure %} {{ ent.heure }}{% endif %}</span>{% endif %}</a>
   {% endfor %}
 </nav>
 
@@ -311,12 +311,22 @@
     {% endfor %}
     </ol>
   </nav>
+  {% if prepa and prepa.active %}
+  <div class="bandeau ok">
+    <span class="point"></span>
+    <span>{% if f.statut == "candidature" %}Réception confirmée par {{ f.entreprise }} le {{ f.accuse_le | date_fr(True) }}.
+      {% elif prepa.prochain and prepa.prochain.a_confirmer %}Invitation reçue. La date reste à confirmer.
+      {% elif prepa.prochain %}Entretien le {{ prepa.prochain.jour | date_fr(True) }}{% if prepa.prochain.heure %} à {{ prepa.prochain.heure }}{% endif %}.
+      {% else %}Entretien à préparer.{% endif %}</span>
+    <div class="boutons action-bandeau"><a class="bouton petit" href="{{ base_onglets ~ sep ~ 'onglet=entretien' }}">{{ "Revoir ma préparation" if prepa.faite else "Préparer l'entretien" }}</a></div>
+  </div>
+  {% endif %}
   {% set suivi %}
     {% if tache_postulation or f.statut in ("candidature", "entretien", "offre", "refus") %}<dt>Postulation</dt><dd>{{ puce_statut(st_post.puce, st_post.classe) }}{% if st_post.detail %} · {{ st_post.detail }}{% endif %}</dd>{% endif %}
     {% if compte_portail %}<dt>Compte portail</dt><dd>{{ compte_portail.identifiant }} ({{ compte_portail.hote }}) · <a href="/comptes">voir dans les réglages</a></dd>{% endif %}
     {% if f.postulee_le %}<dt>Envoyée</dt><dd>{{ f.postulee_le | date_fr }}{% if f.canal_envoi %} · {{ f.canal_envoi }}{% endif %}</dd>{% endif %}
     {% if f.prochaine_action %}<dt>Prochaine</dt><dd>{{ f.prochaine_action }}{% if f.echeance %} · {{ f.echeance | date_fr(True) }}{% endif %}</dd>{% endif %}
-    {% if f.accuse_le %}<dt>Accusé</dt><dd>{{ f.accuse_le | date_fr }}</dd>{% endif %}
+    {% if f.accuse_le %}<dt>Accusé</dt><dd>{{ f.accuse_le | date_fr }}{% if accuse %} · {{ accuse.expediteur }}{% if accuse.objet %} · « {{ accuse.objet }} »{% endif %}{% endif %}</dd>{% endif %}
     {% if f.reponse_le %}<dt>Réponse</dt><dd>{{ f.reponse_le | date_fr }}</dd>{% endif %}
     {% if f.motif_refus %}<dt>Motif refus</dt><dd>{{ f.motif_refus }}</dd>{% endif %}
     {% if envoyee and fonctions.jobroom %}<dt>Job-Room</dt><dd>{% if f.jobroom_saisie_le %}preuve saisie le {{ f.jobroom_saisie_le | date_fr }}{% elif jr_limite %}à saisir avant le {{ jr_limite | date_fr }}{% endif %}{% if f.jobroom_maj == "a_faire" %} · refus à reporter{% elif f.jobroom_maj == "fait" %} · refus reporté{% endif %}</dd>{% endif %}
@@ -394,6 +404,40 @@
   {% endif %}
 
 {% elif onglet == "entretien" %}
+  {% if prepa %}
+  {% set rdv = prepa.prochain %}
+  <form class="carte" method="post" action="/annonce/{{ f.empreinte }}/preparation">
+    <input type="hidden" name="retour" value="{{ retour }}">
+    <div class="tete">
+      <h2 class="titre-carte">Préparer l’entretien</h2>
+      <a class="lien-neutre petit" href="{{ base_onglets ~ sep ~ 'onglet=suivi' }}">Voir le suivi</a>
+    </div>
+    {% if prepa.active %}
+    <p class="meta">{% if rdv %}{{ rdv.titre }}{% if rdv.date_connue %} · {{ rdv.jour | jour_fr }}{% if rdv.heure %} à {{ rdv.heure }}{% endif %}{% endif %}{% if rdv.a_confirmer %} · date à confirmer{% endif %}{% if rdv.avec %} · avec {{ rdv.avec }}{% endif %}{% if rdv.lieu %} · {{ rdv.lieu }}{% endif %}
+      {% elif f.statut == "candidature" %}Réception confirmée le {{ f.accuse_le | date_fr }}. Aucun entretien prévu pour le moment.
+      {% else %}Date à préciser dans le suivi.{% endif %}</p>
+    {% endif %}
+    <div class="grille-champs">
+      {% for cle, question, aide in [
+        ("motivation", "Pourquoi ce poste chez " ~ f.entreprise ~ " ?", "Relie une mission du poste à ce qui te motive."),
+        ("exemples", "Quelles expériences veux-tu présenter ?", "Choisis deux exemples et précise ton rôle, tes actions et le résultat."),
+        ("questions", "Que veux-tu demander à l’équipe ?", "Pense aux priorités des premiers mois et aux critères de réussite.")] %}
+      <div class="champ large">
+        <label for="prepa-{{ cle }}">{{ question }}</label>
+        <textarea id="prepa-{{ cle }}" name="{{ cle }}" rows="3" maxlength="5000" aria-describedby="aide-{{ cle }}"{% if not prepa.active %} readonly{% endif %}>{{ prepa.notes.get(cle, "") }}</textarea>
+        <span class="aide" id="aide-{{ cle }}">{{ aide }}</span>
+      </div>
+      {% endfor %}
+      {% if prepa.active %}
+      <div class="champ large"><fieldset class="cases"><legend class="cache">Avancement</legend>
+        <label><input type="checkbox" name="faite" value="1"{% if prepa.faite %} checked{% endif %}>J’ai terminé ma préparation</label>
+      </fieldset></div>
+      {% endif %}
+    </div>
+    {% if prepa.active %}<div class="boutons pied"><button class="go">Enregistrer ma préparation</button></div>{% endif %}
+  </form>
+  {% endif %}
+  {% if ent %}
   <div class="carte rendez-vous">
     <h3>Entretien{% if ent.date %} {{ ent.date | jour_fr }}{% if ent.heure %} à {{ ent.heure }}{% endif %}{% endif %}</h3>
     <dl class="champs">
@@ -405,6 +449,7 @@
     </dl>
   </div>
   <div class="texte-annonce prepa">{{ ent.corps | texte_html }}</div>
+  {% endif %}
 {% endif %}
 </div>
 
