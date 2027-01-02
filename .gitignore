@@ -32,3 +32,7 @@ plateformes/android/.gradle/
 plateformes/android/.kotlin/
 plateformes/android/**/build/
 plateformes/android/local.properties
+
+# Application iOS : projet Xcode généré par XcodeGen (project.yml fait foi) et constructions
+plateformes/ios/*.xcodeproj/
+plateformes/ios/build/

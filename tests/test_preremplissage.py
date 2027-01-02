@@ -142,6 +142,15 @@ def test_corps_de_lettre_salutations(salutation):
     assert corps_lettre(md) == "%s\n\nBody.\n\nCamille" % salutation
 
 
+def test_corps_de_lettre_destinataire_sur_une_ligne():
+    from jobsearch.lettre import corps_lettre
+    # « Madame Exemple » seul sur sa ligne est le destinataire, pas la salutation : date et objet restent dehors.
+    md = "Madame Exemple\n\nVille, le 26 octobre 2026\n\n**Objet : poste**\n\nMadame,\n\nCorps.\n\nCamille"
+    assert corps_lettre(md) == "Madame,\n\nCorps.\n\nCamille"
+    # Date en fin de lettre (lettre faite de paragraphes courts) : la salutation du haut reste le début.
+    assert corps_lettre("Bonjour,\n\nCorps.\n\nVille, le 26 octobre 2026\n\nCamille").startswith("Bonjour,")
+
+
 def test_corps_de_lettre_sans_salutation_ni_entete():
     from jobsearch.lettre import corps_lettre
     # Pas de salutation reconnue : tout ce qui suit l'objet (ou la date).
